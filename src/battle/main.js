@@ -14,7 +14,7 @@ import {t as tr, getLang, applyI18n, OWN} from '../i18n/index.js';   // 别名 t
 import {createGameFromPreset, specOfUnit, TEAM_OF} from '../game/engine-map.js';
 import {serializeGame, restoreGame} from '../rules/save.js';
 import {UNITS as RULE_UNITS, TERRAINS as RULE_TERRAINS} from '../rules/data.js';
-import {dispHp, unitAt, produce as engineProduce, canProduce, endTurn as engineEndTurn, reachable as engineReach, pathOf, move as engineMove, undoMove as engineUndo, wait as engineWait, capture as engineCapture, disband as engineDisband, canCapture, attack as engineAttack, targetsOf, forecast, atUnitCap, join as engineJoin, joinTargetOf} from '../rules/engine.js';
+import {dispHp, unitAt, produce as engineProduce, canProduce, endTurn as engineEndTurn, reachable as engineReach, footprint as engineFoot, pathOf, move as engineMove, undoMove as engineUndo, wait as engineWait, capture as engineCapture, disband as engineDisband, canCapture, attack as engineAttack, targetsOf, forecast, atUnitCap, join as engineJoin, joinTargetOf} from '../rules/engine.js';
 
 // 战场（正式游戏的页面层）：关卡 → 世界 → 相机 → 触控。规则引擎接入前，这里只负责把战场"摆出来、看得清、转得动"。
 // 0.30 起战场不再是独立 html，而是主页（index.html）里的一个"视图"：mountBattle 把战场挂进 host、unmountBattle 拆掉并释放显存。
@@ -194,7 +194,7 @@ function atkRangeOf(eu) {
 }
 function pickUnit(eu) {
   sel = eu; reach = engineReach(game, eu);
-  world.showRange([...reach.keys()].map(k => toWorld(k.split(',').map(Number))), world.unitById(eu.id));
+  world.showRange([...engineFoot(game, eu)].map(k => toWorld(k.split(',').map(Number))), world.unitById(eu.id));   // 1.14 底色铺到被单位占着的格子（点友军单位 = 重新选它；这些格子不在 reach 里，所以不会被当成落点）
 }
 function startMove(ex, ey) {
   const u = sel, path = pathOf(game, u, ex, ey), w = world.unitById(u.id);
@@ -237,6 +237,7 @@ function showForecast(list) {
     const f = forecast(game, acting.id, t.id); if (!f) continue;
     const el = document.createElement('div'); el.className = 'fc' + (f.kill ? ' kill' : '');
     el.innerHTML = '<b>' + (f.kill ? tr('fc.kill') : '-' + fmtHp(f.damage)) + '</b>' + (f.counter > 0 ? '<i' + (f.counterKill ? ' class="die"' : '') + '>' + tr('fc.counter', {n: fmtHp(f.counter)}) + (f.counterKill ? tr('fc.counterKill') : '') + '</i>' : '');
+    el.addEventListener('click', ev => { ev.stopPropagation(); const tgt = targeting && [...targeting.values()].find(e => e.id === t.id); if (tgt && !world.busy()) { sfx.play('ok', 'game'); doAttack(tgt); } });   // 1.14 点预估面板 = 点这个目标
     host.appendChild(el); fcEls.push({el, id: t.id});
   }
   fcPlace();
@@ -389,7 +390,7 @@ function rngBtns(eu) {
 function previewOn(k) {
   const eu = picked && unitAt(game, ...toEngine(picked)), w = eu && world.unitById(eu.id); if (!eu || !w || acting || world.busy()) return;
   if (k === 'atk') { const cells = atkRangeOf(eu); if (!cells) return; world.showPreview(cells, w, 'atk'); }
-  else world.showPreview([...engineReach(game, eu).keys()].map(q => toWorld(q.split(',').map(Number))), w, 'move');
+  else world.showPreview([...engineFoot(game, eu)].map(q => toWorld(q.split(',').map(Number))), w, 'move');
   previewing = k; mark();
 }
 function previewOff() {

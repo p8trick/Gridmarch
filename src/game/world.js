@@ -821,25 +821,29 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const unitById = id => units.find(o => o.spec.id === id && !o.dying) || null;
   const busy = () => capFx.length > 0 || units.some(o => o.path || o.atk || o.dying);
   // 一片格子 = 逐格填充 + 范围外轮廓（只在「邻格不在范围里」的那一侧画一条细亮边）；skip = 起点格：不填充，但算范围内（它周围不描边，脚下有选中圈）
+  // 1.14 地面不平 / 会盖住格子的地形（山、海岸浅滩 / 峭壁、河 / 海水面、沙丘、沼泽）：格子底色和边条一样关深度测试，画在固定高度（山 / 沙 / 沼泽贴地、水面格贴水面），
+  // 整格填满。以前山格的色块是缩小的一块埋在山体里，河里的色块沉在不透明的水面下面，浅滩一半被斜坡的陆地盖住。代价：这几种格子上站着的单位 / 树会被淡淡罩上一层色。
+  const isRough = (x, z) => { const wt = water.typeAt(x, z); return terrainAt(x, z) === 'mountain' || isCoast(x, z) || wt === 'river' || wt === 'sea' || (sandH && SAND_SET.has(x + ',' + z)) || SWAMP_SET.has(x + ',' + z); };
+  const fillMats = new Map();
+  function noDepth(map, mat) {   // clone 会复制 uniform，要把共享的时间 / 起点 uniform 指回去，否则这些格不跟着一起动
+    let m = map.get(mat); if (m) return m;
+    m = mat.clone(); m.uniforms.uTime = tileU.uTime; if (mat.uniforms.uOrigin) m.uniforms.uOrigin = tileU.uOrigin; m.depthTest = false; map.set(mat, m); return m;
+  }
   function buildTiles(cells, mat, edgeMat, skip) {
     const set = new Set(cells.map(c => c[0] + ',' + c[1]));
     for (const [x, z] of cells) {
-      const mtn = terrainAt(x, z) === 'mountain', y = groundY(x, z) + (mtn ? .06 : .07);
-      if (!(skip && x === skip[0] && z === skip[1])) { const m = new THREE.Mesh(mtn ? hlGeoSmall : hlGeo, mat); m.name = 'tileFill'; m.position.set(x * 2, y, z * 2); m.renderOrder = 5; hl.add(m); }
+      const rough = isRough(x, z), wt = water.typeAt(x, z), onWater = wt === 'river' || wt === 'sea' || isCoast(x, z);
+      const y = !rough ? groundY(x, z) + .07 : onWater ? WATER_Y + .06 : terrainAt(x, z) === 'mountain' ? .12 : Math.max(groundY(x, z), 0) + .1;
+      if (!(skip && x === skip[0] && z === skip[1])) { const m = new THREE.Mesh(hlGeo, rough ? noDepth(fillMats, mat) : mat); m.name = 'tileFill'; m.position.set(x * 2, y, z * 2); m.renderOrder = rough ? 9 : 5; hl.add(m); }
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         if (set.has((x + dx) + ',' + (z + dz))) continue;
         hl.add(edgeStrip(edgeMat, 'tileEdge', x, z, dx, dz, .18, 6));
       }
     }
   }
-  // 1.08 远程单位的攻击范围：只画一圈橙黄色外轮廓（不填充、不分盲区——盲区就在轮廓里面，近处打不到的那几格不另外标）。atk = {cells}（世界格坐标，射程内 + 盲区合在一起），没有 = 不画。
-  // 1.10 轮廓边条统一一个函数：边永远画在格子真正的边界上（离格心 .92），平地贴地面，山格贴山脚（山格的 groundY 是山顶站位高度，拿来画边会飘在半空、看起来变形）；
-  // 山格的边关掉深度测试，免得被山体或前面一格的山峰盖住一截。
   const edgeMats = new Map();
   function edgeStrip(mat, name, x, z, dx, dz, w, order) {
-    const mtn = terrainAt(x, z) === 'mountain', h = .92, wt = water.typeAt(x, z);
-    // 地面不平的格子：山、海岸浅滩 / 峭壁（一半陆地斜坡一半水）、河 / 海水面、沙丘。边条是平的，贴固定高度会被斜坡的陆地半边盖住（浅滩只剩半格轮廓）
-    const rough = mtn || isCoast(x, z) || wt === 'river' || wt === 'sea' || (sandH && SAND_SET.has(x + ',' + z));
+    const mtn = terrainAt(x, z) === 'mountain', h = .92, rough = isRough(x, z);
     const y = mtn ? .12 : rough ? Math.max(groundY(x, z), 0) + .12 : groundY(x, z) + .08;
     let m = mat;
     if (rough) { m = edgeMats.get(mat); if (!m) { m = mat.clone(); m.uniforms.uTime = tileU.uTime; m.depthTest = false; edgeMats.set(mat, m); } }   // clone 会复制 uniform，要把时间 uniform 重新指回共享的那个，否则这些格的边不呼吸

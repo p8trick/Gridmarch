@@ -137,6 +137,17 @@ export function reachable(g, unit) {
   return best;
 }
 
+// 1.14 移动范围的「底色范围」（只管画面）：能走的格子（含友军占着、只能穿过不能停的格子）+ 范围里被敌军占着的格子（从相邻的能走格子再走一步就够得到的）。
+// 真正能停 / 能走的以 reachable 为准；底色把有单位的格子也铺满，看起来是一整片。
+export function footprint(g, unit) {
+  const t = UNITS[unit.type], budget = g.config.fuel ? Math.min(t.move, unit.fuel) : t.move, best = costMap(g, unit), out = new Set(best.keys());
+  for (const o of g.units) {
+    if (o.owner === unit.owner) continue; const c = TERRAINS[g.terrain[o.y]?.[o.x]]?.cost[t.mt]; if (c === null || c === undefined) continue;
+    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const b = best.get(key(o.x + dx, o.y + dy)); return b !== undefined && b + c <= budget; })) out.add(key(o.x, o.y));
+  }
+  return out;
+}
+
 // 走到 (x, y) 的最省路线：[[x, y], ...]，第一格是单位现在的位置、最后一格是目的地；到不了 = null（0.67，给战场走位动画用；规则以 reachable 为准）
 export function pathOf(g, unit, x, y) {
   const best = costMap(g, unit), t = UNITS[unit.type];
