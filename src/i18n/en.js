@@ -119,6 +119,8 @@ export default {
   "toast.disbanded": "Disbanded {name}",
   "toast.resumeBad": "The saved map has changed and cannot be continued; a new match was started",
   "hint.disband": "Disband: tap one of your units · tap empty ground to cancel",
+  "rng.move": "Move range",
+  "rng.atk": "Fire range",
   "card.hp": "HP",
   "card.fuel": "Fuel",
   "card.ammo": "Ammo",

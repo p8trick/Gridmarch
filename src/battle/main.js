@@ -35,7 +35,7 @@ export async function mountBattle(host, stage, opts = {}) {
   host.innerHTML = `<div id="ui">
   <div id="hudL" class="hud"><span id="hDay"></span><i class="sep"></i><span class="team"><i id="hDot" class="dot b"></i><span id="hTeam"></span></span><i class="sep"></i><span class="coin"></span><b id="hFunds"></b><span class="endchip" aria-hidden="true"></span></div>
   <div id="hudR"><button class="gbtn" id="bNext" aria-label="找下一个还没行动的单位" data-i18n-aria="hud.aria.next"><span>${NEXT_SVG}<b class="cnt" id="nCnt"></b></span></button><button class="gbtn" id="bRot" aria-label="旋转画面" data-i18n-aria="hud.aria.rotate"><span>${ROT_SVG}</span></button><button class="gbtn" id="bMenu" aria-label="菜单" data-i18n-aria="hud.aria.menu"><span class="burger"><i></i><i></i><i></i></span></button></div>
-  <div id="dp" class="dpanel r" hidden><div id="uCard" class="dcard" hidden></div><div id="tCard" class="dcard"></div></div>
+  <div id="dp" class="dpanel r" hidden><div id="uCard" class="dcard" hidden></div><div id="tCard" class="dcard"></div><div id="dBtns" class="dbtns" hidden><button class="rbtn" data-k="move"><span data-i18n="rng.move">移动范围</span></button><button class="rbtn" data-k="atk"><span data-i18n="rng.atk">攻击范围</span></button></div></div>
   <div id="dbg"></div>
 </div>
 <div id="pause" class="pmask" hidden><div class="ppanel" role="dialog" aria-modal="true">
@@ -179,11 +179,9 @@ function selectAt(px, py) {   // 屏幕坐标 → 选中格子 + 光圈；棋盘
 //    攻击下一版接（浮条里再加「攻击」）。走完之后点浮条以外的地方（浮条周围 36px 不算）= 撤销这次移动（0.68），镜头还能拖。
 let sel = null, reach = null, acting = null, lastPul = 0, wasBusy = false;
 const clearSel = () => { sel = null; reach = null; world.deselect(); };
-// 1.10 远程单位（射程最大 > 1：自行火炮 / 火箭炮 / 防空导弹）的攻击范围轮廓 = 射程环 [最近, 最远]（曼哈顿距离，从单位现在站的格子算）：
-// 外圈是最远射程轮廓，里面一圈是最近射程轮廓（比最近射程还近的盲区，例如自行火炮贴身十字 5 格，被框在里圈外面不算范围）。
-// 什么时候画：蓝色移动范围「外侧」——也就是 移动范围 + 最远射程 能够到的地方——只要出现敌人就画（间接火力移动后不能开火，所以轮廓始终按原地画）；一个敌人都够不到 = 只有蓝格。
-// 点「攻击」选目标时（没传 moveKeys）轮廓照画。
-function atkRangeOf(eu, moveKeys) {
+// 1.12 远程单位（射程最大 > 1：自行火炮 / 火箭炮 / 防空导弹）的攻击范围格子 = 射程环 [最近, 最远]（曼哈顿距离，从单位现在站的格子算）；
+// 比最近射程还近的盲区（自行火炮贴身十字 5 格）不在里面。近战 / 直射单位 = null（不给攻击范围键）。不再自动画，只在详细面板里按住「攻击范围」键时才显示。
+function atkRangeOf(eu) {
   const sp = RULE_UNITS[eu.type]; if (!sp || sp.range[1] <= 1) return null;
   const mn = sp.range[0], mx = sp.range[1], cells = [];
   for (let dy = -mx; dy <= mx; dy++) for (let dx = -mx; dx <= mx; dx++) {
@@ -191,15 +189,11 @@ function atkRangeOf(eu, moveKeys) {
     if (d < mn || d > mx || !game.terrain[y] || game.terrain[y][x] === undefined) continue;
     cells.push(toWorld([x, y]));
   }
-  if (moveKeys) {
-    const from = [[eu.x, eu.y], ...[...moveKeys].map(k => k.split(',').map(Number))];
-    if (!game.units.some(e => e.owner !== eu.owner && from.some(([x, y]) => Math.abs(e.x - x) + Math.abs(e.y - y) <= mx))) return null;
-  }
-  return {cells};
+  return cells;
 }
 function pickUnit(eu) {
   sel = eu; reach = engineReach(game, eu);
-  world.showRange([...reach.keys()].map(k => toWorld(k.split(',').map(Number))), world.unitById(eu.id), atkRangeOf(eu, new Set(reach.keys())));
+  world.showRange([...reach.keys()].map(k => toWorld(k.split(',').map(Number))), world.unitById(eu.id));
 }
 function startMove(ex, ey) {
   const u = sel, path = pathOf(game, u, ex, ey), w = world.unitById(u.id);
@@ -225,7 +219,7 @@ let targeting = null;   // 选目标阶段：Map('x,y' → 敌方引擎单位)
 function enterTargeting() {
   const list = targetsOf(game, acting); if (!list.length) return;
   targeting = new Map(list.map(e => [e.x + ',' + e.y, e]));
-  world.showTargets(list.map(e => toWorld([e.x, e.y])), world.unitById(acting.id), atkRangeOf(acting)); bar.classList.add('pick'); barPlace(); showForecast(list);
+  world.showTargets(list.map(e => toWorld([e.x, e.y])), world.unitById(acting.id)); bar.classList.add('pick'); barPlace(); showForecast(list);
 }
 function exitTargeting() { if (!targeting) return; clearForecast(); targeting = null; world.clearRange(); bar.classList.remove('pick'); barPlace(); }
 function unitScreen(w, up = 1.1) {
@@ -325,7 +319,7 @@ function nearBar(px, py) {   // 浮条周围留一圈 36px 的缓冲：想点「
   return px > l - M && px < l + bar.offsetWidth + M && py > t - M && py < t + bar.offsetHeight + M;
 }
 function handleTap(px, py) {
-  if (world.busy() || econBusy) return;
+  if (world.busy() || econBusy || previewing) return;
   if (disbandMode) {   // 0.99 解散部队：点己方单位 → 确认；点别处 = 取消
     const c = selectAt(px, py), eu = c && unitAt(game, ...toEngine(c));
     if (eu && eu.owner === game.turn) askConfirm(tr('confirm.disband.title', {name: RULE_UNITS[eu.type].name}), tr('confirm.disband.body'), tr('confirm.disband.ok'), () => { endDisband(); doDisband(eu.id); });
@@ -371,6 +365,7 @@ function infoUpdate() {
       `<div class="drow"><span>${tr('card.ammo')}</span><b>${d.ammo ? eu.ammo + '/' + d.ammo : '—'}</b></div>`;
   }
   $('tCard').innerHTML = `<h3>${T.name}</h3><div class="drow"><span>${tr('card.def')}</span><b class="stars">${T.stars ? '★'.repeat(T.stars) : '—'}</b></div>` + (T.property ? `<div class="drow"><span>${tr('card.owner')}</span><b>${o === undefined ? tr('card.neutral') : OWN[o]}</b></div>` + (eu && eu.cap > 0 ? `<div class="drow"><span>${tr('card.capture')}</span><b>${eu.cap}/${T.capture}</b></div>` : '') : '');
+  rngBtns(eu);
   dp.hidden = false; infoPlace();
 }
 function infoPlace() {   // 相机移动 / 旋转后光圈在屏幕上的位置会变，面板跟着换边
@@ -378,6 +373,33 @@ function infoPlace() {   // 相机移动 / 旋转后光圈在屏幕上的位置�
   const v = new THREE.Vector3(picked[0] * 2, world.surfaceY(picked[0], picked[1]), picked[1] * 2).project(cam.cam), sx = (v.x + 1) / 2 * stage.w;
   if (sx < stage.w * .46) infoSide = 'r'; else if (sx > stage.w * .54) infoSide = 'l';
   dp.className = 'dpanel ' + infoSide;
+}
+
+// ── 范围预览（1.12）：点任何单位（己方已行动 / 敌方也行），详细面板底部有两个「按住显示、松手关闭」的键：「移动范围」（这个单位下一步能走到哪）和「攻击范围」（只有远程单位有）。
+//    面板永远在光圈的另一侧，所以按住的手指不会挡住范围。自己选中的单位（蓝格已经在显示）不再给移动范围键。预览只画格子，不影响选中 / 行动状态；松手后恢复按之前的显示（选中中的单位 = 蓝格回来）。
+const dBtns = $('dBtns');
+let previewing = null;
+function rngBtns(eu) {
+  const show = !!eu && !acting && !targeting && !disbandMode && game.winner === null;
+  const mv = show && sel !== eu, at = show && !!atkRangeOf(eu);
+  dBtns.querySelector('[data-k=move]').hidden = !mv; dBtns.querySelector('[data-k=atk]').hidden = !at; dBtns.hidden = !(mv || at);
+  if (!show) previewOff();
+}
+function previewOn(k) {
+  const eu = picked && unitAt(game, ...toEngine(picked)), w = eu && world.unitById(eu.id); if (!eu || !w || acting || world.busy()) return;
+  if (k === 'atk') { const cells = atkRangeOf(eu); if (!cells) return; world.showPreview(cells, w, 'atk'); }
+  else world.showPreview([...engineReach(game, eu).keys()].map(q => toWorld(q.split(',').map(Number))), w, eu.owner === game.turn ? 'blue' : 'red');
+  previewing = k; mark();
+}
+function previewOff() {
+  if (!previewing) return; previewing = null; world.clearRange();
+  if (sel) pickUnit(sel);
+  mark();
+}
+for (const b of dBtns.querySelectorAll('.rbtn')) {
+  b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (x) {} b.classList.add('on'); previewOn(b.dataset.k); });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => { b.classList.remove('on'); previewOff(); });
+  b.addEventListener('contextmenu', e => e.preventDefault());
 }
 
 // ── HUD ──

@@ -119,6 +119,8 @@ export default {
   "toast.disbanded": "已解散 {name}",
   "toast.resumeBad": "存档对应的地图已变化，无法继续，已开新局",
   "hint.disband": "解散部队：点一个己方单位 · 点空白处取消",
+  "rng.move": "移动范围",
+  "rng.atk": "攻击范围",
   "card.hp": "血量",
   "card.fuel": "燃料",
   "card.ammo": "弹药",

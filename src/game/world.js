@@ -833,42 +833,38 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     }
   }
   // 1.08 远程单位的攻击范围：只画一圈橙黄色外轮廓（不填充、不分盲区——盲区就在轮廓里面，近处打不到的那几格不另外标）。atk = {cells}（世界格坐标，射程内 + 盲区合在一起），没有 = 不画。
-  // 什么时候画由 main.js 决定：范围 / 移动格里有敌人时才画，否则和平时一样只有蓝格
-  const edgeAtk = mkEdgeMat(0xffc04d);
   // 1.10 轮廓边条统一一个函数：边永远画在格子真正的边界上（离格心 .92），平地贴地面，山格贴山脚（山格的 groundY 是山顶站位高度，拿来画边会飘在半空、看起来变形）；
   // 山格的边关掉深度测试，免得被山体或前面一格的山峰盖住一截。
   const edgeMats = new Map();
   function edgeStrip(mat, name, x, z, dx, dz, w, order) {
-    const mtn = terrainAt(x, z) === 'mountain', h = .92, y = mtn ? .12 : groundY(x, z) + .08;
+    const mtn = terrainAt(x, z) === 'mountain', h = .92, wt = water.typeAt(x, z);
+    // 地面不平的格子：山、海岸浅滩 / 峭壁（一半陆地斜坡一半水）、河 / 海水面、沙丘。边条是平的，贴固定高度会被斜坡的陆地半边盖住（浅滩只剩半格轮廓）
+    const rough = mtn || isCoast(x, z) || wt === 'river' || wt === 'sea' || (sandH && SAND_SET.has(x + ',' + z));
+    const y = mtn ? .12 : rough ? Math.max(groundY(x, z), 0) + .12 : groundY(x, z) + .08;
     let m = mat;
-    if (mtn) { m = edgeMats.get(mat); if (!m) { m = mat.clone(); m.uniforms.uTime = tileU.uTime; m.depthTest = false; edgeMats.set(mat, m); } }   // clone 会复制 uniform，要把时间 uniform 重新指回共享的那个，否则山格的边不呼吸
+    if (rough) { m = edgeMats.get(mat); if (!m) { m = mat.clone(); m.uniforms.uTime = tileU.uTime; m.depthTest = false; edgeMats.set(mat, m); } }   // clone 会复制 uniform，要把时间 uniform 重新指回共享的那个，否则这些格的边不呼吸
     const e = new THREE.Mesh(edgeGeo, m); e.name = name; e.position.set(x * 2 + dx * h, y, z * 2 + dz * h);
-    e.scale.set(dx ? w : 2 * h + w, 1, dz ? w : 2 * h + w); e.renderOrder = order + (mtn ? 4 : 0); return e;
+    e.scale.set(dx ? w : 2 * h + w, 1, dz ? w : 2 * h + w); e.renderOrder = order + (rough ? 4 : 0); return e;
   }
-  // 1.10 远程单位的攻击范围 = 射程环 [最近, 最远]：外圈是最远射程轮廓，里面一圈是最近射程（盲区）轮廓。atk = {cells}（世界格坐标，只含真正打得到的格子，盲区不在里面），没有 = 不画。
-  // 什么时候画由 main.js 决定
-  function addAtkRange(atk) {
-    if (!atk || !atk.cells || !atk.cells.length) return;
-    const set = new Set(atk.cells.map(c => c[0] + ',' + c[1]));
-    for (const [x, z] of atk.cells) {
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        if (set.has((x + dx) + ',' + (z + dz))) continue;
-        hl.add(edgeStrip(edgeAtk, 'atkEdge', x, z, dx, dz, .2, 8));
-      }
-    }
-  }
-  function showRange(cells, u, atk) {   // cells：世界格坐标 [[cx, cz], ...]（引擎算出的能停的格子）；atk：远程单位的攻击范围（可选）
+  function showRange(cells, u) {   // cells：世界格坐标 [[cx, cz], ...]（引擎算出的能停的格子）
     clearHighlights(); u.rangeCells = cells; tileU.uOrigin.value.set(u.x, u.z);
     buildTiles(cells, hlMat, edgeBlue, u.cell);
-    addAtkRange(atk);
     state.selected = u; selRing.visible = true; syncUnit(u);
   }
   // ── 0.70 攻击表现 ─────────────────────────────────────────────
   // 目标格：射程内的敌人格子画红色半透明格（和蓝格一起呼吸）；点哪个由 main.js 判断
-  function showTargets(cells, u, atk) {   // 目标格：红格 + 每格自己的红色轮廓；涟漪从攻击方向外扩；远程单位同时画攻击范围（1.08）
+  function showTargets(cells, u) {   // 目标格：红格 + 每格自己的红色轮廓；涟漪从攻击方向外扩
     clearHighlights(); if (u) tileU.uOrigin.value.set(u.x, u.z);
     buildTiles(cells, hlRed, edgeRed, null);
-    addAtkRange(atk);
+  }
+  // 1.12 按住预览（详细面板里的「移动范围 / 攻击范围」键）：只画范围格子，不选中单位。tone：'blue' 己方移动范围（同选中单位的蓝格）/ 'red' 对方移动范围 / 'atk' 攻击范围（橙黄格 + 橙黄轮廓）。
+  // 轮廓走 buildTiles 同一套边条，山 / 浅滩 / 水面上的边照样画全。
+  const hlAtk = mkTileMat(0xff9a1f, .02), edgeAtk = mkEdgeMat(0xffc04d);
+  function showPreview(cells, u, tone) {
+    clearHighlights(); if (u) tileU.uOrigin.value.set(u.x, u.z);
+    if (tone === 'atk') buildTiles(cells, hlAtk, edgeAtk, null);
+    else if (tone === 'red') buildTiles(cells, hlRed, edgeRed, u ? u.cell : null);
+    else buildTiles(cells, hlMat, edgeBlue, u ? u.cell : null);
   }
   const clearRange = () => clearHighlights();
   // 开火：用模型自带的动画（步兵 actor.shoot、坦克 model.fire）；先朝向目标（步兵整个转身，坦克只转炮塔）；放完（或 5 秒兜底）回调。没有开火模型的单位（自行火炮等）停 .45 秒就算放完
@@ -1004,30 +1000,19 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     if (moving || treeEasing) { info = refreshTrees(camAngle, dt); treeEasing = info.easing; if (treeEasing) moving = true; }
     return {moving, info};
   }
-  // 屏幕射线 → 格坐标（山格用站位面高度再求一次）
+  // 屏幕射线 → 格坐标
+  // 1.11 判定原则：点在哪个格子的「地面」范围内就算哪一格；山峰在画面上可以凸进北面的邻格，但不参与判定
+  // （1.09 以前用山的站位面再求一次，点山北面平原格靠下的位置会被判成南边的山；1.10 改成按屏幕上看到的山，更糟，已撤回）。只有桥面比地面高，仍按桥面高度再取一次。
   const plane0 = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), _hit = new THREE.Vector3();
   function cellFromRay(ray) {
     if (!ray.intersectPlane(plane0, _hit)) return null;
     let cx = Math.round(_hit.x / 2), cz = Math.round(_hit.z / 2);
-    const py = new THREE.Plane(new THREE.Vector3(0, 1, 0), -MTN_STAND * state.mtnK);
-    if (ray.intersectPlane(py, _hit)) { const mx = Math.round(_hit.x / 2), mz = Math.round(_hit.z / 2); if (terrainAt(mx, mz) === 'mountain') { cx = mx; cz = mz; } }
     for (const dy of [BRIDGE_SPEC.riverDeckY, BRIDGE_SPEC.seaDeckY]) {   // 桥面比地面高：按桥面高度再取一次，点桥时选中的是桥格而不是桥后面的格子
       if (!ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -dy), _hit)) continue;
       const bx = Math.round(_hit.x / 2), bz = Math.round(_hit.z / 2);
       if (bridgeInfo.has(bx + ',' + bz)) { cx = bx; cz = bz; break; }
     }
-    // 1.10 山体点击：以「屏幕上看到的山」为准。山格的站位面比地面高，纯平面求交会把山脚外缘（尤其是靠南的一圈）算进下一格的山；
-    // 所以先拿射线打山体网格，打中哪座山就是哪一格。只在它和平面法算出的格子相邻（或同格）时才采用，避免射线穿过前面的建筑 / 树打到后面的山。
-    const mh = mtnPick(ray);
-    if (mh && Math.abs(mh[0] - cx) <= 1 && Math.abs(mh[1] - cz) <= 1) { cx = mh[0]; cz = mh[1]; }
     return [cx, cz];
-  }
-  const _mrc = new THREE.Raycaster();
-  function mtnPick(ray) {
-    _mrc.ray.copy(ray); _mrc.far = Infinity;
-    const hit = _mrc.intersectObject(mountain, true)[0]; if (!hit) return null;
-    let o = hit.object; while (o && o.parent !== mountain) o = o.parent;
-    return o ? [Math.round(o.position.x / 2), Math.round(o.position.z / 2)] : null;
   }
 
   // 待机动画（整单位微动，不改几何）：步兵呼吸/重心/转头，坦克怠速抖动+炮塔缓扫，火炮炮管微摆
@@ -1132,7 +1117,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     scene, units, trees, state, mountain, water, sunFollow, setShadowRadius, preset: mapPreset, get ground() { return ground; }, rings, groundY, baseY, surfaceY, mireDepth, MIRE,
     // 测试用：假定所有站在沼泽格上的单位已经停留了 n 个回合（引擎接入后由引擎按单位维护 mireTurns）
     setMireTurns(n) { for (const u of units) u.mireTurns = SWAMP_SET.has(u.cell.join(',')) ? n : 0; return this.apply(state.camA); },
-    setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, moveAlong, placeAt, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
+    setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
     TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
