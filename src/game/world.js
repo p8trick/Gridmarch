@@ -857,14 +857,11 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     clearHighlights(); if (u) tileU.uOrigin.value.set(u.x, u.z);
     buildTiles(cells, hlRed, edgeRed, null);
   }
-  // 1.12 按住预览（详细面板里的「移动范围 / 攻击范围」键）：只画范围格子，不选中单位。tone：'blue' 己方移动范围（同选中单位的蓝格）/ 'red' 对方移动范围 / 'atk' 攻击范围（橙黄格 + 橙黄轮廓）。
+  // 1.12 按住预览（详细面板里的「移动范围 / 攻击范围」键）：只画范围格子，不选中单位。tone：'move' = 蓝格（不分阵营：己方 / 对方单位的移动范围都是蓝格，和选中单位一样）；'atk' = 红格。两种都是白色外轮廓。
   // 轮廓走 buildTiles 同一套边条，山 / 浅滩 / 水面上的边照样画全。
-  const hlAtk = mkTileMat(0xff9a1f, .02), edgeAtk = mkEdgeMat(0xffc04d);
   function showPreview(cells, u, tone) {
     clearHighlights(); if (u) tileU.uOrigin.value.set(u.x, u.z);
-    if (tone === 'atk') buildTiles(cells, hlAtk, edgeAtk, null);
-    else if (tone === 'red') buildTiles(cells, hlRed, edgeRed, u ? u.cell : null);
-    else buildTiles(cells, hlMat, edgeBlue, u ? u.cell : null);
+    buildTiles(cells, tone === 'atk' ? hlRed : hlMat, edgeBlue, u ? u.cell : null);
   }
   const clearRange = () => clearHighlights();
   // 开火：用模型自带的动画（步兵 actor.shoot、坦克 model.fire）；先朝向目标（步兵整个转身，坦克只转炮塔）；放完（或 5 秒兜底）回调。没有开火模型的单位（自行火炮等）停 .45 秒就算放完

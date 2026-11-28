@@ -94,3 +94,10 @@
 - 选「攻击」选目标时也不再自动画射程轮廓（只有红格）。`world.js`：删 `addAtkRange`，`showRange` / `showTargets` 去掉 atk 参数，新增 `showPreview(cells, u, tone)`；`main.js`：`atkRangeOf` 只返回射程环格子，新增 `rngBtns` / `previewOn` / `previewOff`；i18n 新增 `rng.move` / `rng.atk`。
 - 冒烟：删除 `smoke-range.py`，新增 `smoke-preview.py`（真点按 + 真按住：自行火炮只有攻击范围键、格数 = 射程环、松手蓝格回来；已行动坦克只有移动范围键；敌方单位按住出格子、松手清空）；`smoke-pick` `smoke-arty` `smoke-attack` `smoke-move` 与 `npm test` 通过。
 
+## 1.13
+- 范围预览配色统一：移动范围 = 蓝格（不分阵营，看对方单位的移动范围也是蓝格）；攻击范围 = 红格；两种都是白色外轮廓（`world.js` `showPreview(cells, u, tone)`，tone = 'move' | 'atk'；删掉橙黄 / 红色移动两套材质）。
+- 「移动范围 / 攻击范围」键防误触：键高 34 → 52px；按钮组外面再包一圈看不见的 12px 缓冲（点偏了落在缓冲里，不会漏到棋盘上导致取消选中）；面板在右边时整体抬高，和按钮之间留 14px 空隙。
+- 按钮组固定在右下角（和右边的面板同宽同边距）：面板在右边时整齐叠在面板下面（面板带 `hasb` 抬高），面板在左边时按钮单独待在右下角，位置永远不变。按钮组从面板里移出来成为 `#dBtns`；没有选中格子时一起隐藏。
+- 固定右下角的代价：按钮显示时，被按钮组盖住的单位点不到（要先平移镜头）。`smoke-move` 因此在点第二个单位前先把镜头移到它身上。
+- 冒烟 `smoke-preview` `smoke-pick` `smoke-arty` `smoke-attack` `smoke-move` 与 `npm test` 通过。
+

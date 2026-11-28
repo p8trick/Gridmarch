@@ -35,7 +35,8 @@ export async function mountBattle(host, stage, opts = {}) {
   host.innerHTML = `<div id="ui">
   <div id="hudL" class="hud"><span id="hDay"></span><i class="sep"></i><span class="team"><i id="hDot" class="dot b"></i><span id="hTeam"></span></span><i class="sep"></i><span class="coin"></span><b id="hFunds"></b><span class="endchip" aria-hidden="true"></span></div>
   <div id="hudR"><button class="gbtn" id="bNext" aria-label="找下一个还没行动的单位" data-i18n-aria="hud.aria.next"><span>${NEXT_SVG}<b class="cnt" id="nCnt"></b></span></button><button class="gbtn" id="bRot" aria-label="旋转画面" data-i18n-aria="hud.aria.rotate"><span>${ROT_SVG}</span></button><button class="gbtn" id="bMenu" aria-label="菜单" data-i18n-aria="hud.aria.menu"><span class="burger"><i></i><i></i><i></i></span></button></div>
-  <div id="dp" class="dpanel r" hidden><div id="uCard" class="dcard" hidden></div><div id="tCard" class="dcard"></div><div id="dBtns" class="dbtns" hidden><button class="rbtn" data-k="move"><span data-i18n="rng.move">移动范围</span></button><button class="rbtn" data-k="atk"><span data-i18n="rng.atk">攻击范围</span></button></div></div>
+  <div id="dp" class="dpanel r" hidden><div id="uCard" class="dcard" hidden></div><div id="tCard" class="dcard"></div></div>
+  <div id="dBtns" class="dbtns" hidden><button class="rbtn" data-k="move"><span data-i18n="rng.move">移动范围</span></button><button class="rbtn" data-k="atk"><span data-i18n="rng.atk">攻击范围</span></button></div>
   <div id="dbg"></div>
 </div>
 <div id="pause" class="pmask" hidden><div class="ppanel" role="dialog" aria-modal="true">
@@ -354,7 +355,7 @@ function handleLong(px, py) {   // 长按（0.60）：同样选中这一格，�
 let infoSide = 'r';
 function infoUpdate() {
   const dp = $('dp');
-  if (!picked) { dp.hidden = true; return; }
+  if (!picked) { dp.hidden = true; rngBtns(null); return; }
   const [ex, ey] = toEngine(picked), T = RULE_TERRAINS[game.terrain[ey][ex]], eu = unitAt(game, ex, ey), o = game.owners[ex + ',' + ey];
   $('uCard').hidden = !eu;
   if (eu) {
@@ -372,7 +373,7 @@ function infoPlace() {   // 相机移动 / 旋转后光圈在屏幕上的位置�
   const dp = $('dp'); if (!picked || dp.hidden) return;
   const v = new THREE.Vector3(picked[0] * 2, world.surfaceY(picked[0], picked[1]), picked[1] * 2).project(cam.cam), sx = (v.x + 1) / 2 * stage.w;
   if (sx < stage.w * .46) infoSide = 'r'; else if (sx > stage.w * .54) infoSide = 'l';
-  dp.className = 'dpanel ' + infoSide;
+  dp.className = 'dpanel ' + infoSide + (infoSide === 'r' && !$('dBtns').hidden ? ' hasb' : '');   // 面板在右边、按钮也在右下角时，面板整体抬高让出按钮的位置
 }
 
 // ── 范围预览（1.12）：点任何单位（己方已行动 / 敌方也行），详细面板底部有两个「按住显示、松手关闭」的键：「移动范围」（这个单位下一步能走到哪）和「攻击范围」（只有远程单位有）。
@@ -388,7 +389,7 @@ function rngBtns(eu) {
 function previewOn(k) {
   const eu = picked && unitAt(game, ...toEngine(picked)), w = eu && world.unitById(eu.id); if (!eu || !w || acting || world.busy()) return;
   if (k === 'atk') { const cells = atkRangeOf(eu); if (!cells) return; world.showPreview(cells, w, 'atk'); }
-  else world.showPreview([...engineReach(game, eu).keys()].map(q => toWorld(q.split(',').map(Number))), w, eu.owner === game.turn ? 'blue' : 'red');
+  else world.showPreview([...engineReach(game, eu).keys()].map(q => toWorld(q.split(',').map(Number))), w, 'move');
   previewing = k; mark();
 }
 function previewOff() {

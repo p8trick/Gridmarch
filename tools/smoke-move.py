@@ -76,6 +76,7 @@ with sync_playwright() as p:
     # 另一个单位：点自己脚下 = 原地待命；再点空地取消选中
     other = pg.evaluate('''()=>{const g=window.battle.game;const u=g.units.find(o=>o.owner===0&&!o.moved&&!o.acted&&o.type==="inf");return u?{id:u.id,x:u.x,y:u.y}:null}''')
     if other:
+        pg.evaluate('([x,y])=>{const B=window.battle,w=B.toWorld([x,y]);B.cam.panTo(w[0]*2,w[1]*2,.01)}', [other['x'], other['y']]); pg.wait_for_timeout(500)   # 1.13：右下角固定着「移动范围 / 攻击范围」键，被它盖住的单位点不到，先把镜头移到这个单位上
         tap(other['x'], other['y']); assert st()['sel'] == other['id']
         tap(other['x'], other['y']); assert pg.is_visible('#abar'), '点自己脚下应出浮条'
         pg.click('#abar [data-act=wait]'); pg.wait_for_timeout(200)
