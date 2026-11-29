@@ -12,6 +12,8 @@ const MAKE = {
   mdtank: team => createTank('medium', {faction: team}),
   neotank: team => createTank('heavy', {faction: team}),
   arty: team => createArtillery({faction: team, paint: true}),
+  recon: team => createTank('scout', {faction: team}),
+  apc: team => createTank('apc', {faction: team}),
 };
 export const hasUnitModel = type => !!MAKE[type];
 const cache = new Map();   // 'type|team' → {holder, h} | null（尚未建模）| 'error'

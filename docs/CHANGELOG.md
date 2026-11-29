@@ -111,3 +111,10 @@
 - 范围格子对齐（`world.js` `buildTiles` / `edgeStrip` / `GRID_Y`）：所有格子的底色和轮廓统一画在同一个高度的「虚拟地面」（GRID_Y = .1）上，不再各用各的高度（以前水面 -.24、山 .12、沙丘随起伏，底色和自己的轮廓、和邻格都错位）。桥格仍跟桥面高度。山 / 浅滩 / 河 / 海 / 沙 / 沼泽仍关深度测试（不被地形盖住），平地 / 树林 / 建筑 / 道路仍开（站在上面的单位不被罩色）。蓝格 / 红格都适用；seed=1（河）、seed=7（浅滩 / 山）截图看过，格线连续、外轮廓成直线。
 - `smoke-tiles` `smoke-preview` `smoke-move` `smoke-attack` 与 `npm test` 通过。
 
+## 1.16
+- 自行火炮打击动画换成动画试验台定稿的 A 风格（`game/shell-fx.js` 整个替换，接口不变）：榴弹模型（车削弹身 + 黄铜弹带）+ 炽热尾焰带（A 风格；B 风格细淡尾迹保留，`setStyle('B')` 可切）、弹道下落段更陡更快、炮口冲击波 + 地面尘环 + 炮口烟、落点小闪光 + 尘柱 + 冲击尘环 + 碎石 + 焦痕。`launch(from, to, {onLand, style, muzzle})` / `explode` / `update` / `stats` / `busy` 与旧版兼容，`world.js` 不用改；`smoke-arty` 通过。
+- 新增两个轮式兵种的模型（都用性能版）：快速侦察车 V1.3（`art/units/scout/`，`performance:true`）、装甲运输车 V1.6.1（`art/units/apc/apc-performance.js`）。当前自行火炮也是性能版（`artillery-performance.js`）。
+- 接入：新增 `game/units/wheel-family.js`（把轮式模型适配成坦克接口：两侧行程差 → 前轮转角，限幅 ±28°；到格后 `settle()` 回正；运输车没有武器，`fire` 永远返回 false）；`tank-family.js` 注册 `scout` / `apc`（TRACK_GAUGE 固定 1）；`engine-map.js` `MODEL_OF` 加 `recon` / `apc`（兵工厂不再锁住它们）；`unit-models.js` 加兵工厂转台 / 详细面板的特写模型；`world.js`：`MOVE` / `SPEED` / `CLS_DEFAULT` / `BADGE`（侦 / 运）、`WHEEL_K`（侦察车 1.1、运输车 .82，运输车车长 5.76 缩到约一格）、到格回正钩子；`battle/main.js` 移动声音调（侦察车更尖、运输车偏低）。
+- 冒烟：新增 `smoke-wheel.py`（两个新兵种能生产、有模型、沿带拐弯的路线走完、没有报错）；其余冒烟与 `npm test` 通过。
+- 注意：两个模型都是美术文件（`src/art/` 下的不手改）；侦察车的 `setAim` / 机枪点射接口已通；运输车的开门（`setDoors`）暂未接入玩法。
+

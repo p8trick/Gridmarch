@@ -23,6 +23,7 @@ export const STAND_R = 0.8;           // 平地站位圈半径
 export const ART_K = 0.88;            // 自行火炮相对统一缩放的系数：车体长/宽与轻坦对齐（轻坦车体 3.63×2.45，火炮 4.07×2.81）
 export const CULL_R = 2.8;            // 单位级视锥剔除半径（备忘：阴影开时放宽到 2.8）
 export const ART_GAUGE = 1.95;          // 自行火炮左右履带中心距（模型自身单位，差速转向用；坦克的在 tank-family 的 TRACK_GAUGE）
+export const WHEEL_K = {scout: 1.1, apc: .82};   // 1.16 轮式车辆相对统一缩放的系数：侦察车比轻坦小一圈（车长 3.32 → 世界 1.56 格内），运输车车长 5.76 要缩到一格（2 单位）以内（→ 1.9）
 export const ART_ELEV = 50;           // 火炮默认仰角（原模型默认 30°，上限 65°）
 
 // 道路网：由相邻关系自动选件（直 / 弯 / T / 十字 / 终点）并旋转
@@ -61,7 +62,7 @@ const ACCENT_COL = {neutral: 0xc4c8cc, blue: 0x2368cb, red: 0xc4402f};
 const OWNER_NEXT = {neutral: 'blue', blue: 'red', red: 'neutral'};
 export const TREE_LABELS = ['树木:现状', '树木:挤开', '树木:透视'];
 export const SIZE_LABELS = ['尺寸:原始比例', '尺寸:战棋比例'];
-export const CLS_DEFAULT = {inf: 1.3, light: 1.0, medium: .92, heavy: .8, art: 1.0};     // 战棋比例：各兵种独立缩放（不强求和坦克成比例）
+export const CLS_DEFAULT = {inf: 1.3, light: 1.0, medium: .92, heavy: .8, art: 1.0, scout: 1.0, apc: 1.0};     // 战棋比例：各兵种独立缩放（不强求和坦克成比例）
 
 
 function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -172,7 +173,7 @@ function createUnitModel(spec, idx) {
   return null;   // 步兵走 createInfantryActor（需要动画句柄）
 }
 
-const BADGE = {light: '轻', medium: '中', heavy: '重', art: '炮', inf: '兵', at: '反'};
+const BADGE = {light: '轻', medium: '中', heavy: '重', art: '炮', inf: '兵', at: '反', scout: '侦', apc: '运'};
 function makeBadge(label, team) {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -738,7 +739,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
   function applyUnits() {
     for (const u of units) {
-      u.baseScale = S * state.unitK * (u.spec.k === 'art' ? state.artK : 1) * (state.sizeMode === 1 ? state.clsK[tkey(u)] : 1);
+      u.baseScale = S * state.unitK * (u.spec.k === 'art' ? state.artK : 1) * (WHEEL_K[u.spec.type] || 1) * (state.sizeMode === 1 ? state.clsK[tkey(u)] : 1);
       u.fw = u.msz.x * u.baseScale; u.fl = u.msz.z * u.baseScale;
       if (!u.path) { [u.x, u.z] = standPos(u.cell[0], u.cell[1]); }
       u.baseY = u.path ? u.curY : groundY(u.cell[0], u.cell[1], u);
@@ -757,8 +758,8 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
 
   // ───────── 选中 / 移动范围 / 移动 ─────────
-  const MOVE = {inf: 3, light: 6, medium: 5, heavy: 4, art: 4};       // 移动力（点数）
-  const SPEED = {inf: 5.4, light: 9.0, medium: 7.9, heavy: 6.5, art: 6.8};  // 动画速度（单位/秒；原来 3.0 / 5.0 / 4.4 / 3.6 / 3.8，0.85 提速 1.5 倍、0.86 提到 1.8 倍：步兵 5.4，机械同比例）
+  const MOVE = {inf: 3, light: 6, medium: 5, heavy: 4, art: 4, scout: 8, apc: 6};       // 移动力（点数）
+  const SPEED = {inf: 5.4, light: 9.0, medium: 7.9, heavy: 6.5, art: 6.8, scout: 10.5, apc: 7.4};  // 动画速度（单位/秒；原来 3.0 / 5.0 / 4.4 / 3.6 / 3.8，0.85 提速 1.5 倍、0.86 提到 1.8 倍：步兵 5.4，机械同比例）
   const tkey = u => u.spec.k === 'tank' ? u.spec.type : u.spec.k;
   const terrainAt = (cx, cz) => bridgeInfo.has(cx + ',' + cz) ? 'bridge' : bldMap.get(cx + ',' + cz)?.type === 'bld_dockyard' ? 'building' : water.typeAt(cx, cz) !== 'land' ? water.typeAt(cx, cz) : bldMap.has(cx + ',' + cz) ? 'building' : mtnSet.has(cx + ',' + cz) ? 'mountain' : SAND_SET.has(cx + ',' + cz) ? 'desert' : SWAMP_SET.has(cx + ',' + cz) ? 'swamp' : forestHas(cx, cz) ? 'forest' : roadSet.has(cx + ',' + cz) ? 'road' : 'plain';
   // 暂定：步兵涉水代价 2（同上山），其余兵种不可进河
@@ -950,6 +951,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
         const ds = Math.hypot(u.x - px, u.z - pz) / u.baseScale, arc = (u.yaw - pyaw) * (u.spec.k === 'art' ? ART_GAUGE : TRACK_GAUGE[u.spec.type]) / 2;
         u.model.advanceMotion(ds - arc, ds + arc); u.aimLock = false;
       }
+      if (u.dist >= total && u.model && u.model.settle) u.model.settle();   // 1.16 轮式：到格后前轮回正
       if (u.dist >= total) {
         if (onMove) onMove('end', u);
         u.cell = [...u.path[u.path.length - 1]]; u.path = null; if (u.actors) for (const a of u.actors) a.setMode(state.infPose); [u.x, u.z] = standPos(u.cell[0], u.cell[1]); u.baseY = groundY(u.cell[0], u.cell[1], u); refreshBuildings();
