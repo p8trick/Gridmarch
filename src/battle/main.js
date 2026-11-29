@@ -103,7 +103,7 @@ if (resume) {
 const gid = resumed ? resume.gid : Date.now().toString(36) + Math.random().toString(36).slice(2, 6);   // 这一局的身份：存档里带着它，投降 / 分出胜负 / 换图时只清掉「自己的」存档
 preset.layout.units = specs; preset.resumed = resumed;   // 1.00：继续存档时放宽「单位不能站在建筑上」的开局布局校验
 world = buildWorld({preset}); world.setOnFire((name, delay) => sfx.play(name, 'game', delay));   // 0.97 开火声由世界在开火那一刻回调
-const PITCH = {light: 1.1, medium: 1, heavy: .85, art: .95, scout: 1.25, apc: .95};   // 0.98 移动声：重型更低沉
+const PITCH = {light: 1.1, medium: 1, heavy: .85, art: .95, scout: 1.25, apc: .95, mlrs: .9};   // 0.98 移动声：重型更低沉
 world.setOnMove((ev, u) => { const k = u.spec.k, v = PITCH[u.spec.type] || (k === 'art' ? PITCH.art : 1);
   if (k === 'inf') { if (ev === 'step') sfx.play('foot', 'game'); }
   else if (ev === 'step') sfx.play('tread', 'game', 0, v); else if (ev === 'start') sfx.play('rev', 'game', 0, v); else sfx.play('settle', 'game', 0, v); });

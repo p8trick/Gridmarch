@@ -1,4 +1,4 @@
-import {createTank} from '../game/units/tank-family.js';
+import {createTank, createMLRSUnit} from '../game/units/tank-family.js';
 import {createArtillery} from '../art/units/artillery/artillery-performance.js';
 import {createInfantryBaseline} from '../art/units/infantry/infantry-performance.js';
 import {createAntiTankBaseline} from '../art/units/infantry/anti-tank-performance.js';
@@ -14,6 +14,7 @@ const MAKE = {
   arty: team => createArtillery({faction: team, paint: true}),
   recon: team => createTank('scout', {faction: team}),
   apc: team => createTank('apc', {faction: team}),
+  rocket: team => { const m = createMLRSUnit({faction: team}); m.resetAnimation({travel: false}); return m; },   // 特写：展开待发（40°）
 };
 export const hasUnitModel = type => !!MAKE[type];
 const cache = new Map();   // 'type|team' → {holder, h} | null（尚未建模）| 'error'

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {createTank, TRACK_GAUGE} from './units/tank-family.js';
+import {createTank, createMLRSUnit, TRACK_GAUGE} from './units/tank-family.js';
 import {createShellFx} from './shell-fx.js';
 import {createArtillery} from '../art/units/artillery/artillery-performance.js';   // 自行火炮 V2.1.1 性能版（1.07）：静止外形同 V2.0，另带行进 / 开火动画，接口和坦克一致
 import {patchGrayTree, setMatGray} from '../art/gray.js';
@@ -23,7 +23,7 @@ export const STAND_R = 0.8;           // 平地站位圈半径
 export const ART_K = 0.88;            // 自行火炮相对统一缩放的系数：车体长/宽与轻坦对齐（轻坦车体 3.63×2.45，火炮 4.07×2.81）
 export const CULL_R = 2.8;            // 单位级视锥剔除半径（备忘：阴影开时放宽到 2.8）
 export const ART_GAUGE = 1.95;          // 自行火炮左右履带中心距（模型自身单位，差速转向用；坦克的在 tank-family 的 TRACK_GAUGE）
-export const WHEEL_K = {scout: 1.1, apc: .82};   // 1.16 轮式车辆相对统一缩放的系数：侦察车比轻坦小一圈（车长 3.32 → 世界 1.56 格内），运输车车长 5.76 要缩到一格（2 单位）以内（→ 1.9）
+export const WHEEL_K = {scout: 1.1, apc: .82, mlrs: .85};   // 1.16 轮式车辆相对统一缩放的系数：侦察车比轻坦小一圈（车长 3.32 → 世界 1.56 格内），运输车车长 5.76 要缩到一格（2 单位）以内（→ 1.9）
 export const ART_ELEV = 50;           // 火炮默认仰角（原模型默认 30°，上限 65°）
 
 // 道路网：由相邻关系自动选件（直 / 弯 / T / 十字 / 终点）并旋转
@@ -62,7 +62,7 @@ const ACCENT_COL = {neutral: 0xc4c8cc, blue: 0x2368cb, red: 0xc4402f};
 const OWNER_NEXT = {neutral: 'blue', blue: 'red', red: 'neutral'};
 export const TREE_LABELS = ['树木:现状', '树木:挤开', '树木:透视'];
 export const SIZE_LABELS = ['尺寸:原始比例', '尺寸:战棋比例'];
-export const CLS_DEFAULT = {inf: 1.3, light: 1.0, medium: .92, heavy: .8, art: 1.0, scout: 1.0, apc: 1.0};     // 战棋比例：各兵种独立缩放（不强求和坦克成比例）
+export const CLS_DEFAULT = {inf: 1.3, light: 1.0, medium: .92, heavy: .8, art: 1.0, scout: 1.0, apc: 1.0, mlrs: 1.0};     // 战棋比例：各兵种独立缩放（不强求和坦克成比例）
 
 
 function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -169,11 +169,11 @@ function makeBoard(sandbox, sampleH, floorTint, water) {
 // 步兵 V6.7：一个骨架原型 + 每队着色 + 共享几何的实例（units/soldier-instance.js）
 function createUnitModel(spec, idx) {
   if (spec.k === 'tank') return createTank(spec.type, {faction: spec.team});
-  if (spec.k === 'art') return createArtillery({faction: spec.team, paint: true});
+  if (spec.k === 'art') return spec.type === 'mlrs' ? createMLRSUnit({faction: spec.team}) : createArtillery({faction: spec.team, paint: true});
   return null;   // 步兵走 createInfantryActor（需要动画句柄）
 }
 
-const BADGE = {light: '轻', medium: '中', heavy: '重', art: '炮', inf: '兵', at: '反', scout: '侦', apc: '运'};
+const BADGE = {light: '轻', medium: '中', heavy: '重', art: '炮', inf: '兵', at: '反', scout: '侦', apc: '运', mlrs: '箭'};
 function makeBadge(label, team) {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -438,7 +438,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     const ring = new THREE.Mesh(new THREE.RingGeometry(STAND_R - .02, STAND_R + .02, 48), new THREE.MeshBasicMaterial({color: 0xffeed0, side: THREE.DoubleSide}));
     ring.rotation.x = -Math.PI / 2; rings.add(ring);
     const grayMats = actors ? null : patchGrayTree(model);   // 0.78：已行动变灰——坦克 / 火炮材质是每个单位自己的，直接改 uniform；步兵走批量绘制的实例颜色（见 art/gray.js）
-    const label = BADGE[spec.k === 'tank' || spec.type === 'at' ? spec.type : spec.k];
+    const label = BADGE[spec.k === 'tank' || spec.type === 'at' || spec.type === 'mlrs' ? spec.type : spec.k];
     const badge = makeBadge(label, spec.team); if (badge) { badge.visible = false; scene.add(badge); }
     return {spec, holder, model, ring, badge, actors, grayMats, grayK: 0, grayT: 0, msz, lbox, fw: 1, fl: 1, tbadge: null, phase: idx * 1.7, baseY: 0, baseScale: 1, cell: [...spec.c], yaw: spec.face, path: null, dist: 0, curY: 0, topOff: 1.5, x: spec.c[0] * 2, z: spec.c[1] * 2, tris: triCount(model)};
   };
@@ -739,7 +739,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
   function applyUnits() {
     for (const u of units) {
-      u.baseScale = S * state.unitK * (u.spec.k === 'art' ? state.artK : 1) * (WHEEL_K[u.spec.type] || 1) * (state.sizeMode === 1 ? state.clsK[tkey(u)] : 1);
+      u.baseScale = S * state.unitK * (u.spec.k === 'art' && !u.spec.type ? state.artK : 1) * (WHEEL_K[u.spec.type] || 1) * (state.sizeMode === 1 ? state.clsK[tkey(u)] : 1);
       u.fw = u.msz.x * u.baseScale; u.fl = u.msz.z * u.baseScale;
       if (!u.path) { [u.x, u.z] = standPos(u.cell[0], u.cell[1]); }
       u.baseY = u.path ? u.curY : groundY(u.cell[0], u.cell[1], u);
@@ -758,9 +758,9 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
 
   // ───────── 选中 / 移动范围 / 移动 ─────────
-  const MOVE = {inf: 3, light: 6, medium: 5, heavy: 4, art: 4, scout: 8, apc: 6};       // 移动力（点数）
-  const SPEED = {inf: 5.4, light: 9.0, medium: 7.9, heavy: 6.5, art: 6.8, scout: 10.5, apc: 7.4};  // 动画速度（单位/秒；原来 3.0 / 5.0 / 4.4 / 3.6 / 3.8，0.85 提速 1.5 倍、0.86 提到 1.8 倍：步兵 5.4，机械同比例）
-  const tkey = u => u.spec.k === 'tank' ? u.spec.type : u.spec.k;
+  const MOVE = {inf: 3, light: 6, medium: 5, heavy: 4, art: 4, scout: 8, apc: 6, mlrs: 5};       // 移动力（点数）
+  const SPEED = {inf: 5.4, light: 9.0, medium: 7.9, heavy: 6.5, art: 6.8, scout: 10.5, apc: 7.4, mlrs: 6.8};  // 动画速度（单位/秒；原来 3.0 / 5.0 / 4.4 / 3.6 / 3.8，0.85 提速 1.5 倍、0.86 提到 1.8 倍：步兵 5.4，机械同比例）
+  const tkey = u => u.spec.k === 'tank' || u.spec.type === 'mlrs' ? u.spec.type : u.spec.k;
   const terrainAt = (cx, cz) => bridgeInfo.has(cx + ',' + cz) ? 'bridge' : bldMap.get(cx + ',' + cz)?.type === 'bld_dockyard' ? 'building' : water.typeAt(cx, cz) !== 'land' ? water.typeAt(cx, cz) : bldMap.has(cx + ',' + cz) ? 'building' : mtnSet.has(cx + ',' + cz) ? 'mountain' : SAND_SET.has(cx + ',' + cz) ? 'desert' : SWAMP_SET.has(cx + ',' + cz) ? 'swamp' : forestHas(cx, cz) ? 'forest' : roadSet.has(cx + ',' + cz) ? 'road' : 'plain';
   // 暂定：步兵涉水代价 2（同上山），其余兵种不可进河
   // 水域通行：海、河对陆军不可进（渡河/桥未接入）；浅滩、断崖格对陆军可进，按平地计价
@@ -879,7 +879,8 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     if (!a || !t) { onDone(); return; }
     const ang = Math.atan2(t.x - a.x, t.z - a.z);
     if (a.actors) { a.yaw = ang; syncUnit(a); a.actors.forEach((ac, i) => { ac.setMode(state.infPose === 'kneel' ? 'kneel' : 'aim'); ac.shoot(2, i * .07); }); if (onFire && snd) onFire(snd, .12); }
-    else if (a.spec.k === 'tank' || a.spec.k === 'art') { let yaw = ang - a.yaw; yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw)); a.model.setAim(yaw * 180 / Math.PI, a.spec.k === 'art' ? state.artElev : 2); a.aimLock = true; a.fireQ = (a.fireQ | 0) + 1; a.fireSnd = snd || null; }
+    else if (a.spec.k === 'tank' || a.spec.k === 'art') { let yaw = ang - a.yaw; yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw)); if (a.spec.type === 'mlrs') { const lim = 95 * Math.PI / 180; if (Math.abs(yaw) > lim) { const ex = yaw - Math.sign(yaw) * lim; a.yaw += ex; yaw -= ex; syncUnit(a); } }   // 1.17 火箭车炮箱只能转 ±100°，目标在更偏的方向时车体先转过去
+      a.model.setAim(yaw * 180 / Math.PI, a.spec.k === 'art' ? state.artElev : 2); a.aimLock = true; a.fireQ = (a.fireQ | 0) + 1; a.fireSnd = snd || null; }
     else if (onFire && snd) onFire(snd, .05);
     a.atk = {t: 0, onDone, tgt: t};
   }
@@ -948,7 +949,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       let dy = Math.atan2(b[0] - a[0], b[1] - a[1]) - u.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       u.yaw += Math.max(-10 * dt, Math.min(10 * dt, dy));
       if (u.spec.k === 'tank' || u.spec.k === 'art') {   // 履带：走过的距离换成模型单位；转向时左右差速（yaw 增大 = 向左转 → 右履带多走）。自行火炮 1.07 起和坦克同一套
-        const ds = Math.hypot(u.x - px, u.z - pz) / u.baseScale, arc = (u.yaw - pyaw) * (u.spec.k === 'art' ? ART_GAUGE : TRACK_GAUGE[u.spec.type]) / 2;
+        const ds = Math.hypot(u.x - px, u.z - pz) / u.baseScale, arc = (u.yaw - pyaw) * (u.spec.k === 'art' && !u.spec.type ? ART_GAUGE : TRACK_GAUGE[u.spec.type]) / 2;
         u.model.advanceMotion(ds - arc, ds + arc); u.aimLock = false;
       }
       if (u.dist >= total && u.model && u.model.settle) u.model.settle();   // 1.16 轮式：到格后前轮回正
@@ -966,18 +967,27 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       const m = u.model; if ((u.fireQ | 0) <= 0 && !m.fireState().active) { u.fireBusy = false; continue; }
       if ((u.fireQ | 0) > 0 && !m.fireState().active && m.fire()) {
         u.fireQ--; if (u.fireSnd && onFire) { onFire(u.fireSnd, 0); u.fireSnd = null; }
-        if (u.spec.k === 'art' && u.atk && u.atk.tgt && !u.atk.shell) {   // 1.08 间接火力：炮口开火那一刻放炮弹，沿抛物线飞向目标格，落地爆炸；攻击要等爆炸闪过才算放完（见下面的放完检测）
+        if (u.spec.k === 'art' && m.salvo && u.atk && u.atk.tgt) u.atk.shell = true;   // 1.17 火箭车：落点由下面的齐射逻辑安排
+        else if (u.spec.k === 'art' && u.atk && u.atk.tgt && !u.atk.shell) {   // 1.08 间接火力：炮口开火那一刻放炮弹，沿抛物线飞向目标格，落地爆炸；攻击要等爆炸闪过才算放完（见下面的放完检测）
           const T = u.atk.tgt, o = m.fireState().origin, atk = u.atk; atk.shell = true;
           shellFx.launch(new THREE.Vector3(o[0], o[1], o[2]), new THREE.Vector3(T.x, (T.baseY || 0) + .5, T.z), {onLand: () => { atk.landAt = atk.t; }});
         }
       }
       m.updateFire(dt); u.fireBusy = m.fireState().active || u.fireQ > 0; if (u.fireBusy) moving = true;
+      if (m.salvo && u.atk && u.atk.tgt) {   // 1.17 火箭车齐射：每发火箭从自己的管口出发，沿抛物线飞向目标格里随机一点，落地爆炸；八发全炸完 = 落地（攻击才算放完）
+        const atk = u.atk, T = atk.tgt; atk.shell = true; atk.salvo = true;
+        for (const sh of m.takeShots()) {
+          const a = Math.random() * Math.PI * 2, r = Math.random() * .75; atk.nShot = (atk.nShot || 0) + 1;
+          shellFx.launch(new THREE.Vector3(sh.origin[0], sh.origin[1], sh.origin[2]), new THREE.Vector3(T.x + Math.cos(a) * r, (T.baseY || 0) + .5, T.z + Math.sin(a) * r), {muzzle: false, onLand: () => { atk.nLand = (atk.nLand || 0) + 1; }});
+        }
+        if (m.salvoDone() && (atk.nLand | 0) >= (atk.nShot | 0) && atk.landAt === undefined) atk.landAt = atk.t;
+      }
     }
     if (shellFx.update(dt)) moving = true;   // 炮弹 / 爆炸特效播放期间保持出帧
     // 0.70：攻击放完检测 + 死亡缩小
     { const done = [], gone = [];
       for (const u of units) {
-        if (u.atk) { u.atk.t += dt; moving = true; if ((u.atk.t > .45 && !u.fireBusy && (!u.atk.shell || (u.atk.landAt !== undefined && u.atk.t - u.atk.landAt > .22))) || u.atk.t > 5) done.push(u); }
+        if (u.atk) { u.atk.t += dt; moving = true; if ((u.atk.t > .45 && !u.fireBusy && (!u.atk.shell || (u.atk.landAt !== undefined && u.atk.t - u.atk.landAt > .22))) || u.atk.t > (u.atk.salvo ? 12 : 5)) done.push(u); }
         if (u.dying) { u.dying.t += dt; moving = true; const k = Math.min(1, u.dying.t / .5); u.holder.scale.setScalar(Math.max(.001, u.baseScale * (1 - k * k))); if (k >= 1) gone.push(u); }
       }
       for (const u of done) { if (u.actors) for (const a of u.actors) a.setMode(state.infPose); u.aimLock = false; const cb = u.atk.onDone; u.atk = null; cb(); }
