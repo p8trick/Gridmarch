@@ -823,7 +823,8 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // 一片格子 = 逐格填充 + 范围外轮廓（只在「邻格不在范围里」的那一侧画一条细亮边）；skip = 起点格：不填充，但算范围内（它周围不描边，脚下有选中圈）
   // 1.14 地面不平 / 会盖住格子的地形（山、海岸浅滩 / 峭壁、河 / 海水面、沙丘、沼泽）：格子底色和边条一样关深度测试，画在固定高度（山 / 沙 / 沼泽贴地、水面格贴水面），
   // 整格填满。以前山格的色块是缩小的一块埋在山体里，河里的色块沉在不透明的水面下面，浅滩一半被斜坡的陆地盖住。代价：这几种格子上站着的单位 / 树会被淡淡罩上一层色。
-  const isRough = (x, z) => { const wt = water.typeAt(x, z); return terrainAt(x, z) === 'mountain' || isCoast(x, z) || wt === 'river' || wt === 'sea' || (sandH && SAND_SET.has(x + ',' + z)) || SWAMP_SET.has(x + ',' + z); };
+  const GRID_Y = .1;   // 1.15 范围格子的「虚拟地面」：所有格子的底色和轮廓都画在这一个高度的平面上（桥面例外，跟桥面走）。以前每种地形各用各的高度（水面 -.24、山 .12、沙丘随起伏……），底色和自己的轮廓、和邻格都对不齐。
+  const isRough = (x, z) => { if (bridgeInfo.has(x + ',' + z)) return false; const wt = water.typeAt(x, z); return terrainAt(x, z) === 'mountain' || isCoast(x, z) || wt === 'river' || wt === 'sea' || (sandH && SAND_SET.has(x + ',' + z)) || SWAMP_SET.has(x + ',' + z); };
   const fillMats = new Map();
   function noDepth(map, mat) {   // clone 会复制 uniform，要把共享的时间 / 起点 uniform 指回去，否则这些格不跟着一起动
     let m = map.get(mat); if (m) return m;
@@ -832,8 +833,8 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   function buildTiles(cells, mat, edgeMat, skip) {
     const set = new Set(cells.map(c => c[0] + ',' + c[1]));
     for (const [x, z] of cells) {
-      const rough = isRough(x, z), wt = water.typeAt(x, z), onWater = wt === 'river' || wt === 'sea' || isCoast(x, z);
-      const y = !rough ? groundY(x, z) + .07 : onWater ? WATER_Y + .06 : terrainAt(x, z) === 'mountain' ? .12 : Math.max(groundY(x, z), 0) + .1;
+      const rough = isRough(x, z);
+      const y = bridgeInfo.has(x + ',' + z) ? groundY(x, z) + .07 : GRID_Y;
       if (!(skip && x === skip[0] && z === skip[1])) { const m = new THREE.Mesh(hlGeo, rough ? noDepth(fillMats, mat) : mat); m.name = 'tileFill'; m.position.set(x * 2, y, z * 2); m.renderOrder = rough ? 9 : 5; hl.add(m); }
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         if (set.has((x + dx) + ',' + (z + dz))) continue;
@@ -843,8 +844,8 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
   const edgeMats = new Map();
   function edgeStrip(mat, name, x, z, dx, dz, w, order) {
-    const mtn = terrainAt(x, z) === 'mountain', h = .92, rough = isRough(x, z);
-    const y = mtn ? .12 : rough ? Math.max(groundY(x, z), 0) + .12 : groundY(x, z) + .08;
+    const h = .92, rough = isRough(x, z);
+    const y = bridgeInfo.has(x + ',' + z) ? groundY(x, z) + .08 : GRID_Y + .01;
     let m = mat;
     if (rough) { m = edgeMats.get(mat); if (!m) { m = mat.clone(); m.uniforms.uTime = tileU.uTime; m.depthTest = false; edgeMats.set(mat, m); } }   // clone 会复制 uniform，要把时间 uniform 重新指回共享的那个，否则这些格的边不呼吸
     const e = new THREE.Mesh(edgeGeo, m); e.name = name; e.position.set(x * 2 + dx * h, y, z * 2 + dz * h);
