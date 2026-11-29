@@ -23,9 +23,13 @@
 | 反坦克步兵 | `art/units/infantry/anti-tank-*` | V1.6P，批量版 | 在用 |
 | 自行火炮 | `art/units/artillery/`（`artillery-performance.js` 入口；`artillery-v2_1_1.js` 共同工厂、`artillery-original.js` 原版、`shared/` 履带运动 + 开火特效） | V2.1.1 动画双版本（静止外形同 V2.0；行进 + 开火动画，接口与坦克一致；战场用性能版） | 在用（1.07 起，替换 V2.0） |
 
+| 快速侦察车 | `art/units/scout/`（`scout.js` 入口，调用时 `performance:true`） | V1.3（性能版：四轮、转向、机枪点射） | 在用（1.16 起，经 `game/units/wheel-family.js` 适配） |
+| 装甲运输车 | `art/units/apc/`（`apc-performance.js` 入口） | V1.6.1（六轮、转向；`setDoors` 开门暂未接玩法） | 在用（1.16 起，经 `wheel-family.js` 适配） |
+| 多管火箭车 | `art/units/mlrs/`（`mlrs-performance.js` 入口；`mlrs-animation.js` 展开 / 连射状态机、`wheel-motion.js` 轮式运动） | V1.5.1（展开 / 八管连射；模型自带的小火箭在游戏里隐藏，改由 `shell-fx.js` 的炮弹飞向目标） | 在用（1.17 起，经 `wheel-family.js` `createMLRSUnit` 适配成自行火炮接口） |
+
 ## 已收到、尚未接入
 
-快速侦察车 V1.3（`createScout`，带转向 / 开火）、多管火箭炮车 V1.5.1（`createMLRS`，带展开 / 连射动画）、六轮装甲运输补给车 V1.6.1（`createAPC`）；道路最终版 R2（现用 R1，R2 统一了标线节奏）。
+道路最终版 R2（现用 R1，R2 统一了标线节奏）。防空炮、防空导弹（陆军 11 种里仅剩这两个没建模）。
 
 ## 换包流程
 
