@@ -263,9 +263,11 @@
 /* 0.70 攻击：选目标时浮条只剩提示；伤害数字上飘 */
 #battle .abtn[hidden]{display:none}
 /* 0.86：浮条按钮之间统一 12px（占领 / 攻击 / 待命 两个或三个按钮时一样；0.82–0.85 的「待命」额外拉开已去掉） */
-#battle .abar .ahint.t{display:none}
+#battle .abar .ahint.t,#battle .abar .ahint.n{display:none}
 #battle .abar.pick .abtn,#battle .abar.pick .ahint.u{display:none}
 #battle .abar.pick .ahint.t{display:block}
+#battle .abar.pick.unl .ahint.t{display:none}
+#battle .abar.pick.unl .ahint.n{display:block}
 #battle .dmg.cap{color:#fff;-webkit-text-stroke:3px #0d3a78;text-shadow:0 3px 0 rgba(13,58,120,.7)}
 #battle .dmg.cap.r{-webkit-text-stroke:3px #7a1c10;text-shadow:0 3px 0 rgba(122,28,16,.7)}
 #battle .dmg{position:absolute;z-index:6;transform:translate(-50%,-50%);pointer-events:none;font:900 26px/1 var(--font);color:#ffd45a;letter-spacing:.02em;-webkit-text-stroke:3px #5a1608;paint-order:stroke fill;text-shadow:0 3px 0 rgba(90,22,8,.7);animation:dmgrise 1.2s ease-out forwards}

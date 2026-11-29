@@ -36,7 +36,7 @@ export const UNITS = {
   inf:     {name: '步兵',     move: 3, vision: 2, mt: 'foot',  range: [1, 1], fuel: Infinity, ammo: 0, primary: false, secondary: true,  indirect: false, capture: true,  cost: 1000},
   mech:    {name: '反坦克兵',   move: 2, vision: 2, mt: 'mech',  range: [1, 1], fuel: Infinity, ammo: 3, primary: true,  secondary: true,  indirect: false, capture: true,  cost: 3000},
   recon:   {name: '快速侦察车', move: 8, vision: 5, mt: 'wheel', range: [1, 1], fuel: 80, ammo: 0, primary: false, secondary: true,  indirect: false, capture: false, cost: 4000},
-  apc:     {name: '装甲运输车', move: 6, vision: 1, mt: 'tread', range: [1, 1], fuel: 70, ammo: 0, primary: false, secondary: false, indirect: false, capture: false, cost: 4000},
+  apc:     {name: '装甲运输车', move: 6, vision: 1, mt: 'tread', range: [1, 1], fuel: 70, ammo: 0, primary: false, secondary: false, indirect: false, capture: false, cost: 4000, carry: ['inf', 'mech']},
   tank:    {name: '轻坦',     move: 6, vision: 3, mt: 'tread', range: [1, 1], fuel: 70, ammo: 9, primary: true,  secondary: true,  indirect: false, capture: false, cost: 7000},
   mdtank:  {name: '中坦',     move: 5, vision: 1, mt: 'tread', range: [1, 1], fuel: 50, ammo: 8, primary: true,  secondary: true,  indirect: false, capture: false, cost: 16000},
   neotank: {name: '重坦',     move: 6, vision: 1, mt: 'tread', range: [1, 1], fuel: 99, ammo: 9, primary: true,  secondary: true,  indirect: false, capture: false, cost: 20000},

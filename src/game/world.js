@@ -820,7 +820,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   function deselect() { state.selected = null; clearHighlights(); selRing.visible = false; }
   // 0.67：移动范围 / 走位由引擎说了算（rules/engine 的 reachable / pathOf），这里只管画蓝格和播放走位动画
   const unitById = id => units.find(o => o.spec.id === id && !o.dying) || null;
-  const busy = () => capFx.length > 0 || units.some(o => o.path || o.atk || o.dying);
+  const busy = () => capFx.length > 0 || units.some(o => o.path || o.atk || o.dying || o.doorAnim);
   // 一片格子 = 逐格填充 + 范围外轮廓（只在「邻格不在范围里」的那一侧画一条细亮边）；skip = 起点格：不填充，但算范围内（它周围不描边，脚下有选中圈）
   // 1.14 地面不平 / 会盖住格子的地形（山、海岸浅滩 / 峭壁、河 / 海水面、沙丘、沼泽）：格子底色和边条一样关深度测试，画在固定高度（山 / 沙 / 沼泽贴地、水面格贴水面），
   // 整格填满。以前山格的色块是缩小的一块埋在山体里，河里的色块沉在不透明的水面下面，浅滩一半被斜坡的陆地盖住。代价：这几种格子上站着的单位 / 树会被淡淡罩上一层色。
@@ -895,6 +895,12 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   function removeUnit(id, animate = true) {
     const u = unitById(id); if (!u) return;
     if (animate) { u.dying = {t: 0}; u.path = null; if (u.hpBadge) u.hpBadge.visible = false; } else disposeUnit(u);
+  }
+  // 1.20 运输车开车门：后门张开 0.3 秒 → 全开那一刻回调 onOpen（装载 = 步兵缩进去 / 卸载 = 步兵走出来）→ 停 hold 秒 → 关门 0.3 秒 → onDone。没有门的模型直接回调。
+  function openDoors(id, {onOpen, onDone, hold = .55} = {}) {
+    const u = unitById(id);
+    if (!u || !u.model || !u.model.setDoors) { if (onOpen) onOpen(); if (onDone) onDone(); return false; }
+    u.doorAnim = {t: 0, hold, opened: false, onOpen: onOpen || null, onDone: onDone || null}; return true;
   }
   function placeAt(u, cell) {   // 0.68：撤销移动时把单位瞬间放回原格（不播走位动画）
     u.path = null; u.onArrive = null; u.cell = [...cell]; [u.x, u.z] = standPos(cell[0], cell[1]);
@@ -997,6 +1003,13 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       u.grayK += (u.grayT - u.grayK) * Math.min(1, dt * 14); if (Math.abs(u.grayK - u.grayT) < .01) u.grayK = u.grayT;
       if (u.grayMats) for (const m of u.grayMats) setMatGray(m, u.grayK);
       const a = u.actors && u.actors[0]; if (a && a.unit) a.unit.userData.gray = u.grayK; moving = true;
+    }
+    for (const u of units) if (u.doorAnim) {   // 1.20 车门动画
+      const d = u.doorAnim; d.t += dt; moving = true;
+      const T = .3, f = d.t < T ? d.t / T : d.t < T + d.hold ? 1 : Math.max(0, 1 - (d.t - T - d.hold) / T);
+      u.model.setDoors(f * f * (3 - 2 * f));
+      if (!d.opened && d.t >= T) { d.opened = true; if (d.onOpen) d.onOpen(); }
+      if (d.t >= T * 2 + d.hold) { u.model.setDoors(0); u.doorAnim = null; if (d.onDone) d.onDone(); }
     }
     if (capFx.length && updateCaptureFx(dt)) moving = true;
     for (const v of capVis.values()) if (v.wipe && !capFx.length) capWipe(v);   // 镜头转了，擦除方向跟着转
@@ -1131,7 +1144,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     scene, units, trees, state, mountain, water, sunFollow, setShadowRadius, preset: mapPreset, get ground() { return ground; }, rings, groundY, baseY, surfaceY, mireDepth, MIRE,
     // 测试用：假定所有站在沼泽格上的单位已经停留了 n 个回合（引擎接入后由引擎按单位维护 mireTurns）
     setMireTurns(n) { for (const u of units) u.mireTurns = SWAMP_SET.has(u.cell.join(',')) ? n : 0; return this.apply(state.camA); },
-    setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
+    setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
     TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,

@@ -91,7 +91,8 @@ export function canProduce(g, player = g.turn) {
 }
 
 // 0.88：这一方的单位数已到上限（CONFIG.maxUnits，高战 40）
-export const atUnitCap = (g, player = g.turn) => g.units.filter(u => u.owner === player).length >= g.config.maxUnits;
+export const unitCount = (g, player = g.turn) => g.units.filter(u => u.owner === player).reduce((n, u) => n + 1 + (u.cargo ? 1 : 0), 0);   // 1.20 车上载的单位也算在上限里
+export const atUnitCap = (g, player = g.turn) => unitCount(g, player) >= g.config.maxUnits;
 
 export function produce(g, x, y, type) {
   const t = UNITS[type], tr = TERRAINS[g.terrain[y]?.[x]];
@@ -126,14 +127,47 @@ function costMap(g, unit) {
 }
 
 // 合流（0.89）：mover 能不能并进 other——同一方、同类型、other 血量没满（高战：被并入的一方没满血才行）
-export const canJoinInto = (g, mover, other) => !!(g.config.join && other && other !== mover && other.owner === mover.owner && other.type === mover.type && other.hp < 100);
+export const canJoinInto = (g, mover, other) => !!(g.config.join && other && other !== mover && other.owner === mover.owner && other.type === mover.type && other.hp < 100 && !mover.cargo && !other.cargo);   // 1.20 载着人的运输车不能合流（车上的人会丢）
 // 单位现在站的格子上，有没有可以合流的友军（走到「合流」格 = 两个单位暂时同格，等玩家点「合流」；撤销 / 结束回合会自动退回）
 export const joinTargetOf = (g, u) => g.units.find(o => o !== u && o.x === u.x && o.y === u.y && canJoinInto(g, u, o)) || null;
+
+// ── 运输（1.20，高战规则）──
+// 装甲运输车一次只能载 1 个步兵 / 反坦克兵（UNITS.apc.carry）。装载 = 步兵走到车所在格（和合流一样：两个单位暂时同格，等玩家点「装载」；撤销 / 结束回合会自动退回），装载后步兵本回合行动结束。
+// 车上的单位从 g.units 里拿出来，挂在车的 cargo 上：不能被攻击、不占格、不动不算战损；车被击毁 = 车上的单位一起没（高战：车被打时车上的人不掉血）；车上的单位仍算在单位上限里。
+// 卸载：车（本回合还没行动完）走完后，把车上的单位放到相邻的空格（那一格得是它能站的地形）；卸下的单位本回合不能行动，车也算行动结束。
+export const canLoadInto = (g, mover, apc) => !!(apc && apc !== mover && apc.owner === mover.owner && !apc.cargo && (UNITS[apc.type].carry || []).includes(mover.type) && !mover.cargo);
+export const loadTargetOf = (g, u) => g.units.find(o => o !== u && o.x === u.x && o.y === u.y && canLoadInto(g, u, o)) || null;
+export function load(g, id) {
+  const u = getUnit(g, id); if (!u || u.owner !== g.turn || g.winner !== null) return {ok: false, err: tx('err.noOp')};
+  if (!u.moved || u.acted) return {ok: false, err: tx('err.noLoad')};
+  const apc = loadTargetOf(g, u); if (!apc) return {ok: false, err: tx('err.noLoadTarget')};
+  apc.cargo = u; u.moved = u.acted = true; u.cap = 0; delete u.origin; g.units = g.units.filter(o => o !== u);
+  return {ok: true, apcId: apc.id, cargoId: u.id};
+}
+// 卸载落点：相邻、没有单位、卸下的单位能站的地形（不看移动力）；车没有载人 / 已行动完 / 不是当前行动方 = 空
+export function unloadCells(g, apc) {
+  if (!apc || !apc.cargo || apc.acted || apc.owner !== g.turn || g.winner !== null) return [];
+  const mt = UNITS[apc.cargo.type].mt, out = [];
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const x = apc.x + dx, y = apc.y + dy, tr = TERRAINS[g.terrain[y]?.[x]];
+    if (!tr || tr.cost[mt] === null || tr.cost[mt] === undefined || unitAt(g, x, y)) continue;
+    out.push([x, y]);
+  }
+  return out;
+}
+export function unload(g, id, x, y) {
+  const apc = getUnit(g, id); if (!apc || apc.owner !== g.turn || g.winner !== null) return {ok: false, err: tx('err.noOp')};
+  if (!apc.cargo) return {ok: false, err: tx('err.noCargo')};
+  if (!unloadCells(g, apc).some(c => c[0] === x && c[1] === y)) return {ok: false, err: tx('err.noUnloadCell')};
+  const c = apc.cargo; delete apc.cargo; c.x = x; c.y = y; c.moved = c.acted = true; c.cap = 0; delete c.origin; g.units.push(c);
+  apc.moved = apc.acted = true; delete apc.origin;
+  return {ok: true, cargoId: c.id, x, y};
+}
 
 // 可到达（能停下）的格子：Map('x,y' → 已花的移动力）。友方可穿过但不能停在上面——除了「可以合流」的同类型残血友军所在格（0.89）。
 export function reachable(g, unit) {
   const best = costMap(g, unit);
-  for (const k of [...best.keys()]) { const [x, y] = k.split(',').map(Number), o = unitAt(g, x, y); if (o && o !== unit && !canJoinInto(g, unit, o)) best.delete(k); }
+  for (const k of [...best.keys()]) { const [x, y] = k.split(',').map(Number), o = unitAt(g, x, y); if (o && o !== unit && !canJoinInto(g, unit, o) && !canLoadInto(g, unit, o)) best.delete(k); }
   return best;
 }
 
@@ -202,8 +236,8 @@ export function attack(g, id, targetId) {
     if (s2) { spend(d, s2); a.hp = Math.max(0, a.hp - s2.damage); out.counter = s2; }
   }
   a.moved = a.acted = true; delete a.origin;
-  if (d.hp <= 0) { g.stats[a.owner].killed++; g.stats[d.owner].lost++; }   // 0.91
-  if (a.hp <= 0) { g.stats[d.owner].killed++; g.stats[a.owner].lost++; }
+  if (d.hp <= 0) { const n = 1 + (d.cargo ? 1 : 0); g.stats[a.owner].killed += n; g.stats[d.owner].lost += n; }   // 0.91（1.20 车上的单位一起算）
+  if (a.hp <= 0) { const n = 1 + (a.cargo ? 1 : 0); g.stats[d.owner].killed += n; g.stats[a.owner].lost += n; }
   g.units = g.units.filter(u => u.hp > 0);
   checkWinner(g);
   if (g.winner !== null && g.winner >= 0 && g.winReason === 'wipe' && !g.winCell) { const k = g.winner === a.owner ? a : d; g.winCell = [k.x, k.y]; }   // 0.92：歼灭 = 镜头对准打出最后一击的我方单位（反击击毁则是守方）
@@ -246,6 +280,7 @@ export function join(g, id) {
 export function wait(g, id) {
   const u = getUnit(g, id); if (!u || u.owner !== g.turn) return {ok: false, err: tx('err.noOp')};
   if (joinTargetOf(g, u)) return {ok: false, err: tx('err.joinOnly')};
+  if (loadTargetOf(g, u)) return {ok: false, err: tx('err.loadOnly')};
   u.moved = u.acted = true; delete u.origin; return {ok: true};
 }
 
@@ -258,7 +293,7 @@ function checkWinner(g) {
 // 结束当前玩家的回合：换人 → 对方单位恢复行动 → 收入 → 修理 → 沼泽掉血（轮到的这一方）
 export function endTurn(g) {
   if (g.winner !== null) return {ok: false, err: tx('err.gameOver')};
-  for (const u of g.units) if (u.owner === g.turn && u.moved && !u.acted && u.origin && joinTargetOf(g, u)) undoMove(g, u.id);   // 0.89：停在「合流格」上还没点合流就结束回合 = 这次移动作废，退回原位（不能留下两个单位同格）
+  for (const u of g.units) if (u.owner === g.turn && u.moved && !u.acted && u.origin && (joinTargetOf(g, u) || loadTargetOf(g, u))) undoMove(g, u.id);   // 0.89：停在「合流格」上还没点合流就结束回合 = 这次移动作废，退回原位（不能留下两个单位同格）
   g.turn = (g.turn + 1) % g.players.length; if (g.turn === 0) g.day++;
   for (const u of g.units) if (u.owner === g.turn) { u.moved = u.acted = false; delete u.origin; }
   const before = g.funds[g.turn];
@@ -272,7 +307,7 @@ export function endTurn(g) {
     for (const {u} of hit) u.hp -= g.config.swampDamage;
     g.units = g.units.filter(u => u.hp > 0 || !g.config.swampKills);
     for (const u of g.units) if (u.hp < 1) u.hp = 1;                // 不致死时至少留 1 点
-    for (const {u, before} of hit) { const dead = !g.units.includes(u); if (dead) g.stats[u.owner].lost++; swamp.push({id: u.id, damage: before - (dead ? 0 : u.hp), dead}); }
+    for (const {u, before} of hit) { const dead = !g.units.includes(u); if (dead) g.stats[u.owner].lost += 1 + (u.cargo ? 1 : 0); swamp.push({id: u.id, damage: before - (dead ? 0 : u.hp), dead}); }
     checkWinner(g);
   }
   return {ok: true, income, fundsBefore: before, repairs, repairCost: repairs.reduce((a, r) => a + r.cost, 0), swamp};   // 0.81：战场用这份清单演「收入 → 修理」动画；0.83 +swamp：沼泽掉血与修理同时演
@@ -280,7 +315,7 @@ export function endTurn(g) {
 
 // 0.91 汇总（胜利结算 / 战场情报用）：每方 {built, lost, killed, captured, income, spent, funds, units 现存, props 现有据点数, byType 各类据点数} + neutral 中立据点数 / neutralByType
 export function summaryOf(g) {
-  const sides = g.players.map((_, i) => ({...g.stats[i], funds: g.funds[i], units: g.units.filter(u => u.owner === i).length, props: 0, byType: {}})), neutralByType = {};
+  const sides = g.players.map((_, i) => ({...g.stats[i], funds: g.funds[i], units: unitCount(g, i), props: 0, byType: {}})), neutralByType = {};
   let neutral = 0;
   for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
     const id = g.terrain[y][x]; if (!TERRAINS[id].property) continue;
@@ -295,7 +330,7 @@ export function summaryOf(g) {
 export function disband(g, id) {
   const u = g.units.find(q => q.id === id);
   if (!u || u.owner !== g.turn || g.winner !== null) return {ok: false};
-  g.units = g.units.filter(q => q !== u); g.stats[u.owner].disbanded++;
+  g.units = g.units.filter(q => q !== u); g.stats[u.owner].disbanded += 1 + (u.cargo ? 1 : 0);
   checkWinner(g); return {ok: true, unit: u};
 }
 

@@ -14,7 +14,7 @@ import {t as tr, getLang, applyI18n, OWN} from '../i18n/index.js';   // 别名 t
 import {createGameFromPreset, specOfUnit, TEAM_OF} from '../game/engine-map.js';
 import {serializeGame, restoreGame} from '../rules/save.js';
 import {UNITS as RULE_UNITS, TERRAINS as RULE_TERRAINS} from '../rules/data.js';
-import {dispHp, unitAt, produce as engineProduce, canProduce, endTurn as engineEndTurn, reachable as engineReach, footprint as engineFoot, pathOf, move as engineMove, undoMove as engineUndo, wait as engineWait, capture as engineCapture, disband as engineDisband, canCapture, attack as engineAttack, targetsOf, forecast, atUnitCap, join as engineJoin, joinTargetOf} from '../rules/engine.js';
+import {dispHp, unitAt, produce as engineProduce, canProduce, endTurn as engineEndTurn, reachable as engineReach, footprint as engineFoot, pathOf, move as engineMove, undoMove as engineUndo, wait as engineWait, capture as engineCapture, disband as engineDisband, canCapture, attack as engineAttack, targetsOf, forecast, atUnitCap, join as engineJoin, joinTargetOf, load as engineLoad, unload as engineUnload, unloadCells, loadTargetOf} from '../rules/engine.js';
 
 // 战场（正式游戏的页面层）：关卡 → 世界 → 相机 → 触控。规则引擎接入前，这里只负责把战场"摆出来、看得清、转得动"。
 // 0.30 起战场不再是独立 html，而是主页（index.html）里的一个"视图"：mountBattle 把战场挂进 host、unmountBattle 拆掉并释放显存。
@@ -69,7 +69,7 @@ export async function mountBattle(host, stage, opts = {}) {
 <div id="endm" class="emask" hidden><div class="endp" role="dialog"><div class="et" id="eTitle"></div><div class="ee" id="eNote" hidden></div><div class="eb"><button class="sbtn" data-act="cancel" data-i18n="end.cancel">取消</button><button class="sbtn gold" data-act="ok" data-i18n="end.ok">结束回合</button></div></div></div>
 <div id="banner" class="banner" hidden><div class="bb"><div class="bs"><i class="bshine"></i><i class="bline"></i></div><span class="bday" id="bDay"></span><span class="bteam"><i class="dot b" id="bDot"></i><span id="bTeam"></span></span></div></div>
 <div id="err"></div>
-<div id="abar" class="abar" hidden><button class="abtn" data-act="join" hidden><span data-i18n="act.join">合流</span></button><button class="abtn" data-act="capture" hidden><span data-i18n="act.capture">占领</span></button><button class="abtn" data-act="attack" hidden><span data-i18n="act.attack">攻击</span></button><button class="abtn" data-act="wait"><span data-i18n="act.wait">待命</span></button><span class="ahint u" data-i18n="act.hintUndo">点空白处撤销</span><span class="ahint t" data-i18n="act.hintTarget">点红格攻击 · 点空白处返回</span></div>
+<div id="abar" class="abar" hidden><button class="abtn" data-act="join" hidden><span data-i18n="act.join">合流</span></button><button class="abtn" data-act="load" hidden><span data-i18n="act.load">装载</span></button><button class="abtn" data-act="unload" hidden><span data-i18n="act.unload">卸载</span></button><button class="abtn" data-act="capture" hidden><span data-i18n="act.capture">占领</span></button><button class="abtn" data-act="attack" hidden><span data-i18n="act.attack">攻击</span></button><button class="abtn" data-act="wait"><span data-i18n="act.wait">待命</span></button><span class="ahint u" data-i18n="act.hintUndo">点空白处撤销</span><span class="ahint t" data-i18n="act.hintTarget">点红格攻击 · 点空白处返回</span><span class="ahint n" data-i18n="act.hintUnload">点蓝格卸载 · 点空白处返回</span></div>
 <div id="fpsb" class="fpsb" hidden><b>--</b></div>
 `;
 ld.attach(host).label(tr('loading.building'));
@@ -204,18 +204,18 @@ function startMove(ex, ey) {
 }
 const bar = $('abar');
 function showBar() {   // 0.89：走到「可合流」的友军格上 = 浮条只有「合流」（这格不能待命 / 占领 / 攻击）；撤销照旧（点别处）
-  const jt = joinTargetOf(game, acting); bar.querySelector('[data-act=join]').hidden = !jt; bar.querySelector('[data-act=wait]').hidden = !!jt;
-  bar.querySelector('[data-act=capture]').hidden = !!jt || !canCapture(game, acting); bar.querySelector('[data-act=attack]').hidden = !!jt || !targetsOf(game, acting).length; bar.classList.remove('pick'); bar.hidden = false; barPlace(); }
+  const jt = joinTargetOf(game, acting), lt = loadTargetOf(game, acting), only = !!(jt || lt); bar.querySelector('[data-act=join]').hidden = !jt; bar.querySelector('[data-act=load]').hidden = !lt; bar.querySelector('[data-act=wait]').hidden = only;   // 1.20 走到运输车上 = 浮条只有「装载」
+  bar.querySelector('[data-act=capture]').hidden = only || !canCapture(game, acting); bar.querySelector('[data-act=attack]').hidden = only || !targetsOf(game, acting).length; bar.querySelector('[data-act=unload]').hidden = only || !unloadCells(game, acting).length; bar.classList.remove('pick', 'unl'); bar.hidden = false; barPlace(); }
 function hideBar() { bar.hidden = true; }
 function barPlace() {   // 浮条贴在单位右边（单位在屏幕右侧 40% 时放左边），相机移动 / 旋转后跟着走
   if (bar.hidden || !acting) return;
-  if (targeting) { bar.style.left = Math.round(stage.w / 2 - (bar.offsetWidth || 160) / 2) + 'px'; bar.style.top = '66px'; return; }   // 选目标时提示条放在屏幕上方中间，别压住红格
+  if (targeting || unloading) { bar.style.left = Math.round(stage.w / 2 - (bar.offsetWidth || 160) / 2) + 'px'; bar.style.top = '66px'; return; }   // 选目标时提示条放在屏幕上方中间，别压住红格
   const w = world.unitById(acting.id); if (!w) return;
   const v = new THREE.Vector3(w.x, world.surfaceY(w.cell[0], w.cell[1]) + .9, w.z).project(cam.cam), sx = (v.x + 1) / 2 * stage.w, sy = (1 - v.y) / 2 * stage.h;
   const left = sx > stage.w * .6, bw = bar.offsetWidth || 90;
   bar.style.left = Math.round(left ? sx - 34 - bw : sx + 34) + 'px'; bar.style.top = Math.round(Math.max(30, Math.min(stage.h - 30, sy))) + 'px';
 }
-function clearAct() { exitTargeting(); acting = null; hideBar(); }
+function clearAct() { exitTargeting(); exitUnloading(); acting = null; hideBar(); }
 let targeting = null;   // 选目标阶段：Map('x,y' → 敌方引擎单位)
 function enterTargeting() {
   const list = targetsOf(game, acting); if (!list.length) return;
@@ -287,6 +287,35 @@ function doCapture() {
   if (combatOn) world.playCapture(cell, {team, from, f0: (r.cap - r.gain) / r.need, f1: r.done ? 1 : r.cap / r.need, need: r.need, done: r.done}, fin);
   else { if (r.done) world.setBuildingOwner(cell, team); fin(); }
 }
+// 1.20 运输：装载 = 步兵走到运输车格上点「装载」（规则立刻结算），画面演：车门张开 → 步兵缩进车里（模型拿掉）→ 关门；
+// 卸载 = 点「卸载」→ 相邻可卸的格子变蓝 → 点蓝格：车门张开 → 步兵从车尾走到那一格（头顶变灰 = 本回合行动完）→ 关门；运输车也变灰。
+let unloading = null;   // 卸载选格阶段：Map('x,y' → [引擎 x, y])
+function enterUnloading() {
+  const cells = unloadCells(game, acting); if (!cells.length) return;
+  unloading = new Map(cells.map(c => [c[0] + ',' + c[1], c]));
+  world.showRange(cells.map(toWorld), world.unitById(acting.id)); bar.classList.add('pick', 'unl'); barPlace();
+}
+function exitUnloading() { if (!unloading) return; unloading = null; world.clearRange(); bar.classList.remove('pick', 'unl'); barPlace(); }
+function doLoad() {
+  const u = acting, id = u.id, apc = loadTargetOf(game, u); if (!apc) return;
+  const r = engineLoad(game, id); if (!r.ok) return;
+  hideBar(); acting = null;
+  const fin = () => { syncActed(); hud(); infoUpdate(); mark(); };
+  if (combatOn && world.openDoors(r.apcId, {onOpen: () => world.removeUnit(id, true), onDone: fin})) { syncActed(); mark(); }
+  else { world.removeUnit(id, false); fin(); }
+}
+function doUnload(cell) {
+  const apc = acting, aid = apc.id, from = toWorld([apc.x, apc.y]), r = engineUnload(game, aid, cell[0], cell[1]); if (!r.ok) return;
+  exitUnloading(); hideBar(); acting = null;
+  const cargo = game.units.find(q => q.id === r.cargoId), to = toWorld([cell[0], cell[1]]);
+  const fin = () => { syncActed(); hud(); infoUpdate(); mark(); };
+  const out = () => {
+    const spec = specOfUnit(cargo, toWorld); if (!spec) { fin(); return; }
+    spec.c = from; const w = world.addUnit(spec); syncActed();
+    world.moveAlong(w, [from, to], () => { fin(); });
+  };
+  if (combatOn && world.openDoors(aid, {onOpen: out, onDone: () => { syncActed(); mark(); }})) { syncActed(); mark(); } else out();
+}
 // 0.89 合流：规则立刻结算（engineJoin），画面演：移动的单位拿掉（并进目标了），目标头顶飘绿色「+N」（和回血同款）、血量角标更新；
 // 超出 100 的血量折成资金退还时，状态条下方飘金色「+退款」，资金数字滚上去（和回合开始收入同一套）
 function playRefund(from, gain) {
@@ -305,6 +334,8 @@ function doJoin() {
 bar.addEventListener('click', e => {
   const b = e.target.closest('.abtn'); if (!b || !acting) return;
   if (b.dataset.act === 'join') { doJoin(); return; }
+  if (b.dataset.act === 'load') { doLoad(); return; }
+  if (b.dataset.act === 'unload') { enterUnloading(); return; }
   if (b.dataset.act === 'capture') { doCapture(); return; }
   if (b.dataset.act === 'attack') { enterTargeting(); return; }
   if (b.dataset.act === 'wait') { engineWait(game, acting.id); clearAct(); syncActed(); hud(); infoUpdate(); mark(); }
@@ -329,6 +360,7 @@ function handleTap(px, py) {
     return;
   }
   if (acting) {
+    if (unloading) { const c = selectAt(px, py), t = c && unloading.get(toEngine(c).join(',')); if (t) { sfx.play('ok', 'game'); doUnload(t); } else { sfx.play('back', 'game'); exitUnloading(); infoUpdate(); mark(); } return; }
     if (targeting) { const c = selectAt(px, py), t = c && targeting.get(toEngine(c).join(',')); if (t) { sfx.play('ok', 'game'); doAttack(t); } else { sfx.play('back', 'game'); exitTargeting(); infoUpdate(); mark(); } return; }
     if (!nearBar(px, py)) { sfx.play('back', 'game'); undoMove(); }
     return;
@@ -364,7 +396,8 @@ function infoUpdate() {
     $('uCard').innerHTML = `<h3><i class="dot ${eu.owner === 0 ? 'b' : 'r'}"></i>${d.name}</h3>` +
       `<div class="drow"><span>${tr('card.hp')}</span><span class="hpbar"><i style="width:${eu.hp}%;background:${hp >= 7 ? '#6ee06e' : hp >= 4 ? '#ffd45a' : '#ff6b5e'}"></i></span><b>${eu.hp}/100</b></div>` +
       `<div class="drow"><span>${tr('card.fuel')}</span><b>${d.fuel === Infinity ? '∞' : eu.fuel + '/' + d.fuel}</b></div>` +
-      `<div class="drow"><span>${tr('card.ammo')}</span><b>${d.ammo ? eu.ammo + '/' + d.ammo : '—'}</b></div>`;
+      `<div class="drow"><span>${tr('card.ammo')}</span><b>${d.ammo ? eu.ammo + '/' + d.ammo : '—'}</b></div>` +
+      (d.carry ? `<div class="drow"><span>${tr('card.cargo')}</span><b>${eu.cargo ? RULE_UNITS[eu.cargo.type].name + ' ' + eu.cargo.hp + '/100' : tr('card.cargoEmpty')}</b></div>` : '');   // 1.20 运输车显示载员
   }
   $('tCard').innerHTML = `<h3>${T.name}</h3><div class="drow"><span>${tr('card.def')}</span><b class="stars">${T.stars ? '★'.repeat(T.stars) : '—'}</b></div>` + (T.property ? `<div class="drow"><span>${tr('card.owner')}</span><b>${o === undefined ? tr('card.neutral') : OWN[o]}</b></div>` + (eu && eu.cap > 0 ? `<div class="drow"><span>${tr('card.capture')}</span><b>${eu.cap}/${T.capture}</b></div>` : '') : '');
   rngBtns(eu);
@@ -485,7 +518,7 @@ function doDisband(id) {
   syncActed(); hud(); infoUpdate(); mark(); if (game.winner !== null) showWinner();
 }
 function doEndTurn() {
-  if (acting && joinTargetOf(game, acting)) undoMove();   // 停在合流格上没点合流就结束回合：先把画面里的单位退回原位（引擎的 endTurn 也会退）
+  if (acting && (joinTargetOf(game, acting) || loadTargetOf(game, acting))) undoMove();   // 停在合流格上没点合流就结束回合：先把画面里的单位退回原位（引擎的 endTurn 也会退）
   const prev = game.turn, r = engineEndTurn(game); if (!r.ok) return;
   // 0.99：记下结束方的镜头。只在「纯浏览」时用轮流前的位置——镜头还停在「找单位」跳过去的地方、而且那个单位没行动过；
   // 跳过去之后行动了（或者手动拖过镜头），就记当前位置，不然换边再换回来镜头会回到错的地方
@@ -708,7 +741,7 @@ resize(); applyView(); hud(); raf = requestAnimationFrame(loop);
 saveBuildMs(performance.now() - buildT0);   // 记下这次生成花了多久，下次进度条按它缓动
 requestAnimationFrame(() => requestAnimationFrame(() => ld.done()));   // 第一帧画出来之后补满进度条并淡出
 host.addEventListener('pointerdown', e => { if (orbitOn && result.minimized && !e.target.closest('.res-tag')) orbitOn = false; }, true);   // 0.91：看战场时一碰棋盘就停下绕场
-window.battle = {pick: id => { const u = game.units.find(o => o.id === id); if (u) pickUnit(u); }, camMem, saveGame, gid, resumed, intel, result, world, cam, preset, THREE, game, describe, detail, ars, produce: (type, x, y) => produceHere(type, toWorld([x, y])), hud, mark, toWorld, toEngine, toast, state: () => ({sel: sel && sel.id, acting: acting && acting.id, targeting: !!targeting, picked})};   // describe：旧的单行说明文字，0.55 起不再显示，留作调试   // 调试：控制台可直接读取
+window.battle = {pick: id => { const u = game.units.find(o => o.id === id); if (u) pickUnit(u); }, camMem, saveGame, gid, resumed, intel, result, world, cam, preset, THREE, game, describe, detail, ars, produce: (type, x, y) => produceHere(type, toWorld([x, y])), hud, mark, toWorld, toEngine, toast, state: () => ({sel: sel && sel.id, acting: acting && acting.id, targeting: !!targeting, unloading: !!unloading, picked}), syncActed};   // describe：旧的单行说明文字，0.55 起不再显示，留作调试   // 调试：控制台可直接读取
 
 // ── 拆除：退出 / 换图时调用。停循环、摘监听、释放显存（世界、渲染器、WebGL 上下文），主页和下一局才不会越用越卡 ──
 function destroy() {

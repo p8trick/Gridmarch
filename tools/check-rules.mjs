@@ -3,7 +3,7 @@ import {serializeGame, restoreGame} from '../src/rules/save.js';
 import assert from 'assert';
 import {UNIT_IDS, UNITS, TERRAINS, TARGET_ORDER, DMG_PRIMARY, DMG_SECONDARY} from '../src/rules/data.js';
 import {calcDamage, pickWeapon} from '../src/rules/combat.js';
-import {createGame, addUnit, capture, canCapture, reachable, pathOf, undoMove, canProduce, forecast, move, attack, targetsOf, endTurn, wait, unitAt, produce, incomeOf, join, joinTargetOf, canJoinInto, summaryOf, disband} from '../src/rules/engine.js';
+import {createGame, addUnit, capture, canCapture, reachable, pathOf, undoMove, canProduce, forecast, move, attack, targetsOf, endTurn, wait, unitAt, produce, incomeOf, join, joinTargetOf, canJoinInto, summaryOf, disband, load, unload, unloadCells, loadTargetOf, canLoadInto, atUnitCap, unitCount} from '../src/rules/engine.js';
 
 let n = 0; const t = (name, f) => { f(); n++; console.log('PASS', name); };
 const map = (w, h, fill = 'plain') => Array.from({length: h}, () => Array(w).fill(fill));
@@ -356,6 +356,53 @@ t('存档（0.99）：serialize → JSON → restore 往返后状态一致；地
   assert.equal(JSON.stringify(serializeGame(b)), JSON.stringify(serializeGame(a))); assert(b.built instanceof Set);   // 用 JSON 比：原对象里值为 undefined 的键（如 origin）JSON 后不在
   const c = createGame({terrain: map(7, 2), units: []}); const before = JSON.stringify(serializeGame(c)); assert.equal(restoreGame(c, data), false); assert.equal(JSON.stringify(serializeGame(c)), before);
   assert.equal(restoreGame(mk(), {...data, v: 99}), false);
+});
+
+
+t('运输车（1.20）：装载 = 步兵走到车上点装载；只载 1 个、只载步兵 / 反坦克兵；装载后步兵行动结束；车上的人不占格、不挨打', () => {
+  const g = createGame({terrain: map(6, 2), funds: [0, 0], units: [{type: 'apc', owner: 0, x: 2, y: 0}, {type: 'inf', owner: 0, x: 1, y: 0}, {type: 'mech', owner: 0, x: 1, y: 1}, {type: 'tank', owner: 0, x: 0, y: 1}, {type: 'inf', owner: 1, x: 5, y: 0}]});
+  const apc = g.units[0], inf = g.units[1], mech = g.units[2], tank = g.units[3];
+  assert(reachable(g, inf).has('2,0'), '步兵能停在运输车格上'); assert(!reachable(g, tank).has('2,0'), '坦克不能上车');
+  assert(move(g, inf.id, 2, 0).ok); assert.equal(loadTargetOf(g, inf), apc); assert(!wait(g, inf.id).ok, '装载格上不能待命');
+  const r = load(g, inf.id); assert(r.ok); assert.equal(apc.cargo, inf); assert(inf.acted && inf.moved);
+  assert.equal(g.units.includes(inf), false); assert.equal(unitAt(g, 2, 0), apc);
+  assert(!canLoadInto(g, mech, apc), '只能载 1 个'); assert(!reachable(g, mech).has('2,0'));
+  assert(!targetsOf(g, g.units.find(u => u.owner === 1)).includes(inf));
+});
+
+t('运输车（1.20）：装载后撤销 / 没点装载就结束回合 = 退回原位；卸载到相邻空格，两边都行动结束；卸下的单位下回合恢复', () => {
+  const g = createGame({terrain: map(6, 2), funds: [0, 0], units: [{type: 'apc', owner: 0, x: 2, y: 0}, {type: 'inf', owner: 0, x: 1, y: 0}, {type: 'inf', owner: 1, x: 5, y: 1}]});
+  const apc = g.units[0], inf = g.units[1];
+  move(g, inf.id, 2, 0); endTurn(g); assert.equal(inf.x, 1); assert.equal(g.units.includes(inf), true); assert.equal(apc.cargo, undefined);   // 没点装载 = 作废
+  endTurn(g); move(g, inf.id, 2, 0); assert(load(g, inf.id).ok);
+  assert(move(g, apc.id, 3, 0).ok); assert.equal(unloadCells(g, apc).length, 3);   // 相邻 4 格里被占的那格（没有）… 地图 6×2：(3,1)(4,0)(2,0)
+  g.units.push({id: 99, type: 'tank', owner: 0, x: 4, y: 0, hp: 100, ammo: 9, fuel: 70}); assert.equal(unloadCells(g, apc).length, 2);
+  assert(!unload(g, apc.id, 4, 0).ok, '被占的格不能卸'); assert(!unload(g, apc.id, 5, 0).ok, '不相邻不能卸');
+  assert(unload(g, apc.id, 3, 1).ok); assert.equal(apc.cargo, undefined); assert.equal(inf.x, 3); assert.equal(inf.y, 1); assert(inf.acted && apc.acted); assert(g.units.includes(inf));
+  assert(!unload(g, apc.id, 2, 0).ok); assert.equal(unloadCells(g, apc).length, 0);
+  endTurn(g); endTurn(g); assert(!inf.acted && !apc.acted);   // 下回合都能动
+});
+
+t('运输车（1.20）：不能卸到单位站不了的地形；先卸载（没动车）也行；已行动的车不能卸', () => {
+  const T = map(4, 1); T[0][1] = 'sea';
+  const g = createGame({terrain: T, funds: [0, 0], units: [{type: 'apc', owner: 0, x: 2, y: 0}, {type: 'inf', owner: 0, x: 3, y: 0}, {type: 'inf', owner: 1, x: 0, y: 0}]});
+  const apc = g.units[0], inf = g.units[1]; move(g, inf.id, 2, 0); load(g, inf.id);
+  assert.deepEqual(unloadCells(g, apc), [[3, 0]], '海格不能卸');
+  assert(unload(g, apc.id, 3, 0).ok);
+  const h = createGame({terrain: map(3, 1), funds: [0, 0], units: [{type: 'apc', owner: 0, x: 1, y: 0}, {type: 'inf', owner: 0, x: 0, y: 0}, {type: 'inf', owner: 1, x: 2, y: 0}]});
+  move(h, 2, 1, 0); load(h, 2); h.units[0].acted = true; assert.equal(unloadCells(h, h.units[0]).length, 0, '已行动的车不能卸');
+});
+
+t('运输车（1.20）：车被打不掉车上人的血；车被击毁 = 车上的人一起没（战损 +2）；载人车不能合流；车上的人占单位上限；存档往返保留车载', () => {
+  const g = createGame({terrain: map(4, 1), funds: [0, 0], config: {maxUnits: 3}, units: [{type: 'apc', owner: 1, x: 2, y: 0, hp: 20}, {type: 'inf', owner: 1, x: 3, y: 0, hp: 80}, {type: 'tank', owner: 0, x: 1, y: 0}, {type: 'inf', owner: 0, x: 0, y: 0}]});
+  const apc = g.units[0], inf = g.units[1]; g.turn = 1; move(g, inf.id, 2, 0); load(g, inf.id); g.turn = 0;
+  assert.equal(unitCount(g, 1), 2); assert.equal(summaryOf(g).sides[1].units, 2);
+  const data = JSON.parse(JSON.stringify(serializeGame(g))); const h = createGame({terrain: map(4, 1), funds: [0, 0], units: []}); assert(restoreGame(h, data)); assert.equal(h.units.find(u => u.type === 'apc').cargo.hp, 80);
+  assert(!canJoinInto(g, apc, {...apc, id: 77, hp: 50}), '载人车不能合流');
+  const tk = g.units.find(u => u.type === 'tank'); const hit = attack(g, tk.id, apc.id); assert(hit.ok); assert.equal(g.units.some(u => u.id === apc.id), false);
+  assert.equal(g.stats[1].lost, 2); assert.equal(g.stats[0].killed, 2); assert.equal(inf.hp, 80, '车上的人没挨打');
+  const k = createGame({terrain: map(4, 1), funds: [0, 0], units: [{type: 'apc', owner: 0, x: 1, y: 0}, {type: 'inf', owner: 0, x: 0, y: 0}, {type: 'inf', owner: 0, x: 3, y: 0}]});
+  move(k, 2, 1, 0); load(k, 2); assert.equal(atUnitCap(k), false); k.config.maxUnits = 3; assert.equal(atUnitCap(k), true, '车上的人占名额');
 });
 
 console.log(`✓ 规则测试 ${n} 项全部通过`);

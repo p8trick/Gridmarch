@@ -12,7 +12,7 @@ export function terrainSig(g) {
 export function serializeGame(g) {
   return {
     v: SAVE_VERSION, sig: terrainSig(g), turn: g.turn, day: g.day, winner: g.winner, winReason: g.winReason, winCell: g.winCell, nextId: g.nextId,
-    units: g.units.map(u => ({...u})), owners: {...g.owners}, funds: [...g.funds], built: [...g.built], everHad: g.players.map((_, i) => !!g.everHad[i]),
+    units: g.units.map(u => ({...u, ...(u.cargo ? {cargo: {...u.cargo}} : {})})), owners: {...g.owners}, funds: [...g.funds], built: [...g.built], everHad: g.players.map((_, i) => !!g.everHad[i]),
     stats: g.stats.map(s => ({...s})), config: {...g.config}, players: g.players.map(p => ({...p})),
   };
 }
@@ -20,7 +20,7 @@ export function serializeGame(g) {
 // 把存档写回一个刚用同一种子建好的 game（原地改，外面拿着的 game 引用不用换）。校验不过返回 false 且不动 game
 export function restoreGame(g, d) {
   if (!d || d.v !== SAVE_VERSION || d.sig !== terrainSig(g) || !Array.isArray(d.units) || !Array.isArray(d.funds)) return false;
-  g.units = d.units.map(u => ({...u})); g.owners = {...d.owners}; g.funds = [...d.funds]; g.built = new Set(d.built); g.everHad = [...d.everHad];
+  g.units = d.units.map(u => ({...u, ...(u.cargo ? {cargo: {...u.cargo}} : {})})); g.owners = {...d.owners}; g.funds = [...d.funds]; g.built = new Set(d.built); g.everHad = [...d.everHad];
   g.turn = d.turn; g.day = d.day; g.winner = d.winner; g.winReason = d.winReason; g.winCell = d.winCell; g.nextId = d.nextId;
   g.stats = d.stats.map(s => ({...s})); g.config = {...d.config}; g.players = d.players.map(p => ({...p}));
   return true;
