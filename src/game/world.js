@@ -431,6 +431,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const makeUnit = (spec, idx) => {   // 0.55：从 map 回调拆成函数，生产时也能在运行时加单位（api.addUnit）
     const actors = spec.k === 'inf' ? [createInfantryActor(spec.team, spec.type)].map(a => { a.phase = (idx * .31) % 1; return a; }) : null;
     const model = actors ? actors[0].root : createUnitModel(spec, idx);
+    if (!actors && model.setAim && spec.type !== 'mlrs') { const sa = model.setAim.bind(model); model._aim = {yaw: 0, el: 0}; model.setAim = (y = 0, e = 0) => { model._aim.yaw = y; model._aim.el = e; return sa(y, e); }; }   // 1.21 记下炮塔现在的朝向 / 仰角，移动时好缓缓转回正前
     const lbox = new THREE.Box3().setFromObject(model), msz = lbox.getSize(new THREE.Vector3());   // 0.74：lbox 留着给血量角标按模型实际轮廓定位
     const holder = new THREE.Group(); holder.add(model); holder.rotation.y = spec.face; holder.name = spec.name;
     model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -512,6 +513,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
   // 步兵测试接口：姿态（idle / aim / kneel）与开火。有选中的步兵就只作用于它，否则作用于全部不在移动中的步兵
   const infTargets = () => { const sel = state.selected; const L = sel && sel.actors ? [sel] : units.filter(u => u.actors); return L.filter(u => !u.path); };
+  const restMode = u => u.threat ? 'aim' : state.infPose;   // 1.21 步兵的「平时姿势」：邻格有敌军时保持站立瞄准
   function setInfPose(name) { state.infPose = name; for (const u of infTargets()) for (const a of u.actors) a.setMode(name); }
   // 炮塔转向最近的敌人：setAim 的偏航是相对车体的度数，正向 = 绕 +Y 逆时针（与 holder.rotation.y 同向）
   function aimAtNearestEnemy(u) {
@@ -896,6 +898,20 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     const u = unitById(id); if (!u) return;
     if (animate) { u.dying = {t: 0}; u.path = null; if (u.hpBadge) u.hpBadge.visible = false; } else disposeUnit(u);
   }
+  // 1.21 步兵邻格有敌军：站立瞄准、朝向敌人（敌人没了 / 自己走了恢复平时姿势）；cell = 敌人所在的世界格或 null
+  function setThreat(id, cell) {
+    const u = units.find(o => o.spec.id === id && !o.dying); if (!u || !u.actors) return;
+    const was = !!u.threat; u.threat = cell ? [...cell] : null;
+    if (u.path || u.atk) return;
+    if (cell) { u.yaw = Math.atan2(cell[0] * 2 - u.x, cell[1] * 2 - u.z); for (const a of u.actors) if (a.mode !== 'aim') a.setMode('aim'); syncUnit(u); }
+    else if (was) for (const a of u.actors) a.setMode(state.infPose);
+  }
+  // 1.21 多管火箭车：射程环里有敌人就自动架起炮箱、转向最近的那个（敌人跑了也不自动收，下次行驶时才收）。cell = 目标的世界格
+  function readyArt(id, cell) {
+    const u = units.find(o => o.spec.id === id && !o.dying); if (!u || !u.model || !u.model.ready || u.path || u.atk || (u.fireQ | 0) > 0) return;
+    let yaw = Math.atan2(cell[0] * 2 - u.x, cell[1] * 2 - u.z) - u.yaw; yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+    u.model.ready(yaw * 180 / Math.PI); u.aimLock = true; u.fireBusy = true;
+  }
   // 1.20 运输车开车门：后门张开 0.3 秒 → 全开那一刻回调 onOpen（装载 = 步兵缩进去 / 卸载 = 步兵走出来）→ 停 hold 秒 → 关门 0.3 秒 → onDone。没有门的模型直接回调。
   function openDoors(id, {onOpen, onDone, hold = .55} = {}) {
     const u = unitById(id);
@@ -961,7 +977,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       if (u.dist >= total && u.model && u.model.settle) u.model.settle();   // 1.16 轮式：到格后前轮回正
       if (u.dist >= total) {
         if (onMove) onMove('end', u);
-        u.cell = [...u.path[u.path.length - 1]]; u.path = null; if (u.actors) for (const a of u.actors) a.setMode(state.infPose); [u.x, u.z] = standPos(u.cell[0], u.cell[1]); u.baseY = groundY(u.cell[0], u.cell[1], u); refreshBuildings();
+        u.cell = [...u.path[u.path.length - 1]]; u.path = null; if (u.actors) for (const a of u.actors) a.setMode(restMode(u)); [u.x, u.z] = standPos(u.cell[0], u.cell[1]); u.baseY = groundY(u.cell[0], u.cell[1], u); refreshBuildings();
         if (state.selected === u) deselect();
         if (u.onArrive) arrivals.push(u);
       }
@@ -996,13 +1012,17 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
         if (u.atk) { u.atk.t += dt; moving = true; if ((u.atk.t > .45 && !u.fireBusy && (!u.atk.shell || (u.atk.landAt !== undefined && u.atk.t - u.atk.landAt > .22))) || u.atk.t > (u.atk.salvo ? 12 : 5)) done.push(u); }
         if (u.dying) { u.dying.t += dt; moving = true; const k = Math.min(1, u.dying.t / .5); u.holder.scale.setScalar(Math.max(.001, u.baseScale * (1 - k * k))); if (k >= 1) gone.push(u); }
       }
-      for (const u of done) { if (u.actors) for (const a of u.actors) a.setMode(state.infPose); u.aimLock = false; const cb = u.atk.onDone; u.atk = null; cb(); }
+      for (const u of done) { if (u.actors) for (const a of u.actors) a.setMode(restMode(u)); u.aimLock = false; const cb = u.atk.onDone; u.atk = null; cb(); }
       for (const u of gone) disposeUnit(u);
     }
     for (const u of units) if (u.grayK !== u.grayT) {   // 变灰 / 复色：0.25 秒缓动
       u.grayK += (u.grayT - u.grayK) * Math.min(1, dt * 14); if (Math.abs(u.grayK - u.grayT) < .01) u.grayK = u.grayT;
       if (u.grayMats) for (const m of u.grayMats) setMatGray(m, u.grayK);
       const a = u.actors && u.actors[0]; if (a && a.unit) a.unit.userData.gray = u.grayK; moving = true;
+    }
+    for (const u of units) if (u.model && u.model._aim && !u.aimLock && !u.atk && !u.dying) {   // 1.21 开始移动后炮塔 / 炮管缓缓转回正前（坦克 / 自行火炮），不再保持开火时的朝向
+      const am = u.model._aim, rest = u.spec.k === 'art' ? state.artElev : 0, sy = Math.max(-240 * dt, Math.min(240 * dt, -am.yaw)), se = Math.max(-120 * dt, Math.min(120 * dt, rest - am.el));
+      if (Math.abs(am.yaw) > .05 || Math.abs(am.el - rest) > .05) { u.model.setAim(am.yaw + sy, am.el + se); moving = true; }
     }
     for (const u of units) if (u.doorAnim) {   // 1.20 车门动画
       const d = u.doorAnim; d.t += dt; moving = true;
@@ -1144,7 +1164,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     scene, units, trees, state, mountain, water, sunFollow, setShadowRadius, preset: mapPreset, get ground() { return ground; }, rings, groundY, baseY, surfaceY, mireDepth, MIRE,
     // 测试用：假定所有站在沼泽格上的单位已经停留了 n 个回合（引擎接入后由引擎按单位维护 mireTurns）
     setMireTurns(n) { for (const u of units) u.mireTurns = SWAMP_SET.has(u.cell.join(',')) ? n : 0; return this.apply(state.camA); },
-    setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
+    setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, setThreat, readyArt, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
     TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,

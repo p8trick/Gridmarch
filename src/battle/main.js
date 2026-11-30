@@ -14,7 +14,7 @@ import {t as tr, getLang, applyI18n, OWN} from '../i18n/index.js';   // 别名 t
 import {createGameFromPreset, specOfUnit, TEAM_OF} from '../game/engine-map.js';
 import {serializeGame, restoreGame} from '../rules/save.js';
 import {UNITS as RULE_UNITS, TERRAINS as RULE_TERRAINS} from '../rules/data.js';
-import {dispHp, unitAt, produce as engineProduce, canProduce, endTurn as engineEndTurn, reachable as engineReach, footprint as engineFoot, pathOf, move as engineMove, undoMove as engineUndo, wait as engineWait, capture as engineCapture, disband as engineDisband, canCapture, attack as engineAttack, targetsOf, forecast, atUnitCap, join as engineJoin, joinTargetOf, load as engineLoad, unload as engineUnload, unloadCells, loadTargetOf} from '../rules/engine.js';
+import {dispHp, unitAt, produce as engineProduce, canProduce, endTurn as engineEndTurn, reachable as engineReach, footprint as engineFoot, pathOf, move as engineMove, undoMove as engineUndo, wait as engineWait, capture as engineCapture, disband as engineDisband, canCapture, attack as engineAttack, targetsOf, forecast, atUnitCap, join as engineJoin, joinTargetOf, load as engineLoad, unload as engineUnload, unloadCells, loadTargetOf, canLoadInto} from '../rules/engine.js';
 
 // 战场（正式游戏的页面层）：关卡 → 世界 → 相机 → 触控。规则引擎接入前，这里只负责把战场"摆出来、看得清、转得动"。
 // 0.30 起战场不再是独立 html，而是主页（index.html）里的一个"视图"：mountBattle 把战场挂进 host、unmountBattle 拆掉并释放显存。
@@ -129,7 +129,17 @@ const TEAM = ['blue', 'red'];
 // 0.77：占领进度同步到战场（建筑脚下的进度环 + 灯带渐变）：引擎里 cap > 0 的单位 = 正在占领；单位走开 / 被打死 / 占完后进度归零，这里会自动把建筑恢复本色
 const syncCaps = () => world.setCaptureMarks(game.units.filter(u => u.cap > 0).map(u => { const o = game.owners[u.x + ',' + u.y]; return {cell: toWorld([u.x, u.y]), f: u.cap / RULE_TERRAINS[game.terrain[u.y][u.x]].capture, cap: u.cap, need: RULE_TERRAINS[game.terrain[u.y][u.x]].capture, team: TEAM[u.owner], from: o === undefined ? 'neutral' : TEAM[o]}; }));
 const holdHp = new Set();   // 0.81：回合开始修理动画还没演到的单位，血量角标先不更新（飘 +N 的那一刻才变）
-const syncActed = () => { for (const u of game.units) { world.setActed(u.id, game.winner !== null ? game.winner >= 0 && u.owner !== game.winner : u.acted && u.owner === game.turn); if (!holdHp.has(u.id)) world.setHp(u.id, dispHp(u.hp)); } syncCaps(); };   // 0.73：同时同步血量角标（显示血量 < 10 才挂数字牌）；0.91：胜负已分 = 败方全部压灰、胜方恢复原色
+const syncThreats = () => {   // 1.21 步兵邻格有敌军 = 站立瞄准朝向敌人；多管火箭车射程环里有敌军 = 自动架起炮箱转向最近的那个（敌人跑了不自动收，下次行驶才收）
+  for (const u of game.units) {
+    if (u.type === 'inf' || u.type === 'mech') { const e = game.units.find(q => q.owner !== u.owner && Math.abs(q.x - u.x) + Math.abs(q.y - u.y) === 1); world.setThreat(u.id, e ? toWorld([e.x, e.y]) : null); }
+    else if (u.type === 'rocket') {
+      const [mn, mx] = RULE_UNITS.rocket.range; let best = null, bd = 1e9;
+      for (const q of game.units) { if (q.owner === u.owner) continue; const d = Math.abs(q.x - u.x) + Math.abs(q.y - u.y); if (d >= mn && d <= mx && d < bd) { bd = d; best = q; } }
+      if (best) world.readyArt(u.id, toWorld([best.x, best.y]));
+    }
+  }
+};
+const syncActed = () => { syncThreats(); for (const u of game.units) { world.setActed(u.id, game.winner !== null ? game.winner >= 0 && u.owner !== game.winner : u.acted && u.owner === game.turn); if (!holdHp.has(u.id)) world.setHp(u.id, dispHp(u.hp)); } syncCaps(); };   // 0.73：同时同步血量角标（显示血量 < 10 才挂数字牌）；0.91：胜负已分 = 败方全部压灰、胜方恢复原色
 const produceHere = (type, cell) => {
   const [ex, ey] = toEngine(cell), r = engineProduce(game, ex, ey, type);
   if (r.ok) { const spec = specOfUnit(r.unit, toWorld); if (spec) world.addUnit(spec); syncActed(); hud(); infoUpdate(); mark(); }
@@ -200,10 +210,11 @@ function startMove(ex, ey) {
   const u = sel, path = pathOf(game, u, ex, ey), w = world.unitById(u.id);
   if (!path || !engineMove(game, u.id, ex, ey).ok) { clearSel(); return; }
   clearSel(); acting = u; hideBar(); syncCaps();   // 离开正在占领的建筑 = 进度清零，建筑恢复本色
-  world.moveAlong(w, path.map(toWorld), () => { if (acting === u) { showBar(); mark(); } });
+  world.moveAlong(w, path.map(toWorld), () => { syncThreats(); if (acting === u) { showBar(); mark(); } });
 }
 const bar = $('abar');
 function showBar() {   // 0.89：走到「可合流」的友军格上 = 浮条只有「合流」（这格不能待命 / 占领 / 攻击）；撤销照旧（点别处）
+  if (loadPend) { for (const b of bar.querySelectorAll('.abtn')) b.hidden = b.dataset.act !== 'load'; bar.classList.remove('pick', 'unl'); bar.hidden = false; barPlace(); return; }   // 1.21 还没走：浮条只有「装载」
   const jt = joinTargetOf(game, acting), lt = loadTargetOf(game, acting), only = !!(jt || lt); bar.querySelector('[data-act=join]').hidden = !jt; bar.querySelector('[data-act=load]').hidden = !lt; bar.querySelector('[data-act=wait]').hidden = only;   // 1.20 走到运输车上 = 浮条只有「装载」
   bar.querySelector('[data-act=capture]').hidden = only || !canCapture(game, acting); bar.querySelector('[data-act=attack]').hidden = only || !targetsOf(game, acting).length; bar.querySelector('[data-act=unload]').hidden = only || !unloadCells(game, acting).length; bar.classList.remove('pick', 'unl'); bar.hidden = false; barPlace(); }
 function hideBar() { bar.hidden = true; }
@@ -215,7 +226,7 @@ function barPlace() {   // 浮条贴在单位右边（单位在屏幕右侧 40% 
   const left = sx > stage.w * .6, bw = bar.offsetWidth || 90;
   bar.style.left = Math.round(left ? sx - 34 - bw : sx + 34) + 'px'; bar.style.top = Math.round(Math.max(30, Math.min(stage.h - 30, sy))) + 'px';
 }
-function clearAct() { exitTargeting(); exitUnloading(); acting = null; hideBar(); }
+function clearAct() { exitTargeting(); exitUnloading(); loadPend = null; acting = null; hideBar(); }
 let targeting = null;   // 选目标阶段：Map('x,y' → 敌方引擎单位)
 function enterTargeting() {
   const list = targetsOf(game, acting); if (!list.length) return;
@@ -296,7 +307,24 @@ function enterUnloading() {
   world.showRange(cells.map(toWorld), world.unitById(acting.id)); bar.classList.add('pick', 'unl'); barPlace();
 }
 function exitUnloading() { if (!unloading) return; unloading = null; world.clearRange(); bar.classList.remove('pick', 'unl'); barPlace(); }
+// 1.20→1.21 装载流程：点运输车格 = 不先走过去，直接在步兵旁弹出「装载」（loadPend）；点「装载」→ 步兵走到车上、车门张开、步兵进车、关门，一气呵成；点别处 = 取消回到选中。
+let loadPend = null;
+function enterLoadPend(u, apc) { clearSel(); acting = u; loadPend = {apc}; showBar(); mark(); }
+function cancelLoadPend() { const u = acting; loadPend = null; clearAct(); if (u) { picked = toWorld([u.x, u.y]); showCursor(picked); pickUnit(u); } }
+function doLoadPend() {
+  const u = acting, apc = loadPend.apc, path = pathOf(game, u, apc.x, apc.y); loadPend = null;
+  if (!path || !engineMove(game, u.id, apc.x, apc.y).ok) { clearAct(); return; }
+  const r = engineLoad(game, u.id); if (!r.ok) { engineUndo(game, u.id); clearAct(); return; }
+  const id = u.id, w = world.unitById(id), fin = () => { syncActed(); hud(); infoUpdate(); mark(); };
+  hideBar(); acting = null; sfx.play('go', 'game');
+  world.moveAlong(w, path.map(toWorld), () => {
+    if (combatOn && world.openDoors(r.apcId, {onOpen: () => world.removeUnit(id, true), onDone: fin})) { mark(); }
+    else { world.removeUnit(id, false); fin(); }
+  });
+  syncActed(); mark();
+}
 function doLoad() {
+  if (loadPend) { doLoadPend(); return; }
   const u = acting, id = u.id, apc = loadTargetOf(game, u); if (!apc) return;
   const r = engineLoad(game, id); if (!r.ok) return;
   hideBar(); acting = null;
@@ -362,12 +390,14 @@ function handleTap(px, py) {
   if (acting) {
     if (unloading) { const c = selectAt(px, py), t = c && unloading.get(toEngine(c).join(',')); if (t) { sfx.play('ok', 'game'); doUnload(t); } else { sfx.play('back', 'game'); exitUnloading(); infoUpdate(); mark(); } return; }
     if (targeting) { const c = selectAt(px, py), t = c && targeting.get(toEngine(c).join(',')); if (t) { sfx.play('ok', 'game'); doAttack(t); } else { sfx.play('back', 'game'); exitTargeting(); infoUpdate(); mark(); } return; }
+    if (loadPend) { if (!nearBar(px, py)) { sfx.play('back', 'game'); cancelLoadPend(); infoUpdate(); hud(); mark(); } return; }
     if (!nearBar(px, py)) { sfx.play('back', 'game'); undoMove(); }
     return;
   }
   const c = selectAt(px, py);
   if (c) {
     const [ex, ey] = toEngine(c), eu = unitAt(game, ex, ey);
+    if (sel && reach.has(ex + ',' + ey) && eu && eu !== sel && canLoadInto(game, sel, eu)) { sfx.play('select', 'game'); enterLoadPend(sel, eu); infoUpdate(); hud(); return; }   // 1.21 点能载自己的运输车：先弹「装载」，不先走过去
     if (sel && reach.has(ex + ',' + ey)) { sfx.play('go', 'game'); startMove(ex, ey); infoUpdate(); hud(); mark(); return; }
     const wasSel = !!sel; clearSel();   // 0.95 棋盘点按的游戏音效：选单位 / 点格 / 取消选中 / 走 / 撤销 / 开兵工厂（和菜单的声音是两套，见 sfx.js）
     if (eu && eu.owner === game.turn && !eu.moved && !eu.acted && game.winner === null) { pickUnit(eu); sfx.play('select', 'game'); }
@@ -518,6 +548,7 @@ function doDisband(id) {
   syncActed(); hud(); infoUpdate(); mark(); if (game.winner !== null) showWinner();
 }
 function doEndTurn() {
+  if (loadPend) { clearAct(); clearSel(); }   // 1.21 装载菜单开着就结束回合 = 取消
   if (acting && (joinTargetOf(game, acting) || loadTargetOf(game, acting))) undoMove();   // 停在合流格上没点合流就结束回合：先把画面里的单位退回原位（引擎的 endTurn 也会退）
   const prev = game.turn, r = engineEndTurn(game); if (!r.ok) return;
   // 0.99：记下结束方的镜头。只在「纯浏览」时用轮流前的位置——镜头还停在「找单位」跳过去的地方、而且那个单位没行动过；

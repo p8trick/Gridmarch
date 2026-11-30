@@ -1,7 +1,7 @@
 # 运输车装载 / 卸载冒烟测试（1.20；同 smoke-join.py：需要 Playwright + 无头 Chromium，先 python3 -m http.server 8099 放后台）：
-# 蓝军步兵走到身边的运输车上 → 浮条只有「装载」→ 点装载：车门动画、步兵模型消失、车上载员 = 该步兵（引擎 cargo）；
+# 点身边的运输车格 → 步兵不动、浮条只有「装载」（点别处取消）→ 点装载：步兵走过去、车门动画、步兵模型消失、车上载员 = 该步兵（引擎 cargo）；
 # 再选中运输车原地待命位 → 浮条有「卸载」→ 点卸载 → 相邻格变蓝 → 点蓝格：步兵从车里走出来站到那一格，两边都变成已行动；
-# 另一条：走上车后点别处 = 撤销。出错直接 assert。
+# 出错直接 assert。
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
@@ -23,14 +23,15 @@ with sync_playwright() as p:
     wait_bar = lambda: pg.wait_for_function('()=>!document.querySelector("#abar").hidden', timeout=90000, polling=100)
     idle = lambda: pg.wait_for_function('()=>!window.battle.world.busy()', timeout=60000, polling=100)
     vis = lambda: pg.evaluate('''()=>{const bar=document.querySelector('#abar');const o={};for(const a of ['join','load','unload','capture','attack','wait'])o[a]=!bar.querySelector('[data-act='+a+']').hidden;return o}''')
-    # ① 走上车：浮条只有「装载」；点别处 = 撤销
+    # ① 点运输车格：步兵不先走过去，浮条里直接只有「装载」；点别处 = 取消回到选中
     tap(info['a'][1:]); tap(info['apc'][1:]); wait_bar()
-    assert vis() == {'join': False, 'load': True, 'unload': False, 'capture': False, 'attack': False, 'wait': False}, ('装载格上浮条只应有「装载」', vis())
-    pg.mouse.click(60, 340); pg.wait_for_timeout(800); idle()
+    assert vis() == {'join': False, 'load': True, 'unload': False, 'capture': False, 'attack': False, 'wait': False}, ('点车格后浮条只应有「装载」', vis())
     s = pg.evaluate('([a])=>{const g=window.battle.game,A=g.units.find(u=>u.id===a[0]);return {x:A.x,y:A.y,m:A.moved,n:g.units.length}}', [info['a']])
-    assert (s['x'], s['y'], s['m'], s['n']) == (info['a'][1], info['a'][2], False, info['n']), ('点别处应撤销', s)
-    # ② 真装载
-    tap(info['apc'][1:]); wait_bar(); pg.click('[data-act=load]'); idle()
+    assert (s['x'], s['y'], s['m'], s['n']) == (info['a'][1], info['a'][2], False, info['n']), ('弹菜单时步兵还没动', s)
+    pg.mouse.click(60, 340); pg.wait_for_timeout(600); idle()
+    assert pg.evaluate('()=>window.battle.state().sel') == info['a'][0] and pg.evaluate('()=>document.querySelector("#abar").hidden'), '取消后回到选中、浮条收起'
+    # ② 真装载：点装载 → 走过去、开门、进车
+    tap(info['apc'][1:]); wait_bar(); pg.click('[data-act=load]'); pg.wait_for_timeout(300); idle(); pg.wait_for_timeout(300); idle()
     r = pg.evaluate('([a,c])=>{const B=window.battle,g=B.game,apc=g.units.find(u=>u.id===c[0]);return {cargo:apc.cargo&&apc.cargo.id,gone:!g.units.some(u=>u.id===a[0])&&!B.world.unitById(a[0]),n:g.units.length}}', [info['a'], info['apc']])
     assert r['cargo'] == info['a'][0] and r['gone'] and r['n'] == info['n'] - 1, ('装载后：载员 = 该步兵，且画面里拿掉', r)
     # ③ 选中运输车，原地不动 → 浮条有「卸载」→ 点格卸载

@@ -132,3 +132,11 @@
 - 引擎 `src/rules/engine.js`：新增 `load` / `unload` / `unloadCells` / `loadTargetOf` / `canLoadInto` / `unitCount`。装载 = 步兵走到车格上点「装载」（和合流同款：没点就结束回合 / 点别处 = 撤销），装载后步兵行动结束；卸载 = 车走完（或原地）后把载员放到相邻的空格（得是载员站得了的地形），**卸下的步兵本回合不能动、运输车也算行动结束**。存档 `save.js` 保留车载。
 - 战场 `src/battle/main.js`：浮条新增「装载」「卸载」；点「卸载」后相邻可卸格变蓝，点蓝格卸载（点空白处返回）；详细面板运输车多一行「载员」。`world.openDoors`：后门张开 → 步兵缩进车里 / 从车尾走出来 → 关门（`apc.js` 的 `setDoors`）。
 - 测试：`check-rules.mjs` +4 项（装载 / 撤销 / 卸载 / 击毁连带 / 上限 / 存档）；新增冒烟 `tools/smoke-apc.py`；join / endturn / attack / save 冒烟通过。语言包补 `act.load` 等 10 条（中英）。
+
+## 1.21
+- 装载流程改成一气呵成：点身边的运输车格 = 步兵不先走过去，直接在步兵旁弹出「装载」；点「装载」→ 步兵走到车上、车门张开、步兵进车、关门；点空白处 / 结束回合 = 取消（`main.js` `loadPend`；规则不变，走 + 装载合成一次操作）。
+- 坦克 / 自行火炮：开始移动后炮塔（炮管）缓缓转回正前（240°/s，仰角 120°/s），到格后继续转完；开火中（aimLock）不动（`world.js` 用 `model._aim` 记炮塔朝向）。
+- 多管火箭车炮箱转向：修了 1.17 的老毛病——`wheel-family.js` 里 `updateFire` 调的 `model.setAim` 已被换成「只记目标方位」的版本，炮箱从来没真的转过去；现在用模型自己的 `applyAim`，开火前炮箱会转向目标（超过 ±100° 车身先转）。
+- 火箭车自动架起：射程环 [最近, 最远] 里有敌军（`syncThreats`，每次 `syncActed` 检查，含对方回合敌人走进来）→ 自动架起炮箱并转向最近的那个；敌人跑了不自动收，下次行驶才收（`model.ready` / `world.readyArt`）。
+- 步兵 / 反坦克兵：上下左右邻格有敌军 → 站立瞄准、面朝敌人；敌人没了 / 自己走了恢复平时姿势（`world.setThreat`）。
+- 测试：新增 `tools/smoke-stance.py`（火箭车架起并转向、敌人跑了不收、行驶收起、炮塔回正、步兵瞄准）；`smoke-apc.py` 改成新流程；join / attack / endturn / move / save / combat / rocket / arty / wheel 冒烟、规则 42 项均通过。

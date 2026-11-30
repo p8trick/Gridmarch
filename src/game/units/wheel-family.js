@@ -40,8 +40,8 @@ const MLRS_YAW_MAX = 100, MLRS_YAW_RATE = 170, MLRS_ELEV = 40;
 export const createMLRSUnit = (options = {}) => {
   const model = createMLRS({...options, performance: true});
   model.resetAnimation({travel: true});
-  const advance = model.advanceMotion.bind(model), anim = model.animationState.bind(model);
-  let cur = 0, yawCur = 0, yawTarget = 0, pending = false, taken = 0;
+  const advance = model.advanceMotion.bind(model), anim = model.animationState.bind(model), applyAim = model.setAim.bind(model);   // 1.21 applyAim = 模型真正的转炮箱接口（下面 model.setAim 会被换成只记目标方位的版本；以前 updateFire 里调的是换掉后的版本 → 炮箱从来没真的转过去）
+  let cur = 0, yawCur = 0, yawTarget = 0, pending = false, standby = false, taken = 0;
   const rocketNodes = model.parts.effects.children.filter(n => /^rocket_/.test(n.name));
   const st = () => anim();
   model.advanceMotion = (left, right) => {
@@ -51,27 +51,28 @@ export const createMLRSUnit = (options = {}) => {
       cur += (want - cur) * .4;
     }
     advance(ds, cur, {moveRoot: false});
-    if (!pending && model.getAim().elevation > 0 && !st().busy) { model.stow(); yawCur = yawTarget = 0; }   // 开始行驶：炮箱收起
+    if (!pending && model.getAim().elevation > 0 && !st().busy) { model.stow(); yawCur = yawTarget = 0; standby = false; }   // 开始行驶：炮箱收起
   };
   model.settle = () => { cur = 0; };
   model.salvo = true;
   model.setAim = (yaw = 0) => { yawTarget = Math.max(-MLRS_YAW_MAX, Math.min(MLRS_YAW_MAX, yaw)); };
+  model.ready = (yaw = 0) => { yawTarget = Math.max(-MLRS_YAW_MAX, Math.min(MLRS_YAW_MAX, yaw)); standby = true; };   // 1.21 待命：架起炮箱并转向目标方位（不开火）；射程内有敌人时 world 调用
   model.fire = () => { const s = st(); if (pending || s.busy || s.effectsVisible) return false; model.reloadRockets(); taken = 0; pending = true; return true; };
   model.updateFire = dt => {
-    if (pending) {
+    if (pending || standby) {
       const s = st();
       if (!s.busy) {
         if (model.getAim().elevation < 22) model.deploy(MLRS_ELEV);
-        else if (Math.abs(yawCur - yawTarget) > .3) { const d = yawTarget - yawCur, step = Math.min(Math.abs(d), MLRS_YAW_RATE * dt); yawCur += Math.sign(d) * step; model.setAim(yawCur, MLRS_ELEV); }
-        else { model.fireSalvo({autoDeploy: false, returnToTravel: false}); pending = false; }
+        else if (Math.abs(yawCur - yawTarget) > .3) { const d = yawTarget - yawCur, step = Math.min(Math.abs(d), MLRS_YAW_RATE * dt); yawCur += Math.sign(d) * step; applyAim(yawCur, MLRS_ELEV); }
+        else { if (pending) { model.fireSalvo({autoDeploy: false, returnToTravel: false}); pending = false; } standby = false; }
       }
     }
     const active = model.updateAnimation(dt);
     for (const n of rocketNodes) n.visible = false;   // 模型自带的小火箭（缩放后只有一个点、飞一小段就消失）不画：改由 world 用炮弹特效（A 风格）从管口真正飞向目标；炮口闪光和烟保留
     return active;
   };
-  model.resetFire = () => { pending = false; taken = 0; };
-  model.fireState = () => { const s = st(); return {active: pending || s.busy || s.effectsVisible, elapsed: 0, origin: model.getTubeMuzzles()[0].toArray()}; };
+  model.resetFire = () => { pending = false; standby = false; taken = 0; };
+  model.fireState = () => { const s = st(); return {active: pending || standby || s.busy || s.effectsVisible, elapsed: 0, origin: model.getTubeMuzzles()[0].toArray()}; };
   model.takeShots = () => { const shots = st().shots, out = shots.slice(taken); taken = shots.length; return out; };
   model.salvoDone = () => !pending && taken > 0 && st().phase !== 'firing' && st().phase !== 'deploying';
   return model;
