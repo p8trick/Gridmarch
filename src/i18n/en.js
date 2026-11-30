@@ -93,6 +93,7 @@ export default {
   "act.wait": "Wait",
   "act.load": "Load",
   "act.unload": "Unload",
+  "act.supply": "Supply",
   "act.hintUndo": "Tap empty ground to undo",
   "act.hintTarget": "Tap a red tile to attack · tap empty ground to go back",
   "act.hintUnload": "Tap a blue tile to unload · tap empty ground to go back",
@@ -120,6 +121,7 @@ export default {
   "confirm.reroll.ok": "New Map",
   "toast.unitCap": "Unit limit reached ({n})",
   "toast.busy": "Animation in progress, try again shortly",
+  "pop.supply": "Supplied",
   "toast.noAmmo": "Out of ammo — needs resupply",
   "toast.saveFail": "Save failed (out of storage?)",
   "toast.disbanded": "Disbanded {name}",
@@ -205,7 +207,7 @@ export default {
   "blurb.inf": "The cheapest unit. Crosses mountains and rivers and can capture buildings.",
   "blurb.mech": "Infantry with a bazooka: effective against tanks and just as nimble over rough ground.",
   "blurb.recon": "Wheeled scout: high movement and vision, very weak firepower. Good for scouting.",
-  "blurb.apc": "Unarmed, decent movement. Carries 1 infantry or anti-tank infantry; unloaded troops cannot act that turn.",
+  "blurb.apc": "Unarmed, decent movement. Carries 1 infantry or anti-tank infantry (unloaded troops cannot act that turn); resupplies adjacent allies' ammo and fuel — automatically at turn start, or manually.",
   "blurb.tank": "The all-round main tank: balanced movement, firepower and cost.",
   "blurb.mdtank": "Clearly more firepower and armor than the light tank, but slower and pricier.",
   "blurb.neotank": "The strongest land firepower and armor, at the highest price.",
@@ -317,6 +319,8 @@ export default {
   "err.noLoadTarget": "No carrier here to load into",
   "err.loadOnly": "You can only load here; waiting is not allowed",
   "err.noCargo": "Nothing to unload",
+  "err.cantSupply": "Cannot supply now",
+  "err.noSupplyTarget": "No adjacent ally needs supplies",
   "err.noUnloadCell": "Cannot unload there",
   "err.gameOver": "The game is over"
 };

@@ -93,6 +93,7 @@ export default {
   "act.wait": "待命",
   "act.load": "装载",
   "act.unload": "卸载",
+  "act.supply": "补给",
   "act.hintUndo": "点空白处撤销",
   "act.hintTarget": "点红格攻击 · 点空白处返回",
   "act.hintUnload": "点蓝格卸载 · 点空白处返回",
@@ -108,6 +109,7 @@ export default {
   "banner.winner": "{team}获胜",
   "banner.turn": "{team}行动",
   "pop.captured": "占领成功！",
+  "pop.supply": "补给",
   "pop.capture": "占领 {cur}/{need}",
   "confirm.disband.title": "解散{name}？",
   "confirm.disband.body": "单位消失，不返还资金，不可撤销",
@@ -205,7 +207,7 @@ export default {
   "blurb.inf": "最便宜的单位，山地、河流都能翻越，可以占领建筑。",
   "blurb.mech": "带火箭筒的步兵：能有效打击坦克，翻山越河同样灵活。",
   "blurb.recon": "轮式侦察车：机动和视野都很高，火力很弱，适合探路。",
-  "blurb.apc": "没有任何武器，机动不错。能载 1 个步兵或反坦克兵，卸下后他们本回合不能行动。",
+  "blurb.apc": "没有任何武器，机动不错。能载 1 个步兵或反坦克兵，卸下后他们本回合不能行动；还能给相邻的友军补满弹药和燃料（回合开始自动补，也可手动）。",
   "blurb.tank": "机动、火力、造价都居中的主力坦克。",
   "blurb.mdtank": "火力和装甲明显强于轻坦，但更慢、更贵。",
   "blurb.neotank": "最强的陆上火力和装甲，价格也最高。",
@@ -317,6 +319,8 @@ export default {
   "err.noLoadTarget": "这里没有能装载你的运输车",
   "err.loadOnly": "这里只能装载，不能待命",
   "err.noCargo": "车上没有载员",
+  "err.cantSupply": "现在不能补给",
+  "err.noSupplyTarget": "旁边没有需要补给的友军",
   "err.noUnloadCell": "不能卸载到那里",
   "err.gameOver": "游戏已结束"
 };

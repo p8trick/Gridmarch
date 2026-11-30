@@ -3,7 +3,7 @@ import {serializeGame, restoreGame} from '../src/rules/save.js';
 import assert from 'assert';
 import {UNIT_IDS, UNITS, TERRAINS, TARGET_ORDER, DMG_PRIMARY, DMG_SECONDARY} from '../src/rules/data.js';
 import {calcDamage, pickWeapon} from '../src/rules/combat.js';
-import {createGame, addUnit, capture, canCapture, reachable, pathOf, undoMove, canProduce, forecast, move, attack, targetsOf, endTurn, wait, unitAt, produce, incomeOf, join, joinTargetOf, canJoinInto, summaryOf, disband, load, unload, unloadCells, loadTargetOf, canLoadInto, atUnitCap, unitCount} from '../src/rules/engine.js';
+import {createGame, addUnit, capture, canCapture, reachable, pathOf, undoMove, canProduce, forecast, move, attack, targetsOf, endTurn, wait, unitAt, produce, incomeOf, join, joinTargetOf, canJoinInto, summaryOf, disband, load, unload, unloadCells, loadTargetOf, canLoadInto, atUnitCap, unitCount, supply, supplyNeighbors} from '../src/rules/engine.js';
 
 let n = 0; const t = (name, f) => { f(); n++; console.log('PASS', name); };
 const map = (w, h, fill = 'plain') => Array.from({length: h}, () => Array(w).fill(fill));
@@ -403,6 +403,30 @@ t('运输车（1.20）：车被打不掉车上人的血；车被击毁 = 车上�
   assert.equal(g.stats[1].lost, 2); assert.equal(g.stats[0].killed, 2); assert.equal(inf.hp, 80, '车上的人没挨打');
   const k = createGame({terrain: map(4, 1), funds: [0, 0], units: [{type: 'apc', owner: 0, x: 1, y: 0}, {type: 'inf', owner: 0, x: 0, y: 0}, {type: 'inf', owner: 0, x: 3, y: 0}]});
   move(k, 2, 1, 0); load(k, 2); assert.equal(atUnitCap(k), false); k.config.maxUnits = 3; assert.equal(atUnitCap(k), true, '车上的人占名额');
+});
+
+
+t('补给（1.25）：运输车手动「补给」= 相邻（上下左右）友军弹药燃料补满，车行动结束、被补给的照常能动；对角 / 敌军 / 已满的不算', () => {
+  const g = createGame({terrain: map(5, 3), funds: [0, 0], units: [{type: 'apc', owner: 0, x: 2, y: 1}, {type: 'tank', owner: 0, x: 1, y: 1, ammo: 1, fuel: 10}, {type: 'rocket', owner: 0, x: 2, y: 0, ammo: 0}, {type: 'tank', owner: 0, x: 3, y: 2, ammo: 0}, {type: 'inf', owner: 0, x: 3, y: 1}, {type: 'tank', owner: 1, x: 2, y: 2, ammo: 0}]});
+  const apc = g.units[0], tank = g.units[1], rk = g.units[2], diag = g.units[3], inf = g.units[4], foe = g.units[5];
+  assert.deepEqual(supplyNeighbors(g, apc).map(u => u.id).sort(), [tank.id, rk.id].sort(), '步兵不缺补给、对角和敌军不算');
+  assert(!supply(g, tank.id).ok, '只有运输车能补给');
+  const r = supply(g, apc.id); assert(r.ok); assert.equal(r.ids.length, 2);
+  assert.equal(tank.ammo, UNITS.tank.ammo); assert.equal(tank.fuel, UNITS.tank.fuel); assert.equal(rk.ammo, UNITS.rocket.ammo);
+  assert.equal(diag.ammo, 0); assert.equal(foe.ammo, 0); assert(apc.acted && apc.moved); assert(!tank.acted && !tank.moved, '被补给的单位照常能动');
+  assert(!supply(g, apc.id).ok, '行动完不能再补给');
+});
+
+t('补给（1.25）：没有需要补给的友军 = 不能补给；运输车走完再补给也行', () => {
+  const g = createGame({terrain: map(5, 1), funds: [0, 0], units: [{type: 'apc', owner: 0, x: 0, y: 0}, {type: 'tank', owner: 0, x: 3, y: 0, ammo: 0}, {type: 'inf', owner: 1, x: 4, y: 0}]});
+  const apc = g.units[0]; assert(!supply(g, apc.id).ok, '旁边没人');
+  assert(move(g, apc.id, 2, 0).ok); assert(supply(g, apc.id).ok); assert.equal(g.units[1].ammo, UNITS.tank.ammo);
+});
+
+t('补给（1.25）：每回合开始自动补给——轮到自己这一方时，相邻的友军补满（endTurn 返回 supplied）；停得远的不补；对方的运输车不给我补', () => {
+  const g = createGame({terrain: map(6, 1), funds: [0, 0], units: [{type: 'apc', owner: 0, x: 1, y: 0}, {type: 'tank', owner: 0, x: 0, y: 0, ammo: 0}, {type: 'tank', owner: 0, x: 4, y: 0, ammo: 0}, {type: 'apc', owner: 1, x: 5, y: 0}]});
+  const a = g.units[1], far = g.units[2]; const r1 = endTurn(g); assert.deepEqual(r1.supplied, [], '轮到对方时不给我方补给'); assert.equal(a.ammo, 0);
+  const r2 = endTurn(g); assert.deepEqual(r2.supplied, [a.id]); assert.equal(a.ammo, UNITS.tank.ammo); assert.equal(far.ammo, 0);
 });
 
 console.log(`✓ 规则测试 ${n} 项全部通过`);

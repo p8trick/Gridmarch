@@ -164,6 +164,25 @@ export function unload(g, id, x, y) {
   return {ok: true, cargoId: c.id, x, y};
 }
 
+// ── 补给（1.25，高战规则）──
+// 装甲运输车（UNITS.apc.supply）：① 手动「补给」——车走完（或原地）后把上下左右相邻的己方单位燃料 / 弹药补满，不花钱，车本回合行动结束，被补给的单位照常能动；
+// ② 自动——每回合开始（轮到自己这一方时），相邻的己方单位也被补满。车上载的人不算。运输车自己没有弹药，次数不限。
+export const needsSupply = u => u.ammo < UNITS[u.type].ammo || u.fuel < UNITS[u.type].fuel;
+export const supplyNeighbors = (g, apc) => !UNITS[apc.type].supply ? [] : g.units.filter(o => o !== apc && o.owner === apc.owner && Math.abs(o.x - apc.x) + Math.abs(o.y - apc.y) === 1 && needsSupply(o));
+const fill = o => { o.ammo = UNITS[o.type].ammo; o.fuel = UNITS[o.type].fuel; };
+export function supply(g, id) {
+  const apc = getUnit(g, id); if (!apc || apc.owner !== g.turn || g.winner !== null) return {ok: false, err: tx('err.noOp')};
+  if (!UNITS[apc.type].supply || apc.acted) return {ok: false, err: tx('err.cantSupply')};
+  const ts = supplyNeighbors(g, apc); if (!ts.length) return {ok: false, err: tx('err.noSupplyTarget')};
+  for (const o of ts) fill(o); apc.moved = apc.acted = true; delete apc.origin;
+  return {ok: true, ids: ts.map(o => o.id)};
+}
+function autoSupply(g) {   // 回合开始：轮到的这一方的运输车，补满相邻友军；返回被补给的单位 id（去重）
+  const ids = new Set();
+  for (const a of g.units) if (a.owner === g.turn) for (const o of supplyNeighbors(g, a)) { fill(o); ids.add(o.id); }
+  return [...ids];
+}
+
 // 可到达（能停下）的格子：Map('x,y' → 已花的移动力）。友方可穿过但不能停在上面——除了「可以合流」的同类型残血友军所在格（0.89）。
 export function reachable(g, unit) {
   const best = costMap(g, unit);
@@ -298,7 +317,7 @@ export function endTurn(g) {
   for (const u of g.units) if (u.owner === g.turn) { u.moved = u.acted = false; delete u.origin; }
   const before = g.funds[g.turn];
   collectIncome(g);
-  const income = g.funds[g.turn] - before, repairs = repairUnits(g);
+  const income = g.funds[g.turn] - before, supplied = autoSupply(g), repairs = repairUnits(g);   // 1.25 先运输车补给，再据点修理
   // 0.84：沼泽掉血改在「轮回到自己这一方」的回合开始时结算（0.83 及以前是自己结束回合时扣）——自己结束回合不扣，等对方也结束、又轮回自己才扣；
   // 清单 [{id, damage, dead}] 给战场演飘字 / 倒下（damage = 实际掉的血量点数），和修理在同一刻演
   const swamp = [];
@@ -310,7 +329,7 @@ export function endTurn(g) {
     for (const {u, before} of hit) { const dead = !g.units.includes(u); if (dead) g.stats[u.owner].lost += 1 + (u.cargo ? 1 : 0); swamp.push({id: u.id, damage: before - (dead ? 0 : u.hp), dead}); }
     checkWinner(g);
   }
-  return {ok: true, income, fundsBefore: before, repairs, repairCost: repairs.reduce((a, r) => a + r.cost, 0), swamp};   // 0.81：战场用这份清单演「收入 → 修理」动画；0.83 +swamp：沼泽掉血与修理同时演
+  return {ok: true, income, fundsBefore: before, repairs, supplied, repairCost: repairs.reduce((a, r) => a + r.cost, 0), swamp};   // 0.81：战场用这份清单演「收入 → 修理」动画；0.83 +swamp：沼泽掉血与修理同时演
 }
 
 // 0.91 汇总（胜利结算 / 战场情报用）：每方 {built, lost, killed, captured, income, spent, funds, units 现存, props 现有据点数, byType 各类据点数} + neutral 中立据点数 / neutralByType
