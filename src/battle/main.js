@@ -15,7 +15,7 @@ import {createGameFromPreset, specOfUnit, TEAM_OF} from '../game/engine-map.js';
 import {serializeGame, restoreGame} from '../rules/save.js';
 import {UNITS as RULE_UNITS, TERRAINS as RULE_TERRAINS} from '../rules/data.js';
 import {strike} from '../rules/combat.js';
-import {dispHp, unitAt, produce as engineProduce, canProduce, endTurn as engineEndTurn, reachable as engineReach, footprint as engineFoot, pathOf, move as engineMove, undoMove as engineUndo, wait as engineWait, capture as engineCapture, disband as engineDisband, canCapture, attack as engineAttack, targetsOf, forecast, atUnitCap, join as engineJoin, joinTargetOf, load as engineLoad, unload as engineUnload, unloadCells, loadTargetOf, canLoadInto} from '../rules/engine.js';
+import {dispHp, unitAt, produce as engineProduce, canProduce, endTurn as engineEndTurn, reachable as engineReach, footprint as engineFoot, pathOf, move as engineMove, undoMove as engineUndo, wait as engineWait, capture as engineCapture, disband as engineDisband, canCapture, attack as engineAttack, targetsOf, forecast, atUnitCap, join as engineJoin, joinTargetOf, load as engineLoad, unload as engineUnload, unloadCells, loadTargetOf, canLoadInto, relocated} from '../rules/engine.js';
 
 // 战场（正式游戏的页面层）：关卡 → 世界 → 相机 → 触控。规则引擎接入前，这里只负责把战场"摆出来、看得清、转得动"。
 // 0.30 起战场不再是独立 html，而是主页（index.html）里的一个"视图"：mountBattle 把战场挂进 host、unmountBattle 拆掉并释放显存。
@@ -70,7 +70,7 @@ export async function mountBattle(host, stage, opts = {}) {
 <div id="endm" class="emask" hidden><div class="endp" role="dialog"><div class="et" id="eTitle"></div><div class="ee" id="eNote" hidden></div><div class="eb"><button class="sbtn" data-act="cancel" data-i18n="end.cancel">取消</button><button class="sbtn gold" data-act="ok" data-i18n="end.ok">结束回合</button></div></div></div>
 <div id="banner" class="banner" hidden><div class="bb"><div class="bs"><i class="bshine"></i><i class="bline"></i></div><span class="bday" id="bDay"></span><span class="bteam"><i class="dot b" id="bDot"></i><span id="bTeam"></span></span></div></div>
 <div id="err"></div>
-<div id="abar" class="abar" hidden><button class="abtn" data-act="join" hidden><span data-i18n="act.join">合流</span></button><button class="abtn" data-act="load" hidden><span data-i18n="act.load">装载</span></button><button class="abtn" data-act="unload" hidden><span data-i18n="act.unload">卸载</span></button><button class="abtn" data-act="capture" hidden><span data-i18n="act.capture">占领</span></button><button class="abtn" data-act="attack" hidden><span data-i18n="act.attack">攻击</span></button><button class="abtn" data-act="wait"><span data-i18n="act.wait">待命</span></button><span class="ahint u" data-i18n="act.hintUndo">点空白处撤销</span><span class="ahint t" data-i18n="act.hintTarget">点红格攻击 · 点空白处返回</span><span class="ahint n" data-i18n="act.hintUnload">点蓝格卸载 · 点空白处返回</span></div>
+<div id="abar" class="abar" hidden><button class="abtn" data-act="join" hidden><span data-i18n="act.join">合流</span></button><button class="abtn" data-act="load" hidden><span data-i18n="act.load">装载</span></button><button class="abtn" data-act="unload" hidden><span data-i18n="act.unload">卸载</span></button><button class="abtn" data-act="capture" hidden><span data-i18n="act.capture">占领</span></button><button class="abtn" data-act="attack" hidden><span data-i18n="act.attack">攻击</span></button><span class="ahint m" hidden></span><button class="abtn" data-act="wait"><span data-i18n="act.wait">待命</span></button><span class="ahint u" data-i18n="act.hintUndo">点空白处撤销</span><span class="ahint t" data-i18n="act.hintTarget">点红格攻击 · 点空白处返回</span><span class="ahint n" data-i18n="act.hintUnload">点蓝格卸载 · 点空白处返回</span></div>
 <div id="fpsb" class="fpsb" hidden><b>--</b></div>
 `;
 ld.attach(host).label(tr('loading.building'));
@@ -227,10 +227,21 @@ function startMove(ex, ey) {
   world.moveAlong(w, path.map(toWorld), () => { syncThreats(); if (acting === u) { showBar(); mark(); } });
 }
 const bar = $('abar');
+// 1.24 弹药提示：主炮弹药耗尽时，在「攻击」按钮下面的空隙写一行小字。有副武器（还能用机枪打）= 按钮照常、小字说明改用副武器；没有副武器（火箭车 / 自行火炮…）而射程内有敌人 = 「攻击」变灰，点一下弹提示。没耗尽时什么都不加。
+function ammoNote(only) {
+  const u = acting, ut = RULE_UNITS[u.type], btn = bar.querySelector('[data-act=attack]'), mh = bar.querySelector('.ahint.m'); let note = '', dis = false;
+  if (!only && ut.primary && game.config.ammo && u.ammo <= 0) {
+    const hasT = targetsOf(game, u).length > 0;
+    if (hasT && ut.secondary) note = tr('act.hintNoMain');
+    else if (!hasT && !ut.secondary && !(ut.indirect && relocated(u)) && game.units.some(q => { if (q.owner === u.owner) return false; const d = Math.abs(q.x - u.x) + Math.abs(q.y - u.y); return d >= ut.range[0] && d <= ut.range[1]; })) { btn.hidden = false; dis = true; note = tr('act.hintNoAmmo'); }
+  }
+  btn.classList.toggle('dis', dis); mh.hidden = !note; mh.textContent = note;
+}
 function showBar() {   // 0.89：走到「可合流」的友军格上 = 浮条只有「合流」（这格不能待命 / 占领 / 攻击）；撤销照旧（点别处）
-  if (loadPend) { for (const b of bar.querySelectorAll('.abtn')) b.hidden = b.dataset.act !== 'load'; bar.classList.remove('pick', 'unl'); bar.hidden = false; barPlace(); return; }   // 1.21 还没走：浮条只有「装载」
+  if (loadPend) { for (const b of bar.querySelectorAll('.abtn')) b.hidden = b.dataset.act !== 'load'; bar.classList.remove('pick', 'unl'); bar.querySelector('.ahint.m').hidden = true; bar.hidden = false; barPlace(); return; }   // 1.21 还没走：浮条只有「装载」
   const jt = joinTargetOf(game, acting), lt = loadTargetOf(game, acting), only = !!(jt || lt); bar.querySelector('[data-act=join]').hidden = !jt; bar.querySelector('[data-act=load]').hidden = !lt; bar.querySelector('[data-act=wait]').hidden = only;   // 1.20 走到运输车上 = 浮条只有「装载」
-  bar.querySelector('[data-act=capture]').hidden = only || !canCapture(game, acting); bar.querySelector('[data-act=attack]').hidden = only || !targetsOf(game, acting).length; bar.querySelector('[data-act=unload]').hidden = only || !unloadCells(game, acting).length; bar.classList.remove('pick', 'unl'); bar.hidden = false; barPlace(); }
+  bar.querySelector('[data-act=capture]').hidden = only || !canCapture(game, acting); bar.querySelector('[data-act=attack]').hidden = only || !targetsOf(game, acting).length; bar.querySelector('[data-act=unload]').hidden = only || !unloadCells(game, acting).length; bar.classList.remove('pick', 'unl');
+  ammoNote(only); bar.hidden = false; barPlace(); }
 function hideBar() { bar.hidden = true; }
 function barPlace() {   // 浮条贴在单位右边（单位在屏幕右侧 40% 时放左边），相机移动 / 旋转后跟着走
   if (bar.hidden || !acting) return;
@@ -377,7 +388,7 @@ bar.addEventListener('click', e => {
   if (b.dataset.act === 'load') { doLoad(); return; }
   if (b.dataset.act === 'unload') { enterUnloading(); return; }
   if (b.dataset.act === 'capture') { doCapture(); return; }
-  if (b.dataset.act === 'attack') { enterTargeting(); return; }
+  if (b.dataset.act === 'attack') { if (b.classList.contains('dis')) { sfx.play('deny', 'game'); toast(tr('toast.noAmmo')); return; } enterTargeting(); return; }
   if (b.dataset.act === 'wait') { const wu = acting; engineWait(game, acting.id); clearAct(); engage(wu); syncActed(); hud(); infoUpdate(); mark(); }
 });
 function undoMove() {   // 撤销：单位退回原格，回到「选中」状态（蓝格重新出现，可以重新选落点）
@@ -438,7 +449,7 @@ function infoUpdate() {
     $('uCard').innerHTML = `<h3><i class="dot ${eu.owner === 0 ? 'b' : 'r'}"></i>${d.name}</h3>` +
       `<div class="drow"><span>${tr('card.hp')}</span><span class="hpbar"><i style="width:${eu.hp}%;background:${hp >= 7 ? '#6ee06e' : hp >= 4 ? '#ffd45a' : '#ff6b5e'}"></i></span><b>${eu.hp}/100</b></div>` +
       `<div class="drow"><span>${tr('card.fuel')}</span><b>${d.fuel === Infinity ? '∞' : eu.fuel + '/' + d.fuel}</b></div>` +
-      `<div class="drow"><span>${tr('card.ammo')}</span><b>${d.ammo ? eu.ammo + '/' + d.ammo : '—'}</b></div>` +
+      `<div class="drow"><span>${tr('card.ammo')}</span><b${d.ammo && eu.ammo <= 0 ? ' class="zero"' : ''}>${d.ammo ? eu.ammo + '/' + d.ammo : '—'}</b></div>` +
       (d.carry ? `<div class="drow"><span>${tr('card.cargo')}</span><b>${eu.cargo ? RULE_UNITS[eu.cargo.type].name + ' ' + eu.cargo.hp + '/100' : tr('card.cargoEmpty')}</b></div>` : '');   // 1.20 运输车显示载员
   }
   $('tCard').innerHTML = `<h3>${T.name}</h3><div class="drow"><span>${tr('card.def')}</span><b class="stars">${T.stars ? '★'.repeat(T.stars) : '—'}</b></div>` + (T.property ? `<div class="drow"><span>${tr('card.owner')}</span><b>${o === undefined ? tr('card.neutral') : OWN[o]}</b></div>` + (eu && eu.cap > 0 ? `<div class="drow"><span>${tr('card.capture')}</span><b>${eu.cap}/${T.capture}</b></div>` : '') : '');

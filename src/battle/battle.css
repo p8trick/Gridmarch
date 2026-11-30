@@ -264,7 +264,11 @@
 #battle .abtn[hidden]{display:none}
 /* 0.86：浮条按钮之间统一 12px（占领 / 攻击 / 待命 两个或三个按钮时一样；0.82–0.85 的「待命」额外拉开已去掉） */
 #battle .abar .ahint.t,#battle .abar .ahint.n{display:none}
-#battle .abar.pick .abtn,#battle .abar.pick .ahint.u{display:none}
+#battle .abar.pick .abtn,#battle .abar.pick .ahint.u,#battle .abar.pick .ahint.m{display:none}
+#battle .ahint.m{color:#ffd45a}
+#battle .ahint.m[hidden]{display:none}
+#battle .abtn.dis{opacity:.5;filter:grayscale(.85)}
+#battle .zero,#battle .drow b.zero{color:#ff6b5e}
 #battle .abar.pick .ahint.t{display:block}
 #battle .abar.pick.unl .ahint.t{display:none}
 #battle .abar.pick.unl .ahint.n{display:block}

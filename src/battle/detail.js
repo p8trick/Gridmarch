@@ -34,7 +34,7 @@ export function createDetail({THREE, renderer, host, stage, game, toEngine, onOp
       <div class="dt-head"><span class="dt-ico">${GLYPH[eu.type]}</span><b class="dt-name">${d.fullName || d.name}</b><span class="dt-chips"><em class="dt-chip ${eu.acted ? '' : 'go'}" data-k="status">${t(eu.acted ? 'chip.acted' : 'chip.ready')}</em><em class="dt-chip army">${OWN[eu.owner]}</em></span></div>
       <div class="dt-mid"><div class="dt-view" data-w="unit"></div><div class="dt-col">
         <div class="dt-hp" data-k="hp"><span>${t('card.hp')}</span><span class="dt-bar">${Array.from({length: 10}, (_, i) => `<s><i style="width:${Math.max(0, Math.min(1, (eu.hp - i * 10) / 10)) * 100}%;background:${col}"></i></s>`).join('')}</span><b>${eu.hp}/100</b></div>
-        <div class="dt-grid">${kv(t('kv.move'), 'move', d.move)}${kv(t('kv.vision'), 'vision', d.vision)}${kv(t('kv.range'), 'range', rg)}${kv(t('kv.mt'), 'mt', MT_NAME[d.mt])}${kv(t('card.fuel'), 'fuel', d.fuel === Infinity ? '∞' : eu.fuel + '/' + d.fuel)}${kv(t('card.ammo'), 'ammo', d.ammo ? eu.ammo + '/' + d.ammo : '—')}</div>
+        <div class="dt-grid">${kv(t('kv.move'), 'move', d.move)}${kv(t('kv.vision'), 'vision', d.vision)}${kv(t('kv.range'), 'range', rg)}${kv(t('kv.mt'), 'mt', MT_NAME[d.mt])}${kv(t('card.fuel'), 'fuel', d.fuel === Infinity ? '∞' : eu.fuel + '/' + d.fuel)}${kv(t('card.ammo'), 'ammo', d.ammo ? (eu.ammo <= 0 ? `<span class="zero">${eu.ammo}/${d.ammo}</span>` : eu.ammo + '/' + d.ammo) : '—')}</div>
       </div></div>
       <div class="dt-wps">${weaponHtml(eu.type, d.ammo ? eu.ammo : undefined)}</div>
       <div class="dt-exp"></div>

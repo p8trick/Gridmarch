@@ -22,7 +22,7 @@ const wp = (k, name, note, tbl) => {
 // 主炮块 + 副炮块的 HTML。ammoNow：给了就显示「当前 / 满值」（战场上的单位），不给显示满值（兵工厂里的新兵种）。
 export function weaponHtml(id, ammoNow) {
   const u = UNITS[id], rg = u.range[0] === u.range[1] ? '' : t('wp.rangeDot', {r: u.range.join('–')});
-  const am = (ammoNow === undefined ? u.ammo : ammoNow) + '/' + u.ammo;
+  const am0 = (ammoNow === undefined ? u.ammo : ammoNow) + '/' + u.ammo, am = ammoNow === 0 ? `<span class="zero">${am0}</span>` : am0;   // 1.24 主武器弹药为 0 标红
   return wp('primary', u.primary ? WPN[id] || t('wp.primary') : t('wp.noPrimary'), u.primary ? rg + am : '', u.primary ? DMG_PRIMARY[id] || {} : null)
     + wp('secondary', u.secondary ? t('wp.mg') : t('wp.noSecondary'), u.secondary && !u.primary ? rg.replace(/ · $/, '') : '', u.secondary ? DMG_SECONDARY[id] || {} : null);
 }
