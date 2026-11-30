@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
     pg = b.new_page(viewport={'width': 874, 'height': 402}); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
-    pg.goto('http://localhost:8099/index.html?go=battle&seed=7&units=1')
+    pg.goto('http://localhost:8099/index.html?go=battle&seed=7&units=1&idle=0')
     pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=90000); pg.wait_for_timeout(800)
     # 2) 各种粗糙地形的底色
     r = pg.evaluate('''()=>{const B=window.battle,W=B.world,g=B.game;const kinds={};const T=g.terrain;

@@ -7,7 +7,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
     pg = b.new_page(viewport={'width':874,'height':402}); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-    pg.goto('http://localhost:8099/index.html?go=battle&seed=7&units=1'); pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000); pg.wait_for_timeout(800)
+    pg.goto('http://localhost:8099/index.html?go=battle&seed=7&units=1&idle=0'); pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000); pg.wait_for_timeout(800)
     info = pg.evaluate('''()=>{const B=window.battle,g=B.game,infs=g.units.filter(u=>u.owner===0&&u.type==='inf'),a=infs[0],t=infs[1];
       const used=new Set(g.units.map(u=>u.x+','+u.y)); let cell=null;
       const offs=[]; for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++){const d=Math.abs(dx)+Math.abs(dy); if(d>=1&&d<=2)offs.push([d,dx,dy])} offs.sort((p,q)=>p[0]-q[0]);

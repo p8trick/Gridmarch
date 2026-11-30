@@ -19,7 +19,7 @@ with sync_playwright() as p:
     assert not r['ready'] and r['off'] and r['cnt'] == '', ('没有单位时结束回合不脉冲、找单位按钮灰着', r); assert r['cells'] == 7, ('默认视距 7 格', r['cells'])
     pg.close()
     # ② 带单位
-    pg, errs = load(ctx, 'http://localhost:8099/index.html?go=battle&seed=7&units=1')
+    pg, errs = load(ctx, 'http://localhost:8099/index.html?go=battle&seed=7&units=1&idle=0')
     r = pg.evaluate('''()=>({n:window.battle.game.units.filter(u=>u.owner===0&&!u.acted).length,cnt:document.querySelector('#nCnt').textContent,off:document.querySelector('#bNext').classList.contains('off')})''')
     assert r['n'] == 4 and r['cnt'] == '4' and not r['off'], ('角标应是本方未行动单位数', r)
     def focus():
@@ -52,6 +52,6 @@ with sync_playwright() as p:
     assert tr == [12, 12], ('右上角三个按钮间距应是 12px', tr)
     pg.close()
     # 同一个浏览器上下文再进一次：视距还是 9
-    pg2 = ctx.new_page(); pg2.goto('http://localhost:8099/index.html?go=battle&seed=7&units=1'); pg2.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000)
+    pg2 = ctx.new_page(); pg2.goto('http://localhost:8099/index.html?go=battle&seed=7&units=1&idle=0'); pg2.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000)
     c = pg2.evaluate('()=>window.battle.cam.cells'); assert c == 9, ('重新进入后视距应还是 9 格', c)
     print('开局无单位 / 找单位按钮 / 视距保存 / 浮条冒烟测试通过', 'errors:', errs); b.close()

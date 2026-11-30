@@ -1072,7 +1072,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       if (u.grayMats) for (const m of u.grayMats) setMatGray(m, u.grayK);
       const a = u.actors && u.actors[0]; if (a && a.unit) a.unit.userData.gray = u.grayK; moving = true;
     }
-    for (const u of units) if (u.model && u.model._aim && !u.aimLock && !u.atk && !u.dying) {   // 1.21 开始移动后炮塔 / 炮管缓缓转回正前（坦克 / 自行火炮），不再保持开火时的朝向
+    for (const u of units) if (u.model && u.model._aim && !u.aimLock && !u.atk && !u.dying && !u.scanning) {   // 1.21 开始移动后炮塔 / 炮管缓缓转回正前（坦克 / 自行火炮），不再保持开火时的朝向
       const am = u.model._aim, rest = u.spec.k === 'art' ? state.artElev : 0, sy = Math.max(-240 * dt, Math.min(240 * dt, -am.yaw)), se = Math.max(-120 * dt, Math.min(120 * dt, rest - am.el));
       if (Math.abs(am.yaw) > .05 || Math.abs(am.el - rest) > .05) { u.model.setAim(am.yaw + sy, am.el + se); moving = true; }
     }
@@ -1132,25 +1132,65 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     return [cx, cz];
   }
 
-  // 待机动画（整单位微动，不改几何）：步兵呼吸/重心/转头，坦克怠速抖动+炮塔缓扫，火炮炮管微摆
+  // 待机动画（1.26 重写；整单位微动，不改几何）。战场里由 main.js 以约 15 帧/秒驱动（setIdle(true) 后），画质菜单里有开关，默认开。
+  //  · 步兵：呼吸 + 每隔几秒一个小动作（转头张望 / 重心转移）；警戒中（u.threat）只呼吸、不转头、朝向不动；
+  //  · 坦克 / 侦察车 / 运输车：怠速时车身极缓慢地起伏 + 排气口偶尔冒一缕细烟；坦克 / 侦察车炮塔缓扫；火炮炮管微摆；火箭车只有车身起伏和排气
+  //  · 已行动（变灰）的单位静止；在屏幕外的单位不动；移动 / 开火 / 开门 / 步行中的单位不动
+  //  · 炮塔需要回正时（开始移动、目标被歼灭）：缓扫暂停（u.scanning = false），回正到位后再用 2 秒淡入缓扫——回正期间不会和缓扫打架
+  const PUFFS = [], puffGeo = new THREE.IcosahedronGeometry(1, 0);
+  for (let i = 0; i < 24; i++) { const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({color: 0xcfd2d6, transparent: true, opacity: 0, depthWrite: false})); m.visible = false; m.frustumCulled = false; m.renderOrder = 5; scene.add(m); PUFFS.push({m, t0: -1, x: 0, y: 0, z: 0}); }
+  function emitPuff(u, t) {
+    const p = PUFFS.find(q => q.t0 < 0); if (!p) return;
+    const k = u.baseScale, b = u.lbox, s = Math.sin(u.yaw), c = Math.cos(u.yaw), lx = Math.max(-b.min.x, b.max.x) * .55 * (u.phase % 2 < 1 ? 1 : -1), lz = b.min.z * .95;
+    p.x = u.x + c * lx * k + s * lz * k; p.z = u.z - s * lx * k + c * lz * k; p.y = u.baseY + b.max.y * k * 1.0; p.t0 = t; p.m.visible = true;
+  }
+  function stepPuffs(t) {
+    for (const p of PUFFS) if (p.t0 >= 0) {
+      const a = (t - p.t0) / 1.7; if (a >= 1) { p.t0 = -1; p.m.visible = false; continue; }
+      p.m.position.set(p.x + a * .15, p.y + a * .7, p.z + a * .08); p.m.scale.setScalar(.1 + .22 * a); p.m.material.opacity = .6 * (1 - a) * Math.min(1, a * 6);
+    }
+  }
+  function neutralize(u) {
+    const h = u.holder; h.scale.setScalar(u.baseScale); h.rotation.y = u.yaw; h.rotation.z = 0; h.position.y = groundY(u.cell[0], u.cell[1], u); u.ev = null;
+  }
   function animate(t) {
     if (!state.idle) return;
     for (const u of units) {
-      if (u.path || u.dying) continue;
-      const ph = u.phase, h = u.holder, k = u.spec.k;
+      if (u.dying) continue;
+      const ph = u.phase, h = u.holder, k = u.spec.k, am = u.model && u.model._aim;
+      if (u.path || u.walk || u.atk || u.doorAnim) { u.scanning = false; u.idleOn = false; continue; }
+      if (am && (u.aimLock || u.atk)) u.scanning = false;
+      if (!h.visible) continue;
+      if (u.grayT > 0) { if (u.idleOn) { neutralize(u); u.idleOn = false; } continue; }   // 已行动：静止
+      u.idleOn = true; const s = u.baseScale, y0 = u.baseY;
       if (k === 'inf') {
-        const b = 1 + .008 * Math.sin(t * 2.2 + ph);
-        h.scale.set(u.baseScale, u.baseScale * b, u.baseScale);
-        h.rotation.z = .012 * Math.sin(t * .9 + ph);
-        h.rotation.y = u.yaw + .05 * Math.sin(t * .35 + ph);
-        h.position.y = u.baseY;
-      } else if (k === 'tank') {
-        if (!u.aimLock) u.model.setAim(9 * Math.sin(t * .45 + ph), 0);   // 只缓扫炮塔；整车不再抖动（动画包的既定决定）
+        const alert = !!u.threat;
+        h.scale.set(s, s * (1 + (alert ? .004 : .008) * Math.sin(t * 2.2 + ph)), s);
+        let yawOff = 0, rz = .012 * Math.sin(t * .9 + ph);
+        if (!alert) {
+          if (u.evNext === undefined) u.evNext = t + ph * 2.5;
+          if (!u.ev && t >= u.evNext) u.ev = {k: Math.sin(ph * 7.1 + t) > 0 ? 'glance' : 'shift', t0: t, d: 1.8, dir: Math.cos(ph * 3.3 + t) > 0 ? 1 : -1};
+          if (u.ev) { const pr = (t - u.ev.t0) / u.ev.d; if (pr >= 1) { u.ev = null; u.evNext = t + 5 + 7 * Math.abs(Math.sin(ph * 5 + t)); } else { const env = Math.sin(Math.PI * pr); env > 0 && (u.ev.k === 'glance' ? yawOff = u.ev.dir * .5 * env : rz += u.ev.dir * .05 * env); } }
+        } else u.ev = null;
+        h.rotation.z = rz; h.rotation.y = u.yaw + (alert ? 0 : .05 * Math.sin(t * .35 + ph) + yawOff); h.position.y = y0;
       } else {
-        h.position.y = u.baseY + .006 * (1 + Math.sin(t * 11 + ph)) + .003 * (1 + Math.sin(t * 17 + ph * 2));  // 火炮：只向上抖，不陷进地面
-        if (!u.aimLock) u.model.setAim(6 * Math.sin(t * .4 + ph), state.artElev + 1.5 * Math.sin(t * .8 + ph));   // 开火后到下次移动前炮塔保持朝向（aimLock）
+        h.position.y = y0 + .0025 * (1 + Math.sin(t * 2.6 + ph));   // 怠速：极缓慢的起伏（不抖动），只向上，不陷进地面
+        if (am) {   // 炮塔 / 炮管缓扫（坦克 / 侦察车 / 自行火炮）：回正到位后才开始，2 秒淡入
+          const rest = k === 'art' ? state.artElev : 0;
+          if (!u.scanning) { if (!u.aimLock && Math.abs(am.yaw) < .6 && Math.abs(am.el - rest) < .6) { u.scanning = true; u.scanT0 = t; } }
+          else { const env = Math.min(1, (t - u.scanT0) / 2); u.model.setAim(env * (k === 'art' ? 6 : 9) * Math.sin(t * (k === 'art' ? .4 : .45) + ph), rest + env * (k === 'art' ? 1.5 * Math.sin(t * .8 + ph) : 0)); }
+        }
+        if (u.puffAt === undefined) u.puffAt = t + 1 + ph;
+        if (t >= u.puffAt) { emitPuff(u, t); u.puffAt = t + 2.6 + 2.4 * Math.abs(Math.sin(ph * 4 + t)); }
       }
     }
+    stepPuffs(t);
+  }
+  // 开关待机动画；关掉时所有单位回到静止姿势、烟散掉、炮塔由回正缓动慢慢转回正前
+  function setIdle(on) {
+    state.idle = !!on; if (on) return;
+    for (const u of units) { u.scanning = false; if (u.idleOn) { neutralize(u); u.idleOn = false; } }
+    for (const p of PUFFS) { p.t0 = -1; p.m.visible = false; }
   }
 
   // 单位级视锥剔除 + 网格级视锥剔除开关
@@ -1237,7 +1277,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, closeDoors, loadInto, unloadFrom, setThreat, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
-    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
+    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, setIdle, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
     beforeRender() { syncInfantryBatches(); },   // 渲染前：把反坦克兵占位的世界变换同步给批量绘制
     apply(camAngle) { state.camA = camAngle; state.viewQuarter = (((Math.round((camAngle - .08 * Math.PI) / (Math.PI / 2))) % 4) + 4) % 4; if (state.sandbox !== lastSand || state.mtnK !== lastMtnK || state.floorTint !== lastTint) rebuildBoard(); syncMountains(); applyUnits(); rings.visible = state.rings && state.units; return refreshTrees(camAngle); },
     stats() {

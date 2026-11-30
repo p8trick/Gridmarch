@@ -65,6 +65,8 @@ export default {
   "menu.reroll": "New Map",
   "menu.back": "Back",
   "menu.combatAnim": "Combat Animation",
+  "menu.idleAnim": "Idle Animation",
+  "menu.idleNote": "Units breathe, glance around, turrets sweep slowly and vehicles puff exhaust; ~15 fps, uses a little more battery. Units that have acted stay still; paused during moves and combat",
   "menu.hpTuck": "HP Badge Offset",
   "menu.fps": "FPS Counter",
   "menu.on": "On",

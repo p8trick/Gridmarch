@@ -8,7 +8,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
     pg = b.new_page(viewport={'width':874,'height':402}); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-    pg.goto('http://localhost:8099/index.html?go=battle&seed=7&units=1'); pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000); pg.wait_for_timeout(800)
+    pg.goto('http://localhost:8099/index.html?go=battle&seed=7&units=1&idle=0'); pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000); pg.wait_for_timeout(800)
     r = pg.evaluate('''()=>{const B=window.battle,g=B.game; let fx=null; for(const k in g.owners){const [x,y]=k.split(',').map(Number); if(g.owners[k]===0&&g.terrain[y][x]==='factory'&&!fx) fx=[x,y];}
       const used=new Set(g.units.map(u=>u.x+','+u.y)); const free=[]; for(let y=0;y<g.h;y++)for(let x=0;x<g.w;x++){const t=g.terrain[y][x]; if((t==='plain'||t==='road')&&!used.has(x+','+y)&&!(x===fx[0]&&y===fx[1])) free.push([x,y]);}
       let ok=0,last=null,mine=()=>g.units.filter(u=>u.owner===0).length; const n0=mine();

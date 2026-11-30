@@ -33,7 +33,7 @@ with sync_playwright() as p:
     assert ls() == '1'; n3 = n(); pg.click('#closeSettings'); pg.wait_for_timeout(200)
     assert n() > n3, '重新打开后应出声'
     # 战场
-    pg.goto('http://localhost:8099/index.html?go=battle&seed=7&units=1')
+    pg.goto('http://localhost:8099/index.html?go=battle&seed=7&units=1&idle=0')
     pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=90000); pg.wait_for_timeout(1000)
     pg.click('#bNext'); pg.wait_for_timeout(300)
     assert last() == {'bank': 'game', 'name': 'tap'}, ('右上角「找单位」键 = game 库 tap', last())

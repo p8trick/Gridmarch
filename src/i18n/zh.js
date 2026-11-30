@@ -65,6 +65,8 @@ export default {
   "menu.reroll": "换图重开",
   "menu.back": "返回",
   "menu.combatAnim": "作战动画",
+  "menu.idleAnim": "待机动画",
+  "menu.idleNote": "单位原地呼吸、偶尔转头，炮塔缓扫，车辆排气冒烟；约 15 帧/秒，会多耗一些电。已行动的单位静止，移动 / 战斗时暂停",
   "menu.hpTuck": "血量角标左移",
   "menu.fps": "帧率显示",
   "menu.on": "开",
