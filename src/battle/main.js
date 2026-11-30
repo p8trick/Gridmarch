@@ -334,10 +334,7 @@ function doLoadPend() {
   const r = engineLoad(game, u.id); if (!r.ok) { engineUndo(game, u.id); clearAct(); return; }
   const id = u.id, w = world.unitById(id), fin = () => { syncActed(); hud(); infoUpdate(); mark(); };
   hideBar(); acting = null; sfx.play('go', 'game');
-  world.moveAlong(w, path.map(toWorld), () => {
-    if (combatOn && world.openDoors(r.apcId, {onOpen: () => world.removeUnit(id, true), onDone: fin})) { mark(); }
-    else { world.removeUnit(id, false); fin(); }
-  });
+  world.loadInto(id, r.apcId, path.slice(0, -1).map(toWorld), {anim: combatOn, onDone: fin});   // 1.23 走到车旁 → 绕到车尾 → 车尾门张开 → 走进车厢 → 关门
   syncActed(); mark();
 }
 function doLoad() {
@@ -354,12 +351,10 @@ function doUnload(cell) {
   exitUnloading(); hideBar(); acting = null;
   const cargo = game.units.find(q => q.id === r.cargoId), to = toWorld([cell[0], cell[1]]);
   const fin = () => { syncActed(); hud(); infoUpdate(); mark(); };
-  const out = () => {
-    const spec = specOfUnit(cargo, toWorld); if (!spec) { fin(); return; }
-    spec.c = from; const w = world.addUnit(spec); syncActed();
-    world.moveAlong(w, [from, to], () => { fin(); });
-  };
-  if (combatOn && world.openDoors(aid, {onOpen: out, onDone: () => { syncActed(); mark(); }})) { syncActed(); mark(); } else out();
+  const spec = specOfUnit(cargo, toWorld); if (!spec) { fin(); return; }
+  spec.c = from;
+  world.unloadFrom(aid, spec, to, {anim: combatOn, onDone: fin});   // 1.23 车尾门张开 → 步兵从车厢走出到车尾 → 关门 → 绕过车体走到所选格
+  syncActed(); mark();
 }
 // 0.89 合流：规则立刻结算（engineJoin），画面演：移动的单位拿掉（并进目标了），目标头顶飘绿色「+N」（和回血同款）、血量角标更新；
 // 超出 100 的血量折成资金退还时，状态条下方飘金色「+退款」，资金数字滚上去（和回合开始收入同一套）

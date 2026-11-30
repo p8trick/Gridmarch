@@ -31,7 +31,17 @@ with sync_playwright() as p:
     pg.mouse.click(60, 340); pg.wait_for_timeout(600); idle()
     assert pg.evaluate('()=>window.battle.state().sel') == info['a'][0] and pg.evaluate('()=>document.querySelector("#abar").hidden'), '取消后回到选中、浮条收起'
     # ② 真装载：点装载 → 走过去、开门、进车
+    # 车头故意朝着步兵（车尾在另一头）→ 步兵必须绕过车体走到车尾，门张开前不能穿进车体
+    pg.evaluate("""([a,c])=>{const B=window.battle,ia=B.world.unitById(a),ap=B.world.unitById(c);ap.yaw=Math.atan2(ia.x-ap.x,ia.z-ap.z);B.world.placeAt(ap,ap.cell);ap.yaw=Math.atan2(ia.x-ap.x,ia.z-ap.z);
+      window.__s=[];window.__iv=setInterval(()=>{const u=B.world.unitById(a);if(!u)return;const k=ap.baseScale,b=ap.lbox,sn=Math.sin(ap.yaw),cs=Math.cos(ap.yaw),dx=u.x-ap.x,dz=u.z-ap.z;
+        window.__s.push({lx:(dx*cs-dz*sn)/k,lz:(dx*sn+dz*cs)/k,open:!!(ap.doorAnim&&ap.doorAnim.opened),hw:Math.max(-b.min.x,b.max.x),rear:b.min.z,front:b.max.z})},40)}""", [info['a'][0], info['apc'][0]])
     tap(info['apc'][1:]); wait_bar(); pg.click('[data-act=load]'); pg.wait_for_timeout(300); idle(); pg.wait_for_timeout(300); idle()
+    sm = pg.evaluate('()=>{clearInterval(window.__iv);return window.__s}'); assert len(sm) > 10, '应采到步兵走位'
+    pre = [q for q in sm if not q['open']]; ins = [q for q in pre if abs(q['lx']) < q['hw']*.85 and q['rear']*.85 < q['lz'] < q['front']*.85]
+    assert not ins, ('门张开前步兵不应穿进车体', ins[:3])
+    assert any(q['open'] for q in sm), '应开过门'; op = pre[-1]   # 门开之前最后一刻 = 步兵站在车尾门外
+    assert op['lz'] < op['rear'] and abs(op['lx']) < op['hw']*.6, ('开门时步兵应在车尾门外', op)
+    assert max(abs(q['lx']) for q in pre) > pre[0]['hw']*.8 or abs(pre[0]['lx']) > pre[0]['hw']*.8, '步兵应绕到车体侧面再到车尾'
     r = pg.evaluate('([a,c])=>{const B=window.battle,g=B.game,apc=g.units.find(u=>u.id===c[0]);return {cargo:apc.cargo&&apc.cargo.id,gone:!g.units.some(u=>u.id===a[0])&&!B.world.unitById(a[0]),n:g.units.length}}', [info['a'], info['apc']])
     assert r['cargo'] == info['a'][0] and r['gone'] and r['n'] == info['n'] - 1, ('装载后：载员 = 该步兵，且画面里拿掉', r)
     # ③ 选中运输车，原地不动 → 浮条有「卸载」→ 点格卸载

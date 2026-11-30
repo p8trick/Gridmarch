@@ -822,7 +822,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   function deselect() { state.selected = null; clearHighlights(); selRing.visible = false; }
   // 0.67：移动范围 / 走位由引擎说了算（rules/engine 的 reachable / pathOf），这里只管画蓝格和播放走位动画
   const unitById = id => units.find(o => o.spec.id === id && !o.dying) || null;
-  const busy = () => capFx.length > 0 || units.some(o => o.path || o.atk || o.dying || o.doorAnim);
+  const busy = () => capFx.length > 0 || units.some(o => o.path || o.atk || o.dying || o.doorAnim || o.walk);
   // 一片格子 = 逐格填充 + 范围外轮廓（只在「邻格不在范围里」的那一侧画一条细亮边）；skip = 起点格：不填充，但算范围内（它周围不描边，脚下有选中圈）
   // 1.14 地面不平 / 会盖住格子的地形（山、海岸浅滩 / 峭壁、河 / 海水面、沙丘、沼泽）：格子底色和边条一样关深度测试，画在固定高度（山 / 沙 / 沼泽贴地、水面格贴水面），
   // 整格填满。以前山格的色块是缩小的一块埋在山体里，河里的色块沉在不透明的水面下面，浅滩一半被斜坡的陆地盖住。代价：这几种格子上站着的单位 / 树会被淡淡罩上一层色。
@@ -918,7 +918,57 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   function openDoors(id, {onOpen, onDone, hold = .55} = {}) {
     const u = unitById(id);
     if (!u || !u.model || !u.model.setDoors) { if (onOpen) onOpen(); if (onDone) onDone(); return false; }
-    u.doorAnim = {t: 0, hold, opened: false, onOpen: onOpen || null, onDone: onDone || null}; return true;
+    u.doorAnim = {t: 0, hold, manual: hold === 'manual', rel: false, opened: false, closing: false, ct: 0, onOpen: onOpen || null, onDone: onDone || null}; return true;
+  }
+  function closeDoors(id) { const u = unitById(id); if (u && u.doorAnim) u.doorAnim.rel = true; }
+  // 1.23 车尾门：运输车的车体框（模型局部坐标 × 缩放）。局部 +z = 车头方向，+x = 车右；rear = 车尾面（负值）、front = 车头面、hw = 半宽。
+  function vehFrame(a) {
+    const k = a.baseScale, b = a.lbox, y = a.yaw, s = Math.sin(y), c = Math.cos(y);
+    return {px: a.x, pz: a.z, f: [s, c], r: [c, -s], rear: b.min.z * k, front: b.max.z * k, hw: Math.max(-b.min.x, b.max.x) * k};
+  }
+  const vfW = (fr, lx, lz) => [fr.px + fr.r[0] * lx + fr.f[0] * lz, fr.pz + fr.r[1] * lx + fr.f[1] * lz];
+  const vfL = (fr, p) => { const dx = p[0] - fr.px, dz = p[1] - fr.pz; return [dx * fr.r[0] + dz * fr.r[1], dx * fr.f[0] + dz * fr.f[1]]; };
+  // 绕过车体的路线：从世界点 p0 走到 p1，不穿过（外扩 m 的）车体矩形；候选 = 直走 / 绕左右两侧的车尾角 / 车头角，取最短的合格者。返回中间点（世界坐标，不含 p0 p1）
+  function routeAround(fr, p0, p1, m = .4) {
+    const X = fr.hw + m, Zr = fr.rear - m, Zf = fr.front + m, e = .03, a = vfL(fr, p0), b = vfL(fr, p1);
+    const hits = (p, q) => {   // 线段是否穿过收缩后的矩形（Liang–Barsky）
+      let t0 = 0, t1 = 1; const d = [q[0] - p[0], q[1] - p[1]], lo = [-X + e, Zr + e], hi = [X - e, Zf - e];
+      for (let i = 0; i < 2; i++) {
+        if (Math.abs(d[i]) < 1e-9) { if (p[i] < lo[i] || p[i] > hi[i]) return false; }
+        else { let u0 = (lo[i] - p[i]) / d[i], u1 = (hi[i] - p[i]) / d[i]; if (u0 > u1) [u0, u1] = [u1, u0]; t0 = Math.max(t0, u0); t1 = Math.min(t1, u1); if (t0 > t1) return false; }
+      }
+      return true;
+    };
+    const cands = [[]]; for (const s of [1, -1]) { const RC = [s * X, Zr], FC = [s * X, Zf]; cands.push([RC], [FC], [RC, FC], [FC, RC]); }
+    let best = null, bl = 1e9;
+    for (const c of cands) { const pts = [a, ...c, b]; let ok = true, len = 0; for (let i = 0; i < pts.length - 1; i++) { if (hits(pts[i], pts[i + 1])) { ok = false; break; } len += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); } if (ok && len < bl) { bl = len; best = c; } }
+    return (best || []).map(c => vfW(fr, c[0], c[1]));
+  }
+  const rearDoor = fr => vfW(fr, 0, fr.rear - .4), rearInside = fr => vfW(fr, 0, fr.rear + (fr.front - fr.rear) * .2);
+  function walkPoints(u, pts, onDone, {onPoint, endCell} = {}) { u.walk = {pts, i: 0, onDone: onDone || null, onPoint: onPoint || null, endCell: endCell || null}; }
+  // 1.23 步兵装载：走到车旁（cells = 路线，最后一格是运输车旁边那格，不进车格）→ 绕到车尾 → 车尾门张开 → 步兵走进车厢（缩小消失）→ 关门。anim=false 直接收进车里
+  function loadInto(id, apcId, cells, {anim = true, onDone} = {}) {
+    const u = unitById(id), a = unitById(apcId);
+    if (!u || !a || !u.actors) { if (u) removeUnit(id, false); if (onDone) onDone(); return; }
+    const go = () => {
+      if (!anim) { removeUnit(id, false); if (onDone) onDone(); return; }
+      const fr = vehFrame(a), D = rearDoor(fr), E = rearInside(fr);
+      const wps = [...routeAround(fr, [u.x, u.z], D), D];
+      walkPoints(u, wps, () => {
+        if (!openDoors(apcId, {hold: 'manual', onDone, onOpen: () => walkPoints(u, [E], () => { removeUnit(id, true); closeDoors(apcId); })})) { removeUnit(id, true); }
+      });
+    };
+    if (cells.length >= 2) moveAlong(u, cells, go); else go();
+  }
+  // 1.23 步兵卸载：车尾门张开 → 步兵从车厢走出到车尾 → 关门 → 绕过车体走到所选格。spec.c = 运输车所在世界格；anim=false 直接出现在目标格
+  function unloadFrom(apcId, spec, to, {anim = true, onDone} = {}) {
+    const a = unitById(apcId);
+    if (!a || !anim) { const w = api.addUnit({...spec, c: to}); if (onDone) onDone(w); return; }
+    const fr = vehFrame(a), D = rearDoor(fr), E = rearInside(fr), T = standPos(to[0], to[1]);
+    openDoors(apcId, {hold: 'manual', onDone: () => { if (onDone) onDone(); }, onOpen: () => {
+      const w = api.addUnit(spec); w.x = E[0]; w.z = E[1]; w.yaw = a.yaw + Math.PI; syncUnit(w);
+      walkPoints(w, [D, ...routeAround(fr, D, T), T], null, {onPoint: i => { if (i === 0) closeDoors(apcId); }, endCell: to});
+    }});
   }
   function placeAt(u, cell) {   // 0.68：撤销移动时把单位瞬间放回原格（不播走位动画）
     u.path = null; u.onArrive = null; u.cell = [...cell]; [u.x, u.z] = standPos(cell[0], cell[1]);
@@ -1014,7 +1064,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
         if (u.atk) { u.atk.t += dt; moving = true; if ((u.atk.t > .45 && !u.fireBusy && (!u.atk.shell || (u.atk.landAt !== undefined && u.atk.t - u.atk.landAt > .22))) || u.atk.t > (u.atk.salvo ? 12 : 5)) done.push(u); }
         if (u.dying) { u.dying.t += dt; moving = true; const k = Math.min(1, u.dying.t / .5); u.holder.scale.setScalar(Math.max(.001, u.baseScale * (1 - k * k))); if (k >= 1) gone.push(u); }
       }
-      for (const u of done) { if (u.actors) for (const a of u.actors) a.setMode(restMode(u)); u.aimLock = false; const cb = u.atk.onDone; u.atk = null; cb(); }
+      for (const u of done) { if (u.actors) for (const a of u.actors) a.setMode(restMode(u)); if (!(u.model && u.model._aim)) u.aimLock = false; /* 1.23 坦克 / 侦察车 / 自行火炮：攻击完保持炮口朝向，目标歼灭才由 releaseAim 回正 */ const cb = u.atk.onDone; u.atk = null; cb(); }
       for (const u of gone) disposeUnit(u);
     }
     for (const u of units) if (u.grayK !== u.grayT) {   // 变灰 / 复色：0.25 秒缓动
@@ -1026,12 +1076,30 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       const am = u.model._aim, rest = u.spec.k === 'art' ? state.artElev : 0, sy = Math.max(-240 * dt, Math.min(240 * dt, -am.yaw)), se = Math.max(-120 * dt, Math.min(120 * dt, rest - am.el));
       if (Math.abs(am.yaw) > .05 || Math.abs(am.el - rest) > .05) { u.model.setAim(am.yaw + sy, am.el + se); moving = true; }
     }
-    for (const u of units) if (u.doorAnim) {   // 1.20 车门动画
-      const d = u.doorAnim; d.t += dt; moving = true;
-      const T = .3, f = d.t < T ? d.t / T : d.t < T + d.hold ? 1 : Math.max(0, 1 - (d.t - T - d.hold) / T);
+    for (const u of units) if (u.doorAnim) {   // 1.20 车门动画（1.23：hold = 秒数自动关门，或 'manual' = 等 closeDoors）
+      const d = u.doorAnim; d.t += dt; moving = true; const T = .3; let f;
+      if (!d.closing) {
+        f = Math.min(1, d.t / T);
+        if (!d.opened && d.t >= T) { d.opened = true; if (d.onOpen) d.onOpen(); }
+        if (d.opened && (d.manual ? d.rel : d.t >= T + d.hold)) { d.closing = true; d.ct = 0; }
+      } else { d.ct += dt; f = Math.max(0, 1 - d.ct / T); }
       u.model.setDoors(f * f * (3 - 2 * f));
-      if (!d.opened && d.t >= T) { d.opened = true; if (d.onOpen) d.onOpen(); }
-      if (d.t >= T * 2 + d.hold) { u.model.setDoors(0); u.doorAnim = null; if (d.onDone) d.onDone(); }
+      if (d.closing && d.ct >= T) { u.model.setDoors(0); u.doorAnim = null; if (d.onDone) d.onDone(); }
+    }
+    for (const u of units) if (u.walk && u.actors) {   // 1.23 自由路线步行（装载 / 卸载绕车尾）：pts 是世界坐标点，不走格子路径
+      const w = u.walk; moving = true;
+      const gait = state.infGait, clip = u.actors[0].clip(gait), sc = u.baseScale, spd = gait === 'run' ? SPEED.inf : clip.speed * sc * 1.6, rate = Math.min(3, spd / (clip.speed * sc));
+      for (const a of u.actors) { if (a.mode !== gait) a.setMode(gait); a.advance(dt, rate); }
+      const tg = w.pts[w.i], dx = tg[0] - u.x, dz = tg[1] - u.z, dist = Math.hypot(dx, dz), step = spd * dt;
+      let dy = Math.atan2(dx, dz) - u.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); if (dist > 1e-4) u.yaw += Math.max(-10 * dt, Math.min(10 * dt, dy));
+      if (dist <= step) {
+        u.x = tg[0]; u.z = tg[1]; if (w.onPoint) w.onPoint(w.i); w.i++;
+        if (w.i >= w.pts.length) {
+          u.walk = null; if (w.endCell) { u.cell = [...w.endCell]; [u.x, u.z] = standPos(u.cell[0], u.cell[1]); u.baseY = groundY(u.cell[0], u.cell[1], u); refreshBuildings(); }
+          for (const a of u.actors) a.setMode(restMode(u)); syncUnit(u); if (w.onDone) w.onDone(u); continue;
+        }
+      } else { u.x += dx / dist * step; u.z += dz / dist * step; }
+      syncUnit(u);
     }
     if (capFx.length && updateCaptureFx(dt)) moving = true;
     for (const v of capVis.values()) if (v.wipe && !capFx.length) capWipe(v);   // 镜头转了，擦除方向跟着转
@@ -1166,7 +1234,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     scene, units, trees, state, mountain, water, sunFollow, setShadowRadius, preset: mapPreset, get ground() { return ground; }, rings, groundY, baseY, surfaceY, mireDepth, MIRE,
     // 测试用：假定所有站在沼泽格上的单位已经停留了 n 个回合（引擎接入后由引擎按单位维护 mireTurns）
     setMireTurns(n) { for (const u of units) u.mireTurns = SWAMP_SET.has(u.cell.join(',')) ? n : 0; return this.apply(state.camA); },
-    setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, setThreat, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
+    setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, closeDoors, loadInto, unloadFrom, setThreat, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
     TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
