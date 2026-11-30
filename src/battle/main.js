@@ -14,6 +14,7 @@ import {t as tr, getLang, applyI18n, OWN} from '../i18n/index.js';   // 别名 t
 import {createGameFromPreset, specOfUnit, TEAM_OF} from '../game/engine-map.js';
 import {serializeGame, restoreGame} from '../rules/save.js';
 import {UNITS as RULE_UNITS, TERRAINS as RULE_TERRAINS} from '../rules/data.js';
+import {strike} from '../rules/combat.js';
 import {dispHp, unitAt, produce as engineProduce, canProduce, endTurn as engineEndTurn, reachable as engineReach, footprint as engineFoot, pathOf, move as engineMove, undoMove as engineUndo, wait as engineWait, capture as engineCapture, disband as engineDisband, canCapture, attack as engineAttack, targetsOf, forecast, atUnitCap, join as engineJoin, joinTargetOf, load as engineLoad, unload as engineUnload, unloadCells, loadTargetOf, canLoadInto} from '../rules/engine.js';
 
 // 战场（正式游戏的页面层）：关卡 → 世界 → 相机 → 触控。规则引擎接入前，这里只负责把战场"摆出来、看得清、转得动"。
@@ -129,9 +130,21 @@ const TEAM = ['blue', 'red'];
 // 0.77：占领进度同步到战场（建筑脚下的进度环 + 灯带渐变）：引擎里 cap > 0 的单位 = 正在占领；单位走开 / 被打死 / 占完后进度归零，这里会自动把建筑恢复本色
 const syncCaps = () => world.setCaptureMarks(game.units.filter(u => u.cap > 0).map(u => { const o = game.owners[u.x + ',' + u.y]; return {cell: toWorld([u.x, u.y]), f: u.cap / RULE_TERRAINS[game.terrain[u.y][u.x]].capture, cap: u.cap, need: RULE_TERRAINS[game.terrain[u.y][u.x]].capture, team: TEAM[u.owner], from: o === undefined ? 'neutral' : TEAM[o]}; }));
 const holdHp = new Set();   // 0.81：回合开始修理动画还没演到的单位，血量角标先不更新（飘 +N 的那一刻才变）
+// 1.22 步兵警戒（只是画面表现，不进存档）：alerts：id → 面向的敌人格 [x, y]（敌人死了也保持当时的方向）；lastHit：id → 最近交过手的敌人 id。
+// 进入警戒：① 自己接近敌人后「待命」/「占领」（只有靠近的一方瞄准，被靠近的一方保持放松）；② 被攻击还击时转身瞄准（打死攻击方也保持）；③ 轮到自己时原地待命 / 没下命令就结束回合。
+// 解除：自己开始移动；待命 / 结束回合时邻格已经没有敌人；主动攻击把目标歼灭。
+const alerts = new Map(), lastHit = new Map(), isInf = u => u.type === 'inf' || u.type === 'mech';
+function pickFaceTarget(u) {   // 邻格有多个敌人时面向谁：① 刚交过手的 ② 威胁最大的（能对我打出最大伤害）③ 我能打出最大伤害的 ④ 离当前朝向最近的（转身最少）
+  const adj = game.units.filter(q => q.owner !== u.owner && Math.abs(q.x - u.x) + Math.abs(q.y - u.y) === 1); if (!adj.length) return null;
+  const last = adj.find(q => q.id === lastHit.get(u.id)); if (last) return last;
+  const w = world.unitById(u.id), yaw = w ? w.yaw : 0, dmg = (a, d) => { const s = strike(game, a, d); return s ? s.damage : 0; };
+  const turn = q => { const t = toWorld([q.x, q.y]), me = toWorld([u.x, u.y]); let d = Math.atan2(t[0] - me[0], t[1] - me[1]) - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); return Math.abs(d); };
+  return adj.map(q => ({q, k: [-dmg(q, u), -dmg(u, q), turn(q)]})).sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2])[0].q;
+}
+function engage(u) { if (!isInf(u)) return; const e = pickFaceTarget(u); if (e) alerts.set(u.id, [e.x, e.y]); else alerts.delete(u.id); world.setThreat(u.id, e ? toWorld([e.x, e.y]) : null); }
 const syncThreats = () => {   // 1.21 步兵邻格有敌军 = 站立瞄准朝向敌人；多管火箭车射程环里有敌军 = 自动架起炮箱转向最近的那个（敌人跑了不自动收，下次行驶才收）
   for (const u of game.units) {
-    if (u.type === 'inf' || u.type === 'mech') { const e = game.units.find(q => q.owner !== u.owner && Math.abs(q.x - u.x) + Math.abs(q.y - u.y) === 1); world.setThreat(u.id, e ? toWorld([e.x, e.y]) : null); }
+    if (isInf(u)) { const a = alerts.get(u.id); world.setThreat(u.id, a ? toWorld(a) : null); }
     else if (u.type === 'rocket') {
       const [mn, mx] = RULE_UNITS.rocket.range; let best = null, bd = 1e9;
       for (const q of game.units) { if (q.owner === u.owner) continue; const d = Math.abs(q.x - u.x) + Math.abs(q.y - u.y); if (d >= mn && d <= mx && d < bd) { bd = d; best = q; } }
@@ -139,7 +152,7 @@ const syncThreats = () => {   // 1.21 步兵邻格有敌军 = 站立瞄准朝向
     }
   }
 };
-const syncActed = () => { syncThreats(); for (const u of game.units) { world.setActed(u.id, game.winner !== null ? game.winner >= 0 && u.owner !== game.winner : u.acted && u.owner === game.turn); if (!holdHp.has(u.id)) world.setHp(u.id, dispHp(u.hp)); } syncCaps(); };   // 0.73：同时同步血量角标（显示血量 < 10 才挂数字牌）；0.91：胜负已分 = 败方全部压灰、胜方恢复原色
+const syncActed = () => { for (const id of [...alerts.keys()]) if (!game.units.some(q => q.id === id)) { alerts.delete(id); lastHit.delete(id); } syncThreats(); for (const u of game.units) { world.setActed(u.id, game.winner !== null ? game.winner >= 0 && u.owner !== game.winner : u.acted && u.owner === game.turn); if (!holdHp.has(u.id)) world.setHp(u.id, dispHp(u.hp)); } syncCaps(); };   // 0.73：同时同步血量角标（显示血量 < 10 才挂数字牌）；0.91：胜负已分 = 败方全部压灰、胜方恢复原色
 const produceHere = (type, cell) => {
   const [ex, ey] = toEngine(cell), r = engineProduce(game, ex, ey, type);
   if (r.ok) { const spec = specOfUnit(r.unit, toWorld); if (spec) world.addUnit(spec); syncActed(); hud(); infoUpdate(); mark(); }
@@ -209,6 +222,7 @@ function pickUnit(eu) {
 function startMove(ex, ey) {
   const u = sel, path = pathOf(game, u, ex, ey), w = world.unitById(u.id);
   if (!path || !engineMove(game, u.id, ex, ey).ok) { clearSel(); return; }
+  alerts.delete(u.id); world.setThreat(u.id, null);   // 1.22 开始移动 = 解除警戒
   clearSel(); acting = u; hideBar(); syncCaps();   // 离开正在占领的建筑 = 进度清零，建筑恢复本色
   world.moveAlong(w, path.map(toWorld), () => { syncThreats(); if (acting === u) { showBar(); mark(); } });
 }
@@ -277,10 +291,13 @@ function doAttack(tgt) {   // 规则立刻结算（engineAttack），画面按�
   if (!r.ok) { exitTargeting(); return; }
   exitTargeting(); hideBar();
   const anim = combatOn, tdead = tgt.hp <= 0, adead = att.hp <= 0, fmt = d => '-' + fmtHp(d);
+  lastHit.set(aid, tid); lastHit.set(tid, aid);
+  if (isInf(att)) { if (tdead || adead) { alerts.delete(aid); world.setThreat(aid, null); } else { alerts.set(aid, [tgt.x, tgt.y]); world.setThreat(aid, toWorld([tgt.x, tgt.y])); } }   // 1.22 主动攻击：目标没死就继续瞄准，歼灭了就放松
   const sndA = weaponSound(att.type, r.hit.weapon), sndD = r.counter ? weaponSound(tgt.type, r.counter.weapon) : null;   // 0.97 战斗音：开火声按兵种 + 武器；命中 = 机枪叮叮 / 炮火爆炸；被消灭 = 机械大爆炸 / 步兵「噗」
-  const fin = () => { acting = null; syncActed(); hud(); infoUpdate(); mark(); if (game.winner !== null) showWinner(); };
+  const fin = () => { acting = null; if (tdead) world.releaseAim(aid); if (adead) world.releaseAim(tid); syncActed(); hud(); infoUpdate(); mark(); if (game.winner !== null) showWinner(); };   // 1.22 目标被歼灭 = 炮塔回正；没歼灭就继续朝着
   const counter = () => {
     if (!r.counter) return fin();
+    if (isInf(tgt)) { alerts.set(tid, [att.x, att.y]); world.setThreat(tid, toWorld([att.x, att.y])); }   // 1.22 还击：转身瞄准攻击方（攻击方被反击打死也保持当前方向）
     const go = () => { popup(aid, fmt(r.counter.damage)); sfx.play(hitSound(sndD), 'game', anim ? 0 : .14); if (adead) sfx.play(deathSound(att.type), 'game', anim ? .1 : .26); syncActed(); if (adead) world.removeUnit(aid, anim); fin(); };
     if (anim) world.playAttack(tid, aid, go, sndD); else { sfx.play(sndD, 'game'); go(); }
   };
@@ -293,7 +310,7 @@ function doCapture() {
   if (!r.ok) return;
   hideBar();
   const team = TEAM[u.owner], from = prev === undefined ? 'neutral' : TEAM[prev];
-  const fin = () => { acting = null; syncActed(); hud(); infoUpdate(); mark(); if (game.winner !== null) showWinner(); };
+  const fin = () => { acting = null; engage(u); syncActed(); hud(); infoUpdate(); mark(); if (game.winner !== null) showWinner(); };
   popup(id, r.done ? tr('pop.captured') : tr('pop.capture', {cur: r.cap, need: r.need}), 'cap ' + (u.owner === 0 ? 'b' : 'r'));
   if (combatOn) world.playCapture(cell, {team, from, f0: (r.cap - r.gain) / r.need, f1: r.done ? 1 : r.cap / r.need, need: r.need, done: r.done}, fin);
   else { if (r.done) world.setBuildingOwner(cell, team); fin(); }
@@ -366,7 +383,7 @@ bar.addEventListener('click', e => {
   if (b.dataset.act === 'unload') { enterUnloading(); return; }
   if (b.dataset.act === 'capture') { doCapture(); return; }
   if (b.dataset.act === 'attack') { enterTargeting(); return; }
-  if (b.dataset.act === 'wait') { engineWait(game, acting.id); clearAct(); syncActed(); hud(); infoUpdate(); mark(); }
+  if (b.dataset.act === 'wait') { const wu = acting; engineWait(game, acting.id); clearAct(); engage(wu); syncActed(); hud(); infoUpdate(); mark(); }
 });
 function undoMove() {   // 撤销：单位退回原格，回到「选中」状态（蓝格重新出现，可以重新选落点）
   const u = acting; if (!u || !u.origin) return;
@@ -548,7 +565,8 @@ function doDisband(id) {
   syncActed(); hud(); infoUpdate(); mark(); if (game.winner !== null) showWinner();
 }
 function doEndTurn() {
-  if (loadPend) { clearAct(); clearSel(); }   // 1.21 装载菜单开着就结束回合 = 取消
+  if (loadPend) { clearAct(); clearSel(); }
+  for (const u of game.units) if (u.owner === game.turn && !u.acted) engage(u);   // 1.22 没下命令就结束回合：邻格有敌人就自动转向瞄准，没有就放松   // 1.21 装载菜单开着就结束回合 = 取消
   if (acting && (joinTargetOf(game, acting) || loadTargetOf(game, acting))) undoMove();   // 停在合流格上没点合流就结束回合：先把画面里的单位退回原位（引擎的 endTurn 也会退）
   const prev = game.turn, r = engineEndTurn(game); if (!r.ok) return;
   // 0.99：记下结束方的镜头。只在「纯浏览」时用轮流前的位置——镜头还停在「找单位」跳过去的地方、而且那个单位没行动过；
@@ -772,7 +790,7 @@ resize(); applyView(); hud(); raf = requestAnimationFrame(loop);
 saveBuildMs(performance.now() - buildT0);   // 记下这次生成花了多久，下次进度条按它缓动
 requestAnimationFrame(() => requestAnimationFrame(() => ld.done()));   // 第一帧画出来之后补满进度条并淡出
 host.addEventListener('pointerdown', e => { if (orbitOn && result.minimized && !e.target.closest('.res-tag')) orbitOn = false; }, true);   // 0.91：看战场时一碰棋盘就停下绕场
-window.battle = {pick: id => { const u = game.units.find(o => o.id === id); if (u) pickUnit(u); }, camMem, saveGame, gid, resumed, intel, result, world, cam, preset, THREE, game, describe, detail, ars, produce: (type, x, y) => produceHere(type, toWorld([x, y])), hud, mark, toWorld, toEngine, toast, state: () => ({sel: sel && sel.id, acting: acting && acting.id, targeting: !!targeting, unloading: !!unloading, picked}), syncActed};   // describe：旧的单行说明文字，0.55 起不再显示，留作调试   // 调试：控制台可直接读取
+window.battle = {pick: id => { const u = game.units.find(o => o.id === id); if (u) pickUnit(u); }, camMem, saveGame, gid, resumed, intel, result, world, cam, preset, THREE, game, describe, detail, ars, produce: (type, x, y) => produceHere(type, toWorld([x, y])), hud, mark, toWorld, toEngine, toast, state: () => ({sel: sel && sel.id, acting: acting && acting.id, targeting: !!targeting, unloading: !!unloading, picked}), syncActed, engage, alerts};   // describe：旧的单行说明文字，0.55 起不再显示，留作调试   // 调试：控制台可直接读取
 
 // ── 拆除：退出 / 换图时调用。停循环、摘监听、释放显存（世界、渲染器、WebGL 上下文），主页和下一局才不会越用越卡 ──
 function destroy() {

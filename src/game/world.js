@@ -906,6 +906,8 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     if (cell) { u.yaw = Math.atan2(cell[0] * 2 - u.x, cell[1] * 2 - u.z); for (const a of u.actors) if (a.mode !== 'aim') a.setMode('aim'); syncUnit(u); }
     else if (was) for (const a of u.actors) a.setMode(state.infPose);
   }
+  // 1.22 释放炮塔锁定：目标被歼灭后，坦克 / 自行火炮的炮塔缓缓回正（没歼灭就继续朝着，直到下次移动）
+  function releaseAim(id) { const u = units.find(o => o.spec.id === id && !o.dying); if (u) u.aimLock = false; }
   // 1.21 多管火箭车：射程环里有敌人就自动架起炮箱、转向最近的那个（敌人跑了也不自动收，下次行驶时才收）。cell = 目标的世界格
   function readyArt(id, cell) {
     const u = units.find(o => o.spec.id === id && !o.dying); if (!u || !u.model || !u.model.ready || u.path || u.atk || (u.fireQ | 0) > 0) return;
@@ -1164,7 +1166,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     scene, units, trees, state, mountain, water, sunFollow, setShadowRadius, preset: mapPreset, get ground() { return ground; }, rings, groundY, baseY, surfaceY, mireDepth, MIRE,
     // 测试用：假定所有站在沼泽格上的单位已经停留了 n 个回合（引擎接入后由引擎按单位维护 mireTurns）
     setMireTurns(n) { for (const u of units) u.mireTurns = SWAMP_SET.has(u.cell.join(',')) ? n : 0; return this.apply(state.camA); },
-    setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, setThreat, readyArt, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
+    setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, setThreat, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
     TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,

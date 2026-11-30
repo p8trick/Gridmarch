@@ -1,4 +1,4 @@
-# 姿态冒烟测试（1.21）：① 火箭车射程环里有敌人 → 自动架起炮箱并转向敌人；敌人跑了不自动收；② 坦克炮塔偏了之后会缓缓回正；③ 步兵邻格有敌军 → 站立瞄准，敌人没了恢复。
+# 姿态冒烟测试（1.21 / 1.22）：① 火箭车射程环里有敌人 → 自动架起炮箱并转向敌人；敌人跑了不自动收；② 坦克炮塔偏了之后会缓缓回正；③ 步兵警戒（待命 / 结束回合没下命令才瞄准，敌人没了再待命恢复）。
 # 同 smoke-join.py：Playwright + 无头 Chromium，先 python3 -m http.server 8099 放后台。
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
@@ -30,9 +30,23 @@ with sync_playwright() as p:
     # 敌人跑了：不自动收
     pg.evaluate('([r,f])=>{const B=window.battle,g=B.game,red=g.units.find(u=>u.id===r);red.x=g.w-1;red.y=g.h-1;B.world.placeAt(B.world.unitById(r),B.toWorld([g.w-1,g.h-1]));B.syncActed();B.mark()}', [info['red'], info['foe']]); pg.wait_for_timeout(1500)
     assert st()['el'] > 20, '敌人跑了也不自动收'
-    # 步兵邻格有敌军 → 站立瞄准
-    r = pg.evaluate('([i,r])=>{const B=window.battle,g=B.game,inf=g.units.find(u=>u.id===i),red=g.units.find(u=>u.id===r);const w=B.world.unitById(i);const was=w.actors[0].mode;red.x=inf.x+1;red.y=inf.y;B.world.placeAt(B.world.unitById(r),B.toWorld([red.x,red.y]));B.syncActed();const during=w.actors[0].mode;red.x=g.w-1;red.y=g.h-1;B.world.placeAt(B.world.unitById(r),B.toWorld([red.x,red.y]));B.syncActed();return {was,during,after:w.actors[0].mode}}', [info['inf'], info['red']])
-    print('步兵姿态', r); assert r['during'] == 'aim' and r['after'] != 'aim', r
+    # 步兵警戒（1.22）：邻格有敌人不会自动瞄准；自己待命 / 占领 / 结束回合没下命令才进入警戒；敌人没了再待命就放松
+    far = "g.w-1,g.h-1"
+    mv = lambda who, cell: pg.evaluate('([i,c])=>{const B=window.battle,g=B.game,u=g.units.find(q=>q.id===i);u.x=c[0];u.y=c[1];B.world.placeAt(B.world.unitById(i),B.toWorld(c));B.syncActed()}', [who, cell])
+    mode = lambda who: pg.evaluate('([i])=>window.battle.world.unitById(i).actors[0].mode', [who])
+    ipos = pg.evaluate('([i])=>{const u=window.battle.game.units.find(q=>q.id===i);return [u.x,u.y]}', [info['inf']])
+    mv(info['red'], [ipos[0]+1, ipos[1]]); pg.wait_for_timeout(300)
+    assert mode(info['inf']) != 'aim' and mode(info['red']) != 'aim', ('邻格有敌人不应自动瞄准', mode(info['inf']), mode(info['red']))
+    pg.evaluate('([i])=>{const B=window.battle;B.engage(B.game.units.find(q=>q.id===i))}', [info['inf']]); pg.wait_for_timeout(200)
+    assert mode(info['inf']) == 'aim' and mode(info['red']) != 'aim', '靠近方待命 → 瞄准，被靠近方保持放松'
+    mv(info['red'], pg.evaluate('()=>[window.battle.game.w-1,window.battle.game.h-1]'))
+    assert mode(info['inf']) == 'aim', '敌人走了也保持瞄准（直到自己下次行动）'
+    pg.evaluate('([i])=>{const B=window.battle;B.engage(B.game.units.find(q=>q.id===i))}', [info['inf']]); pg.wait_for_timeout(200)
+    assert mode(info['inf']) != 'aim', '待命时邻格没敌人 → 放松'
+    # 没下命令就结束回合 → 自动瞄准（敌人再回到邻格后点结束回合）
+    mv(info['red'], [ipos[0]+1, ipos[1]]); pg.evaluate('()=>{const B=window.battle;for(const u of B.game.units)if(u.owner===0)u.acted=false}')
+    pg.click('#hudL'); pg.wait_for_timeout(250); pg.click('.endp .sbtn.gold'); pg.wait_for_timeout(1500)
+    assert pg.evaluate('([i])=>window.battle.alerts.has(i)', [info['inf']]), '结束回合没下命令 → 邻格有敌人的步兵自动警戒'
     # 坦克炮塔回正
     t = pg.evaluate('([id])=>{const B=window.battle,w=B.world.unitById(id);w.model.setAim(70,0);w.aimLock=false;B.mark();return w.model._aim.yaw}', [info['tank']]); assert abs(t-70) < 1
     pg.wait_for_function('([id])=>Math.abs(window.battle.world.unitById(id).model._aim.yaw)<1', arg=[info['tank']], timeout=60000, polling=200)
