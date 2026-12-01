@@ -1147,7 +1147,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   function stepPuffs(t) {
     for (const p of PUFFS) if (p.t0 >= 0) {
       const a = (t - p.t0) / 1.7; if (a >= 1) { p.t0 = -1; p.m.visible = false; continue; }
-      p.m.position.set(p.x + a * .15, p.y + a * .7, p.z + a * .08); p.m.scale.setScalar(.1 + .22 * a); p.m.material.opacity = .6 * (1 - a) * Math.min(1, a * 6);
+      p.m.position.set(p.x + a * .15, p.y + a * .7, p.z + a * .08); p.m.scale.setScalar(.12 + .3 * a); p.m.material.opacity = .7 * (1 - a) * Math.min(1, a * 6);
     }
   }
   function neutralize(u) {
@@ -1165,23 +1165,26 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       u.idleOn = true; const s = u.baseScale, y0 = u.baseY;
       if (k === 'inf') {
         const alert = !!u.threat;
-        h.scale.set(s, s * (1 + (alert ? .004 : .008) * Math.sin(t * 2.2 + ph)), s);
-        let yawOff = 0, rz = .012 * Math.sin(t * .9 + ph);
+        let sy = 1 + (alert ? .012 : .022) * Math.sin(t * 2.6 + ph), yawOff = 0, rz = .02 * Math.sin(t * 1.1 + ph);   // 呼吸（胸口起伏）
         if (!alert) {
-          if (u.evNext === undefined) u.evNext = t + ph * 2.5;
-          if (!u.ev && t >= u.evNext) u.ev = {k: Math.sin(ph * 7.1 + t) > 0 ? 'glance' : 'shift', t0: t, d: 1.8, dir: Math.cos(ph * 3.3 + t) > 0 ? 1 : -1};
-          if (u.ev) { const pr = (t - u.ev.t0) / u.ev.d; if (pr >= 1) { u.ev = null; u.evNext = t + 5 + 7 * Math.abs(Math.sin(ph * 5 + t)); } else { const env = Math.sin(Math.PI * pr); env > 0 && (u.ev.k === 'glance' ? yawOff = u.ev.dir * .5 * env : rz += u.ev.dir * .05 * env); } }
+          if (u.evNext === undefined) u.evNext = t + (ph % 3.5);   // 第一次小动作最多等 3.5 秒（1.26 误写成 ph*2.5，序号大的单位要等几十秒）
+          if (!u.ev) { if (t >= u.evNext) { const r = Math.abs(Math.sin(ph * 7.1 + t * 3.7)); u.ev = {k: r < .34 ? 'glance' : r < .67 ? 'shift' : 'stretch', t0: t, d: 1.7, dir: Math.cos(ph * 3.3 + t * 2.9) > 0 ? 1 : -1}; } }
+          else { const pr = (t - u.ev.t0) / u.ev.d; if (pr >= 1) { u.ev = null; u.evNext = t + 1.2 + 3 * Math.abs(Math.sin(ph * 5 + t * 1.3)); } else { const env = Math.sin(Math.PI * pr); if (u.ev.k === 'glance') yawOff = u.ev.dir * .8 * env; else if (u.ev.k === 'shift') rz += u.ev.dir * .1 * env; else { sy += .05 * env; rz -= u.ev.dir * .03 * env; } } }
         } else u.ev = null;
-        h.rotation.z = rz; h.rotation.y = u.yaw + (alert ? 0 : .05 * Math.sin(t * .35 + ph) + yawOff); h.position.y = y0;
+        h.scale.set(s, s * sy, s); h.rotation.z = rz; h.rotation.y = u.yaw + (alert ? 0 : .09 * Math.sin(t * .5 + ph) + yawOff); h.position.y = y0;
       } else {
-        h.position.y = y0 + .0025 * (1 + Math.sin(t * 2.6 + ph));   // 怠速：极缓慢的起伏（不抖动），只向上，不陷进地面
+        // 怠速：车身起伏 + 轻微左右摇；每隔几秒「轰一下油门」（起伏加大、连冒两缕烟）。起伏只向上，不陷进地面
+        let amp = .02, f = 3.2;
+        if (!u.rev) { if (u.revNext === undefined) u.revNext = t + (ph % 4); if (t >= u.revNext) { u.rev = {t0: t, d: 1.3}; emitPuff(u, t); } }
+        else { const pr = (t - u.rev.t0) / u.rev.d; if (pr >= 1) { u.rev = null; u.revNext = t + 3.5 + 4 * Math.abs(Math.sin(ph * 3 + t)); } else { const env = Math.sin(Math.PI * pr); amp += .035 * env; f += 4 * env; if (pr > .35 && !u.rev.puffed) { u.rev.puffed = true; emitPuff(u, t); } } }
+        h.position.y = y0 + amp * (1 + Math.sin(t * f + ph)); h.rotation.z = .014 * Math.sin(t * 2.1 + ph * 1.3);
         if (am) {   // 炮塔 / 炮管缓扫（坦克 / 侦察车 / 自行火炮）：回正到位后才开始，2 秒淡入
           const rest = k === 'art' ? state.artElev : 0;
           if (!u.scanning) { if (!u.aimLock && Math.abs(am.yaw) < .6 && Math.abs(am.el - rest) < .6) { u.scanning = true; u.scanT0 = t; } }
-          else { const env = Math.min(1, (t - u.scanT0) / 2); u.model.setAim(env * (k === 'art' ? 6 : 9) * Math.sin(t * (k === 'art' ? .4 : .45) + ph), rest + env * (k === 'art' ? 1.5 * Math.sin(t * .8 + ph) : 0)); }
+          else { const env = Math.min(1, (t - u.scanT0) / 2); u.model.setAim(env * (k === 'art' ? 8 : 15) * Math.sin(t * (k === 'art' ? .55 : .7) + ph), rest + env * (k === 'art' ? 2 * Math.sin(t * 1 + ph) : 0)); }
         }
-        if (u.puffAt === undefined) u.puffAt = t + 1 + ph;
-        if (t >= u.puffAt) { emitPuff(u, t); u.puffAt = t + 2.6 + 2.4 * Math.abs(Math.sin(ph * 4 + t)); }
+        if (u.puffAt === undefined) u.puffAt = t + 1 + (ph % 2);
+        if (t >= u.puffAt) { emitPuff(u, t); u.puffAt = t + 1.4 + 1.6 * Math.abs(Math.sin(ph * 4 + t)); }
       }
     }
     stepPuffs(t);

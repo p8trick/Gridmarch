@@ -15,6 +15,16 @@ with sync_playwright() as p:
       return {tank:t.id,inf:inf.id,tx:t.x,ty:t.y}}''')
     # 把镜头对着坦克，让它在屏幕里（单位在屏幕外不动）
     pg.evaluate('([id])=>{const B=window.battle,u=B.world.unitById(id);B.cam.target.x=u.x;B.cam.target.z=u.z;B.mark()}', [info['tank']])
+    # 力度检查（1.26 反馈：步兵动得太少、车辆几乎看不出来）：冻结主循环，用合成时间走 20 秒，数一数小动作和幅度
+    m = pg.evaluate("""([i,t])=>{const w=window.battle.world,an=w.animate;w.animate=()=>{};const I=w.unitById(i),T=w.unitById(t);let ev=0,was=false,yawMax=0,sMax=0,bMin=9,bMax=-9,pf=0,first=null;
+      for(let k=0;k<300;k++){const tt=100+k*.0667;I.holder.visible=true;T.holder.visible=true;an(tt);
+        if(I.ev&&!was){ev++;if(first===null)first=tt-100} was=!!I.ev; yawMax=Math.max(yawMax,Math.abs(I.holder.rotation.y-I.yaw));sMax=Math.max(sMax,Math.abs(I.holder.scale.y/I.baseScale-1));
+        const by=T.holder.position.y-T.baseY;bMin=Math.min(bMin,by);bMax=Math.max(bMax,by);
+        pf=Math.max(pf,w.scene.children.filter(o=>o.isMesh&&o.visible&&o.renderOrder===5).length)}
+      w.animate=an;return {ev,yawMax,sMax,bob:bMax-bMin,pf,first}}""", [info['inf'], info['tank']])
+    print('力度', m)
+    assert m['ev'] >= 4 and m['first'] is not None and m['first'] <= 3.6, ('步兵 20 秒内至少 4 个小动作、首次最多等 3.5 秒', m)
+    assert m['yawMax'] > .3 and m['sMax'] > .015 and m['bob'] > .02 and m['pf'] >= 1, ('转头 / 呼吸 / 车身起伏 / 排气烟的幅度太小', m)
     sample = lambda: pg.evaluate('([i,t])=>{const w=window.battle.world,I=w.unitById(i),T=w.unitById(t);return {iy:I.holder.scale.y/I.baseScale,ta:T.model._aim.yaw,sc:!!T.scanning,puffs:w.__puffs?w.__puffs():null,gray:I.grayT}}', [info['inf'], info['tank']])
     ys = set(); 
     for _ in range(14):
@@ -29,9 +39,9 @@ with sync_playwright() as p:
     # ③ 回正期间缓扫暂停，回正后恢复
     pg.evaluate('([t])=>{const T=window.battle.world.unitById(t);T.aimLock=true;T.scanning=false;T.model.setAim(60,0)}', [info['tank']]); pg.wait_for_timeout(800)
     assert abs(sample()['ta'] - 60) < 1 and not sample()['sc'], '锁住时炮塔保持不动'
-    pg.evaluate('([t])=>window.battle.world.releaseAim(window.battle.game.units.find(u=>u.id===t).id)', [info['tank']])
-    pg.wait_for_function('([t])=>Math.abs(window.battle.world.unitById(t).model._aim.yaw)<1.5', arg=[info['tank']], timeout=60000, polling=100)
-    pg.wait_for_function('([t])=>window.battle.world.unitById(t).scanning', arg=[info['tank']], timeout=60000, polling=200)
+    pg.evaluate('([t])=>{const w=window.battle.world,T=w.unitById(t);window.__tr=[];window.__iv=setInterval(()=>window.__tr.push(Math.abs(T.model._aim.yaw)),20);w.releaseAim(t)}', [info['tank']])
+    pg.wait_for_function('([t])=>window.battle.world.unitById(t).scanning', arg=[info['tank']], timeout=60000, polling=200); pg.wait_for_timeout(500)
+    tr = pg.evaluate('()=>{clearInterval(window.__iv);return window.__tr}'); assert min(tr) < 4 and tr[0] > 30, ('释放后应先回正到 0 附近', tr[:3], min(tr))
     print('回正后恢复缓扫 OK')
     # 已行动的步兵静止
     pg.evaluate('([i])=>{const g=window.battle.game;g.units.find(u=>u.id===i).acted=true;window.battle.syncActed()}', [info['inf']])
