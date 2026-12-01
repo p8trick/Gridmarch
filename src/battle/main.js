@@ -154,7 +154,7 @@ const syncThreats = () => {   // 1.21 步兵邻格有敌军 = 站立瞄准朝向
     }
   }
 };
-const syncActed = () => { for (const id of [...alerts.keys()]) if (!game.units.some(q => q.id === id)) { alerts.delete(id); lastHit.delete(id); } syncThreats(); for (const u of game.units) { world.setActed(u.id, game.winner !== null ? game.winner >= 0 && u.owner !== game.winner : u.acted && u.owner === game.turn); if (!holdHp.has(u.id)) world.setHp(u.id, dispHp(u.hp)); } syncCaps(); };   // 0.73：同时同步血量角标（显示血量 < 10 才挂数字牌）；0.91：胜负已分 = 败方全部压灰、胜方恢复原色
+const syncActed = () => { world.setBuilt([...game.built]); for (const id of [...alerts.keys()]) if (!game.units.some(q => q.id === id)) { alerts.delete(id); lastHit.delete(id); } syncThreats(); for (const u of game.units) { world.setActed(u.id, game.winner !== null ? game.winner >= 0 && u.owner !== game.winner : u.acted && u.owner === game.turn); if (!holdHp.has(u.id)) world.setHp(u.id, dispHp(u.hp)); } syncCaps(); };   // 0.73：同时同步血量角标（显示血量 < 10 才挂数字牌）；0.91：胜负已分 = 败方全部压灰、胜方恢复原色
 const produceHere = (type, cell) => {
   const [ex, ey] = toEngine(cell), r = engineProduce(game, ex, ey, type);
   if (r.ok) { const spec = specOfUnit(r.unit, toWorld); if (spec) world.addUnit(spec); syncActed(); hud(); infoUpdate(); mark(); }

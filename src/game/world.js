@@ -203,7 +203,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   function setShadowRadius(r) { Object.assign(sun.shadow.camera, {left: -r, right: r, top: r, bottom: -r, far: 55 + (r - 18)}); sun.shadow.camera.updateProjectionMatrix(); }
   function sunFollow(x, z) { const sx = Math.round(x), sz = Math.round(z); sun.target.position.set(sx, 0, sz); sun.position.set(sx + SUN_OFF[0], SUN_OFF[1], sz + SUN_OFF[2]); sun.target.updateMatrixWorld(); }
 
-  const state = {infPose: 'idle', infGait: 'run', treeK: 1, mtnK: 1, unitK: 1, artK: ART_K, artElev: ART_ELEV, annexPush: true, rings: false, units: true, cull: true, idle: false, badges: false, selected: null, clsK: {...CLS_DEFAULT}, treeMode: 1, sizeMode: 0, floorTint: false, terrBadges: false, camA: 0, pitchDeg: 55, hpK: 1, hpTuck: .4, capStyle: 'bar', viewQuarter: 0, bldFollow: true, sandbox: true};
+  const state = {infPose: 'idle', infGait: 'run', treeK: .86, mtnK: 1, unitK: 1, artK: ART_K, artElev: ART_ELEV, annexPush: true, rings: false, units: true, cull: true, idle: false, badges: false, selected: null, clsK: {...CLS_DEFAULT}, treeMode: 1, sizeMode: 0, floorTint: false, terrBadges: false, camA: 0, pitchDeg: 55, hpK: 1, hpTuck: .4, capStyle: 'bar', viewQuarter: 0, bldFollow: true, sandbox: true};
 
   const water = createWaterWorld(mapPreset, {cutaway: true}); scene.add(water.group);   // 海 / 浅滩 / 断崖 / 河（外缘切面随"沙盘边缘"开关）
   // 桥：A 型河桥（河格上）/ B 型跨海桥（两端桥头在海岸格里，中间在海格上）。桥是叠在水域上的附加模型，桥格对陆军可通行
@@ -1138,16 +1138,58 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   //  · 已行动（变灰）的单位静止；在屏幕外的单位不动；移动 / 开火 / 开门 / 步行中的单位不动
   //  · 炮塔需要回正时（开始移动、目标被歼灭）：缓扫暂停（u.scanning = false），回正到位后再用 2 秒淡入缓扫——回正期间不会和缓扫打架
   const PUFFS = [], puffGeo = new THREE.IcosahedronGeometry(1, 0);
-  for (let i = 0; i < 24; i++) { const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({color: 0xcfd2d6, transparent: true, opacity: 0, depthWrite: false})); m.visible = false; m.frustumCulled = false; m.renderOrder = 5; scene.add(m); PUFFS.push({m, t0: -1, x: 0, y: 0, z: 0}); }
-  function emitPuff(u, t) {
+  for (let i = 0; i < 48; i++) { const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({color: 0xcfd2d6, transparent: true, opacity: 0, depthWrite: false})); m.visible = false; m.frustumCulled = false; m.renderOrder = 5; scene.add(m); PUFFS.push({m, t0: -1}); }
+  // 通用的一团烟：起点 (x,y,z)，life 秒内上升 rise、顺风漂 (dx,dz)，半径 r0→r1，最大不透明度 op，颜色 col
+  function spawnPuff(x, y, z, t, o) {
     const p = PUFFS.find(q => q.t0 < 0); if (!p) return;
+    p.x = x; p.y = y; p.z = z; p.t0 = t; p.life = o.life; p.r0 = o.r0; p.r1 = o.r1; p.rise = o.rise; p.dx = o.dx; p.dz = o.dz; p.op = o.op; p.m.material.color.setHex(o.col); p.m.visible = true;
+  }
+  function emitPuff(u, t) {   // 车辆排气：车尾后上方一缕淡烟
     const k = u.baseScale, b = u.lbox, s = Math.sin(u.yaw), c = Math.cos(u.yaw), lx = Math.max(-b.min.x, b.max.x) * .55 * (u.phase % 2 < 1 ? 1 : -1), lz = b.min.z * .95;
-    p.x = u.x + c * lx * k + s * lz * k; p.z = u.z - s * lx * k + c * lz * k; p.y = u.baseY + b.max.y * k * 1.0; p.t0 = t; p.m.visible = true;
+    spawnPuff(u.x + c * lx * k + s * lz * k, u.baseY + b.max.y * k * 1.0, u.z - s * lx * k + c * lz * k, t, {life: 1.7, r0: .12, r1: .42, rise: .7, dx: .15, dz: .08, op: .7, col: 0xcfd2d6});
   }
   function stepPuffs(t) {
     for (const p of PUFFS) if (p.t0 >= 0) {
-      const a = (t - p.t0) / 1.7; if (a >= 1) { p.t0 = -1; p.m.visible = false; continue; }
-      p.m.position.set(p.x + a * .15, p.y + a * .7, p.z + a * .08); p.m.scale.setScalar(.12 + .3 * a); p.m.material.opacity = .7 * (1 - a) * Math.min(1, a * 6);
+      const a = (t - p.t0) / p.life; if (a >= 1) { p.t0 = -1; p.m.visible = false; continue; }
+      p.m.position.set(p.x + a * p.dx, p.y + a * p.rise, p.z + a * p.dz); p.m.scale.setScalar(p.r0 + (p.r1 - p.r0) * a); p.m.material.opacity = p.op * (1 - a) * Math.min(1, a * 6);
+    }
+  }
+  // 1.28 建筑动画：① 兵工厂烟囱冒烟（有主的才冒；本回合生产过的冒得更勤更浓 = 全力生产）② 大小城市窗灯忽明忽暗（两组窗户各自慢速明灭，同一时刻只亮一部分，不闪）
+  const builtNow = new Set(), tmpV = new THREE.Vector3();
+  const glowMat = () => new THREE.MeshBasicMaterial({color: 0xffd27d, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide});
+  for (const b of buildings) {
+    if (b.type === 'bld_factory') b.chimney = b.visual.getObjectByName('chimney_top') || null;
+    else if (b.type === 'bld_city_small' || b.type === 'bld_city_large') {
+      const body = b.visual.getObjectByName('building'), win = body && body.userData.windows; if (!win || !win.length) continue;
+      b.glow = [];
+      for (let g = 0; g < 2; g++) {
+        const pos = [], idx = []; let n = 0;
+        win.forEach((w, i) => { if (i % 2 !== g) return; const e = (w.back ? -1 : 1) * .007, c = w.c + e, i0 = .012, u0 = w.u0 + i0, u1 = w.u1 - i0, v0 = w.v0 + i0, v1 = w.v1 - i0;
+          const q = w.ax === 'z' ? [[u0, v0, c], [u1, v0, c], [u1, v1, c], [u0, v1, c]] : [[c, v0, u0], [c, v0, u1], [c, v1, u1], [c, v1, u0]];
+          for (const v of q) pos.push(...v); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); n += 4; });
+        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx);
+        const m = new THREE.Mesh(geo, glowMat()); m.userData.unitVisual = true; m.raycast = () => {}; m.renderOrder = 4; m.visible = false; body.add(m); b.glow.push(m);
+      }
+    }
+  }
+  function animateBuildings(t) {
+    for (const b of buildings) {
+      const shown = b.visual.visible !== false;
+      if (b.chimney && shown) {
+        const owned = b.owner && b.owner !== 'neutral', busy = builtNow.has(b.cell[0] + ',' + b.cell[1]);
+        if (owned) {
+          if (b.nextSmoke === undefined) b.nextSmoke = t + (b.cell[0] * 0.37 + b.cell[1] * 0.23) % 1;
+          if (t >= b.nextSmoke) {
+            b.chimney.getWorldPosition(tmpV);
+            spawnPuff(tmpV.x, tmpV.y, tmpV.z, t, busy ? {life: 3, r0: .14, r1: .55, rise: 1.8, dx: .7, dz: .15, op: .8, col: 0x6f7378} : {life: 2.6, r0: .1, r1: .42, rise: 1.4, dx: .5, dz: .1, op: .6, col: 0x9a9da2});
+            b.nextSmoke = t + (busy ? .45 + .35 * Math.abs(Math.sin(t * 3.1 + b.cell[0])) : 1.1 + .7 * Math.abs(Math.sin(t * 2.3 + b.cell[1])));
+          }
+        }
+      }
+      if (b.glow) for (let g = 0; g < 2; g++) {
+        const m = b.glow[g], ph = b.cell[0] * 1.7 + b.cell[1] * 2.9 + g * 2.4, x = Math.sin(t * .22 + ph), lit = Math.max(0, Math.min(1, (x - .1) / .45));   // 周期约 28 秒，约 45% 的时间亮着，边缘柔和
+        m.material.opacity = .8 * lit * lit * (3 - 2 * lit); m.visible = shown && m.material.opacity > .01;
+      }
     }
   }
   function neutralize(u) {
@@ -1174,10 +1216,10 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
         h.scale.set(s, s * sy, s); h.rotation.z = rz; h.rotation.y = u.yaw + (alert ? 0 : .09 * Math.sin(t * .5 + ph) + yawOff); h.position.y = y0;
       } else {
         // 怠速：车身起伏 + 轻微左右摇；每隔几秒「轰一下油门」（起伏加大、连冒两缕烟）。起伏只向上，不陷进地面
-        let amp = .02, f = 3.2;
+        let amp = .008, f = 3.2;
         if (!u.rev) { if (u.revNext === undefined) u.revNext = t + (ph % 4); if (t >= u.revNext) { u.rev = {t0: t, d: 1.3}; emitPuff(u, t); } }
-        else { const pr = (t - u.rev.t0) / u.rev.d; if (pr >= 1) { u.rev = null; u.revNext = t + 3.5 + 4 * Math.abs(Math.sin(ph * 3 + t)); } else { const env = Math.sin(Math.PI * pr); amp += .035 * env; f += 4 * env; if (pr > .35 && !u.rev.puffed) { u.rev.puffed = true; emitPuff(u, t); } } }
-        h.position.y = y0 + amp * (1 + Math.sin(t * f + ph)); h.rotation.z = .014 * Math.sin(t * 2.1 + ph * 1.3);
+        else { const pr = (t - u.rev.t0) / u.rev.d; if (pr >= 1) { u.rev = null; u.revNext = t + 3.5 + 4 * Math.abs(Math.sin(ph * 3 + t)); } else { const env = Math.sin(Math.PI * pr); amp += .012 * env; f += 3 * env; if (pr > .35 && !u.rev.puffed) { u.rev.puffed = true; emitPuff(u, t); } } }
+        h.position.y = y0 + amp * (1 + Math.sin(t * f + ph)); h.rotation.z = .006 * Math.sin(t * 2.1 + ph * 1.3);
         if (am) {   // 炮塔 / 炮管缓扫（坦克 / 侦察车 / 自行火炮）：回正到位后才开始，2 秒淡入
           const rest = k === 'art' ? state.artElev : 0;
           if (!u.scanning) { if (!u.aimLock && Math.abs(am.yaw) < .6 && Math.abs(am.el - rest) < .6) { u.scanning = true; u.scanT0 = t; } }
@@ -1187,14 +1229,16 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
         if (t >= u.puffAt) { emitPuff(u, t); u.puffAt = t + 1.4 + 1.6 * Math.abs(Math.sin(ph * 4 + t)); }
       }
     }
-    stepPuffs(t);
+    animateBuildings(t); stepPuffs(t);
   }
   // 开关待机动画；关掉时所有单位回到静止姿势、烟散掉、炮塔由回正缓动慢慢转回正前
   function setIdle(on) {
     state.idle = !!on; if (on) return;
     for (const u of units) { u.scanning = false; if (u.idleOn) { neutralize(u); u.idleOn = false; } }
     for (const p of PUFFS) { p.t0 = -1; p.m.visible = false; }
+    for (const b of buildings) if (b.glow) for (const m of b.glow) { m.material.opacity = 0; m.visible = false; }
   }
+  const setBuilt = list => { builtNow.clear(); for (const k of list) builtNow.add(k); };   // 本回合生产过的兵工厂（'x,y'）：冒烟更勤更浓
 
   // 单位级视锥剔除 + 网格级视锥剔除开关
   const _f = new THREE.Frustum(), _m = new THREE.Matrix4(), _s = new THREE.Sphere();
@@ -1280,7 +1324,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, closeDoors, loadInto, unloadFrom, setThreat, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
-    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, setIdle, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
+    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
     beforeRender() { syncInfantryBatches(); },   // 渲染前：把反坦克兵占位的世界变换同步给批量绘制
     apply(camAngle) { state.camA = camAngle; state.viewQuarter = (((Math.round((camAngle - .08 * Math.PI) / (Math.PI / 2))) % 4) + 4) % 4; if (state.sandbox !== lastSand || state.mtnK !== lastMtnK || state.floorTint !== lastTint) rebuildBoard(); syncMountains(); applyUnits(); rings.visible = state.rings && state.units; return refreshTrees(camAngle); },
     stats() {

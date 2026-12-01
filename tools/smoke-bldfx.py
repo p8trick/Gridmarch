@@ -1,0 +1,33 @@
+# 建筑动画冒烟测试（1.28；同 smoke-attack.py：Playwright + 无头 Chromium，先 python3 -m http.server 8099 放后台）：
+# ① 有主的兵工厂烟囱冒烟，本回合生产过的冒得更勤（平均同时可见的烟团 ≥ 平常 ×1.5）；无主的不冒；② 城市窗灯忽明忽暗：两组窗户各自有亮有灭，且不同时全亮；③ 树高默认 0.86；④ 关掉待机动画后烟散、灯灭。
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(args=['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
+    pg = b.new_page(viewport={'width':874,'height':402}); errs = []
+    pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
+    pg.goto('http://localhost:8099/index.html?go=battle&seed=7&units=1'); pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000); pg.wait_for_timeout(800)
+    assert abs(pg.evaluate('()=>window.battle.world.state.treeK') - .86) < 1e-6, '树高默认 0.86'
+    r = pg.evaluate('''()=>{const w=window.battle.world,an=w.animate;w.animate=()=>{};w.setIdle(true);
+      const facs=w.buildings.filter(x=>x.type==='bld_factory'),owned=facs.filter(x=>x.owner&&x.owner!=='neutral'),neut=facs.filter(x=>!x.owner||x.owner==='neutral');
+      const fx=owned[0];const FC=[0x9a9da2,0x6f7378],cnt=()=>w.scene.children.filter(o=>o.isMesh&&o.visible&&o.renderOrder===5&&FC.includes(o.material.color.getHex())).length;   // 只数兵工厂烟囱的烟（车辆排气是浅灰 0xcfd2d6）
+      const run=(T0,secs)=>{let sum=0,n=0;for(let k=0;k<secs*15;k++){for(const q of w.buildings)q.visual.visible=true;an(T0+k/15);sum+=cnt();n++}return sum/n};
+      // 只留一个有主兵工厂冒烟，别的兵工厂先设成无主，免得数混
+      const saved=facs.map(x=>x.owner);for(const x of facs)if(x!==fx)x.owner='neutral';
+      w.setBuilt([]);const normal=run(100,30);for(const q of w.scene.children)if(q.isMesh&&q.renderOrder===5)q.visible=false;
+      w.setBuilt([fx.cell[0]+','+fx.cell[1]]);const busy=run(200,30);
+      facs.forEach((x,i)=>x.owner=saved[i]);
+      // 无主不冒：把它设成无主再跑
+      for(const x of facs)x.owner='neutral';w.setIdle(false);w.setIdle(true);const none=run(300,10);facs.forEach((x,i)=>x.owner=saved[i]);
+      // 窗灯
+      const cities=w.buildings.filter(x=>x.glow);let on=[0,0],off=[0,0],both=0,total=0;
+      for(let k=0;k<60*15;k++){for(const q of w.buildings)q.visual.visible=true;an(400+k/15);const c=cities[0];for(let g=0;g<2;g++){const o=c.glow[g].material.opacity;if(o>.5)on[g]++;if(o<.05)off[g]++}if(c.glow[0].material.opacity>.5&&c.glow[1].material.opacity>.5)both++;total++}
+      w.setIdle(false);const lightsOff=cities.every(c=>c.glow.every(m=>!m.visible&&m.material.opacity===0));const puffs=w.scene.children.filter(o=>o.isMesh&&o.visible&&o.renderOrder===5).length;
+      w.animate=an;return {owned:owned.length,cities:cities.length,normal,busy,none,on,off,both,total,lightsOff,puffs,chim:!!fx.chimney}}''')
+    print(r)
+    assert r['owned'] >= 1 and r['chim'], '应有有主的兵工厂且带烟囱口标记'
+    assert r['normal'] > .5 and r['busy'] > r['normal'] * 1.5, ('生产过的兵工厂应冒得更勤更浓', r['normal'], r['busy'])
+    assert r['none'] < .1, ('无主的兵工厂不冒烟', r['none'])
+    assert r['cities'] >= 2 and min(r['on']) > 60 and min(r['off']) > 60 and r['both'] < r['total'] * .35, ('窗灯：两组都有亮有灭，且不会长时间同时全亮', r)
+    assert r['lightsOff'] and r['puffs'] == 0, '关掉待机动画后灯灭、烟散'
+    assert not errs, errs
+    print('建筑动画冒烟测试通过', 'errors:', errs); b.close()

@@ -46,6 +46,7 @@ function cityRoof(b,a,x0,x1,z0,z1,h,gabled){
 function panel(b,x0,x1,y0,y1,z,col,back=false){const v=[[x0,y0,z],[x1,y0,z],[x1,y1,z],[x0,y1,z]];b.quad(...(back?v.reverse():v),col);}
 function create(kind){
  const root=new T.Group();root.name=kind;
+ const win=[];   // 1.28 win：城市窗户矩形（建筑局部坐标），world 据此做窗灯忽明忽暗
  const b=batch('body'),a=batch('accent',MAT_ACCENT);
  const accentBox=a.box;a.box=(x0,x1,z0,z1,y0,y1,col,cut=0)=>accentBox(x0-.004,x1+.004,z0-.004,Math.min(-.251,z1+.004),y0,y1,col,cut);
  if(kind==='bld_hq'){
@@ -116,7 +117,7 @@ function create(kind){
   }
   for(const x of [-.912,.912]){const v=[[x,.25,-.79],[x,.25,-.43],[x,.56,-.43],[x,.56,-.79]];b.quad(...(x<0?v.reverse():v),C.window);}
   const tower=new T.Group();tower.name='tower_chimney';tower.position.set(.73,.54,-.73);
-  const t=batch('tower_chimney_body');t.box(-.12,.12,-.12,.12,0,.18,C.dark,.025);t.box(-.095,.095,-.095,.095,.18,1.06,0x8f8879,.025);for(const y of [.38,.77,1.03])t.box(-.12,.12,-.12,.12,y,y+.09,C.roof,.02);t.box(-.085,.085,-.085,.085,1.12,1.125,C.window,.02);tower.add(t.done());root.add(tower);
+  const t=batch('tower_chimney_body');t.box(-.12,.12,-.12,.12,0,.18,C.dark,.025);t.box(-.095,.095,-.095,.095,.18,1.06,0x8f8879,.025);for(const y of [.38,.77,1.03])t.box(-.12,.12,-.12,.12,y,y+.09,C.roof,.02);t.box(-.085,.085,-.085,.085,1.12,1.125,C.window,.02);tower.add(t.done());const top=new T.Object3D();top.name='chimney_top';top.position.set(0,1.16,0);tower.add(top);root.add(tower);   // 1.28 烟囱口标记：world 在这里冒烟
  }else{
   const large=kind==='bld_city_large';
   const buildings=large?[[-.91,-.5,.63],[-.46,-.04,1.04],[0,.42,.80],[.46,.91,.55]]:[[-.83,-.12,.55],[.07,.81,.72]];
@@ -128,11 +129,11 @@ function create(kind){
    cityRoof(b,a,x0,x1,z0,z1,h,i%2===0);
    for(const z of [z0-.002,z1+.002]){
     const back=z<z0,mid=(x0+x1)/2;
-    panel(b,mid-.16,mid+.16,.17,.47,z,C.window,back);
-    if(h>.8)panel(b,mid-.16,mid+.16,.59,.89,z,C.window,back);
+    panel(b,mid-.16,mid+.16,.17,.47,z,C.window,back);win.push({ax:'z',c:z,u0:mid-.16,u1:mid+.16,v0:.17,v1:.47,back});
+    if(h>.8){panel(b,mid-.16,mid+.16,.59,.89,z,C.window,back);win.push({ax:'z',c:z,u0:mid-.16,u1:mid+.16,v0:.59,v1:.89,back});}
     else if(!large)panel(b,mid-.17,mid+.17,.17,.47,z,0x515852,back);
    }
-   for(const x of [x0-.002,x1+.002]){const v=[[x,.2,z0+.13],[x,.2,z1-.13],[x,.5,z1-.13],[x,.5,z0+.13]];b.quad(...(x<x0?v.reverse():v),C.window);}
+   for(const x of [x0-.002,x1+.002]){const v=[[x,.2,z0+.13],[x,.2,z1-.13],[x,.5,z1-.13],[x,.5,z0+.13]];b.quad(...(x<x0?v.reverse():v),C.window);win.push({ax:'x',c:x,u0:z0+.13,u1:z1-.13,v0:.2,v1:.5,back:x<x0});}
    // Large cornices, door recess and roof forms read at tactical scale.
    const mid=(x0+x1)/2;
    b.box(x0-.018,x1+.018,z0-.012,z1+.018,h-.10,h-.045,C.light,.018);
@@ -147,6 +148,8 @@ function create(kind){
   });
  }
  root.add(b.done(),a.done());
+ if(kind==='bld_city_small'){const fy=y=>y<0?y:y*.90,fz=z=>-.60+(z+.60)*.85;root.userData.windows=win.map(w=>w.ax==='z'?{...w,c:fz(w.c),u0:w.u0*.65,u1:w.u1*.65,v0:fy(w.v0),v1:fy(w.v1)}:{...w,c:w.c*.65,u0:fz(w.u0),u1:fz(w.u1),v0:fy(w.v0),v1:fy(w.v1)});}
+ else if(kind==='bld_city_large')root.userData.windows=win;
  if(kind==='bld_city_small')root.traverse(o=>{if(o.isMesh){const p=o.geometry.attributes.position;for(let i=0;i<p.count;i++)p.setXYZ(i,p.getX(i)*.65,p.getY(i)<0?p.getY(i):p.getY(i)*.90,-.60+(p.getZ(i)+.60)*.85);p.needsUpdate=true;o.geometry.computeVertexNormals();}});
  return root;
 }
