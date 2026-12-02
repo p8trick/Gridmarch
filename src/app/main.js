@@ -99,6 +99,7 @@ $('bTree').onclick = () => { const s = world.state; s.treeMode = (s.treeMode + 1
 $('bSize').onclick = () => { const s = world.state; s.sizeMode = (s.sizeMode + 1) % 2; $('bSize').textContent = world.SIZE_LABELS[s.sizeMode]; refresh(); hud(); };
 toggle('bFloor', 'floorTint');
 $('bOri').onclick = () => { location.href = './orientation.html' + location.search; };   // 虚拟横屏测试页（保留网址里的 ?v=）
+$('bSea').onclick = () => { location.href = './sea-modern.html' + location.search; };   // 1.31 现代风格海水测试页
 let mireN = 0; $('bMire').onclick = () => { mireN = (mireN + 1) % 6; $('bMire').textContent = '沼泽停留 ' + mireN + ' 回合'; info = world.setMireTurns(mireN); mark(); hud(); };   // 看沼泽里的单位每回合多沉一点
 for (const [id, key] of [['kInf', 'inf'], ['kLight', 'light'], ['kMedium', 'medium'], ['kHeavy', 'heavy'], ['kArt', 'art']])
   $(id).oninput = e => { world.state.clsK[key] = e.target.value / 100; $('v' + id).textContent = (e.target.value / 100).toFixed(2); if (world.state.sizeMode !== 1) { world.state.sizeMode = 1; $('bSize').textContent = world.SIZE_LABELS[1]; } refresh(); };

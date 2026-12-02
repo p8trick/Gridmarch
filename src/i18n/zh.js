@@ -67,6 +67,8 @@ export default {
   "menu.combatAnim": "作战动画",
   "menu.idleAnim": "待机动画",
   "menu.idleNote": "单位原地呼吸、偶尔转头，炮塔缓扫，车辆排气冒烟；约 15 帧/秒，会多耗一些电。已行动的单位静止，移动 / 战斗时暂停",
+  "menu.waves": "海浪推进",
+  "menu.wavesNote": "在待机动画的基础上，远海面多一层斜向缓缓推进的浪峰线；海 / 浅滩 / 断崖的闪光、潮汐、崖脚白沫跟着「待机动画」走。水在镜头里时约 20 帧/秒，更耗电",
   "menu.hpTuck": "血量角标左移",
   "menu.fps": "帧率显示",
   "menu.on": "开",

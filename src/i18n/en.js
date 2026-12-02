@@ -67,6 +67,8 @@ export default {
   "menu.combatAnim": "Combat Animation",
   "menu.idleAnim": "Idle Animation",
   "menu.idleNote": "Units breathe, glance around, turrets sweep slowly and vehicles puff exhaust; ~15 fps, uses a little more battery. Units that have acted stay still; paused during moves and combat",
+  "menu.waves": "Sea Waves",
+  "menu.wavesNote": "Adds slow diagonal wave crests rolling across open water, on top of Idle Animation. Sea sparkle, shoal tides and cliff-foot foam follow the Idle Animation switch. About 20 fps while water is in view, uses more battery",
   "menu.hpTuck": "HP Badge Offset",
   "menu.fps": "FPS Counter",
   "menu.on": "On",

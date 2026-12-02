@@ -63,6 +63,8 @@ export async function mountBattle(host, stage, opts = {}) {
     <li><button class="item" data-act="hptuck"><span class="txt"><span class="main" data-i18n="menu.hpTuck">血量角标左移</span><span class="pst" id="pTuckSt">40%</span></span></button></li>
     <li><button class="item" data-act="idle"><span class="txt"><span class="main" data-i18n="menu.idleAnim">待机动画</span><span class="pst" id="pIdleSt">开</span></span></button></li>
     <li class="pnote" data-i18n="menu.idleNote">单位原地呼吸、偶尔转头，炮塔缓扫，车辆排气冒烟；约 15 帧/秒，会多耗一些电。已行动的单位静止，移动 / 战斗时暂停</li>
+    <li><button class="item" data-act="waves"><span class="txt"><span class="main" data-i18n="menu.waves">海浪推进</span><span class="pst" id="pWaveSt">关</span></span></button></li>
+    <li class="pnote" data-i18n="menu.wavesNote">在待机动画的基础上，远海面多一层斜向缓缓推进的浪峰线；海 / 浅滩 / 断崖的闪光、潮汐、崖脚白沫跟着「待机动画」走。水在镜头里时约 20 帧/秒，更耗电</li>
     <li class="pnote" data-i18n="menu.tuckNote">角标左边压进模型的量（占角标宽度）：0% = 角标整块在模型右下角外面，数值越大越贴向模型。点一下换下一档</li>
     <li><button class="item" data-act="fps"><span class="txt"><span class="main" data-i18n="menu.fps">帧率显示</span><span class="pst" id="pFpsSt">关</span></span></button></li>
     <li class="pnote" data-i18n-html="menu.fpsNote">右上角菜单按钮右侧的小标：<i class="g">绿 ≥50</i> <i class="y">黄 40–49</i> <i class="o">橙 30–39</i> <i class="r">红 &lt;30</i> <i class="n">灰 = 画面静止（按需渲染，不出帧）</i></li>
@@ -171,7 +173,7 @@ const detail = createDetail({THREE, renderer, host, stage, game, toEngine,
 
 const intel = createIntel({host, game, onOpen: () => cursor.hide(), onClose: () => { if (picked) showCursor(picked); mark(); }});   // 0.93 战场情报：长按「找未行动单位」键打开
 
-let dirty = true, lastQuarter = -1, lastCur = 0, lastIdle = 0, lastFlow = 0;
+let dirty = true, lastQuarter = -1, lastCur = 0, lastIdle = 0, lastFlow = 0, lastWater = 0;
 const mark = () => { dirty = true; };
 function applyView() {   // 视角象限变化时才重排建筑朝向 / 附楼（旋转动画里只在过 45° 的那一刻发生一次）
   if (cam.quarter !== lastQuarter) { lastQuarter = cam.quarter; world.apply(cam.camA); }
@@ -707,8 +709,12 @@ canimRender();
 const IDLE_KEY = 'gridmarch.idleAnim';
 let idleOn = true; try { idleOn = localStorage.getItem(IDLE_KEY) !== '0'; } catch (e) {}
 if (/[?&]idle=0\b/.test(location.search)) idleOn = false;   // 冒烟测试用：软件渲染下持续出帧太慢，旧测试都带 &idle=0
+const WAVE_KEY = 'gridmarch.seaWaves';
+let wavesOn = false; try { wavesOn = localStorage.getItem(WAVE_KEY) === '1'; } catch (e) {}
+function wavesRender() { $('pWaveSt').textContent = tr(wavesOn ? 'menu.on' : 'menu.off'); $('pWaveSt').classList.toggle('on', wavesOn); world.setWaves(wavesOn); mark(); }
 function idleRender() { $('pIdleSt').textContent = tr(idleOn ? 'menu.on' : 'menu.off'); $('pIdleSt').classList.toggle('on', idleOn); world.setIdle(idleOn); mark(); }
 idleRender();
+wavesRender();
 // 血量角标左移（0.75；0.76 改成 0 / 25 / 40 / 50%，默认 40%——再大就贴到脚上了）：轮换，存 localStorage gridmarch.hpTuck；视距超过 9 格时角标按 视距/9 放大，屏幕上保持 9 格时的大小
 const TUCK_KEY = 'gridmarch.hpTuck', TUCKS = [0, 25, 40, 50];
 let tuckPct = 40; try { const v = +localStorage.getItem(TUCK_KEY); if (TUCKS.includes(v) && localStorage.getItem(TUCK_KEY) !== null) tuckPct = v; } catch (e) {}
@@ -729,6 +735,7 @@ pause.addEventListener('click', e => {
   else if (a === 'back') setPage('main');
   else if (a === 'disband') { pause.hidden = true; startDisband(); }
   else if (a === 'surrender') { pause.hidden = true; askConfirm(tr('confirm.surrender.title'), tr('confirm.surrender.body'), tr('confirm.surrender.ok'), () => { clearSave(); unmountBattle(); if (opts.onExit) opts.onExit(); }); }
+  else if (a === 'waves') { wavesOn = !wavesOn; try { localStorage.setItem(WAVE_KEY, wavesOn ? '1' : '0'); } catch (e) {} wavesRender(); }
   else if (a === 'idle') { idleOn = !idleOn; try { localStorage.setItem(IDLE_KEY, idleOn ? '1' : '0'); } catch (e) {} idleRender(); }
   else if (a === 'canim') { combatOn = !combatOn; try { localStorage.setItem(CANIM_KEY, combatOn ? '1' : '0'); } catch (e) {} canimRender(); }
   else if (a === 'hptuck') { tuckPct = TUCKS[(TUCKS.indexOf(tuckPct) + 1) % TUCKS.length]; try { localStorage.setItem(TUCK_KEY, String(tuckPct)); } catch (e) {} tuckRender(); }
@@ -791,6 +798,7 @@ function loop(now) {
   if (cursor.update(now / 1000) && now - lastCur > 30) { cursorOnly = !dirty; dirty = true; lastCur = now; }   // 光圈有动画：显示时约 30 帧/秒重画，没有光圈时仍然按需渲染
   if (idleOn && now - lastIdle > 66 && !document.hidden && !world.busy() && !document.querySelector('#battle .pmask:not([hidden])')) { world.animate(now / 1000); lastIdle = now; cursorOnly = cursorOnly || !dirty; dirty = true; }   // 1.26 待机动画：约 15 帧/秒（不计入帧率）
   if (idleOn && now - lastFlow > 30 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.flowTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastFlow = now; }   // 1.30 河流流动：河在镜头里时约 30 帧/秒（同光圈，不计入帧率；跟「待机动画」开关）
+  if (idleOn && now - lastWater > 48 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.waterTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastWater = now; }   // 1.31 海 / 浅滩 / 断崖水面动画：水在镜头里约 20 帧/秒（同光圈，不计入帧率；跟「待机动画」开关）
   if (world.pulseRange(now / 1000) && now - lastPul > 30) { cursorOnly = cursorOnly || !dirty; dirty = true; lastPul = now; }   // 蓝格呼吸：有蓝格时约 30 帧/秒（同光圈，不计入帧率）
   { const busy = ars.isOpen || detail.isOpen || intel.isOpen || !$('pause').hidden; if (wasBusy && !busy) hud(); wasBusy = busy; }   // 兵工厂 / 详细面板 / 暂停菜单刚关上：补查一次「是不是无事可做」
   if (ars.isOpen) dirty = true;   // 兵工厂转台每帧都要重画（先画战场，再把转台画进右侧留空区）

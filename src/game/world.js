@@ -15,6 +15,7 @@ import {createRiverBridgeRun, createSeaBridgeHead, createSeaBridgeModule, BRIDGE
 import {createDesertRegion, createSwampRegion} from '../art/terrain/desert-swamp/expansion-performance.js';
 import {desertSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {createMountain, setMountainHeight, setMountainOccupied, getMountainStandPoint} from '../art/terrain/mountain/terrain-mountain-performance.js';
+import {createWaterFx} from './water-fx.js';
 
 // 方寸战线（Gridmarch）· 单位 × 地形 测试场景（无 DOM，可在 Node 里做结构检查）
 export const S = 1.8 / 4.21;          // 备忘录里的统一缩放：步兵高 4.21 → 1.8
@@ -1250,7 +1251,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
   // 开关待机动画；关掉时所有单位回到静止姿势、烟散掉、炮塔由回正缓动慢慢转回正前
   function setIdle(on) {
-    state.idle = !!on; if (on) return;
+    state.idle = !!on; wfx.u.uAct.value = on ? 1 : 0; if (on) return;
     for (const u of units) { u.scanning = false; if (u.idleOn) { neutralize(u); u.idleOn = false; } }
     for (const p of PUFFS) { p.t0 = -1; p.m.visible = false; }
     for (const b of buildings) { if (b.glow) for (const m of b.glow.concat(b.glowAnnex || [])) { m.material.opacity = 0; m.visible = false; } if (b.beacon) { b.beacon.core.visible = false; b.beacon.halo.visible = false; } }
@@ -1335,6 +1336,10 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   })();
   // 由 main.js 约 30 帧/秒调用：河在镜头里且待机动画开着才返回 true（= 这一帧要重画）；没有河 / 河在屏幕外时仍然按需渲染
   function flowTick(t) { if (!flow.on || !state.idle || !flow.vis) return false; flow.uTime.value = t; return true; }
+  // 1.31 海 / 浅滩 / 断崖水面动画（着色器，见 water-fx.js）。waterTick 由 main.js 约 20 帧/秒调用：水在镜头里且待机动画开着才返回 true
+  const wfx = createWaterFx(water);
+  function waterTick(t) { wfx.u.uTime.value = t; return wfx.on && state.idle && wfx.vis; }
+  function setWaves(on) { wfx.u.uWave.value = on ? 1 : 0; }
 
   // 单位级视锥剔除 + 网格级视锥剔除开关
   const _f = new THREE.Frustum(), _m = new THREE.Matrix4(), _s = new THREE.Sphere();
@@ -1345,10 +1350,11 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
   function cull(camera) {
     setMeshCulling(state.cull);
-    if (!state.cull) { flow.vis = true; for (const u of units) u.holder.visible = state.units; return {inView: units.length, total: units.length}; }
+    if (!state.cull) { flow.vis = true; wfx.vis = true; for (const u of units) u.holder.visible = state.units; return {inView: units.length, total: units.length}; }
     camera.updateMatrixWorld();
     _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _f.setFromProjectionMatrix(_m);
-    flow.vis = flow.boxes.some(b => _f.intersectsBox(b));   // 1.30 河在镜头外就不用为河流动画重画
+    flow.vis = flow.boxes.some(b => _f.intersectsBox(b));
+    wfx.vis = wfx.boxes.some(b => _f.intersectsBox(b));   // 1.30 河在镜头外就不用为河流动画重画
     let n = 0;
     for (const u of units) {
       _s.center.set(u.holder.position.x, u.holder.position.y + .9, u.holder.position.z); _s.radius = CULL_R;
@@ -1421,7 +1427,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, closeDoors, loadInto, unloadFrom, setThreat, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
-    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
+    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, setWaves, wfx, setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
     beforeRender() { syncInfantryBatches(); },   // 渲染前：把反坦克兵占位的世界变换同步给批量绘制
     apply(camAngle) { state.camA = camAngle; state.viewQuarter = (((Math.round((camAngle - .08 * Math.PI) / (Math.PI / 2))) % 4) + 4) % 4; if (state.sandbox !== lastSand || state.mtnK !== lastMtnK || state.floorTint !== lastTint) rebuildBoard(); syncMountains(); applyUnits(); rings.visible = state.rings && state.units; return refreshTrees(camAngle); },
     stats() {
