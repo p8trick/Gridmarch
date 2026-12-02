@@ -171,7 +171,7 @@ const detail = createDetail({THREE, renderer, host, stage, game, toEngine,
 
 const intel = createIntel({host, game, onOpen: () => cursor.hide(), onClose: () => { if (picked) showCursor(picked); mark(); }});   // 0.93 战场情报：长按「找未行动单位」键打开
 
-let dirty = true, lastQuarter = -1, lastCur = 0, lastIdle = 0;
+let dirty = true, lastQuarter = -1, lastCur = 0, lastIdle = 0, lastFlow = 0;
 const mark = () => { dirty = true; };
 function applyView() {   // 视角象限变化时才重排建筑朝向 / 附楼（旋转动画里只在过 45° 的那一刻发生一次）
   if (cam.quarter !== lastQuarter) { lastQuarter = cam.quarter; world.apply(cam.camA); }
@@ -790,6 +790,7 @@ function loop(now) {
   let cursorOnly = false;
   if (cursor.update(now / 1000) && now - lastCur > 30) { cursorOnly = !dirty; dirty = true; lastCur = now; }   // 光圈有动画：显示时约 30 帧/秒重画，没有光圈时仍然按需渲染
   if (idleOn && now - lastIdle > 66 && !document.hidden && !world.busy() && !document.querySelector('#battle .pmask:not([hidden])')) { world.animate(now / 1000); lastIdle = now; cursorOnly = cursorOnly || !dirty; dirty = true; }   // 1.26 待机动画：约 15 帧/秒（不计入帧率）
+  if (idleOn && now - lastFlow > 30 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.flowTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastFlow = now; }   // 1.30 河流流动：河在镜头里时约 30 帧/秒（同光圈，不计入帧率；跟「待机动画」开关）
   if (world.pulseRange(now / 1000) && now - lastPul > 30) { cursorOnly = cursorOnly || !dirty; dirty = true; lastPul = now; }   // 蓝格呼吸：有蓝格时约 30 帧/秒（同光圈，不计入帧率）
   { const busy = ars.isOpen || detail.isOpen || intel.isOpen || !$('pause').hidden; if (wasBusy && !busy) hud(); wasBusy = busy; }   // 兵工厂 / 详细面板 / 暂停菜单刚关上：补查一次「是不是无事可做」
   if (ars.isOpen) dirty = true;   // 兵工厂转台每帧都要重画（先画战场，再把转台画进右侧留空区）

@@ -1161,21 +1161,27 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     if (b.type === 'bld_factory') b.chimney = b.visual.getObjectByName('chimney_top') || null;
     else if (b.type === 'bld_city_small' || b.type === 'bld_city_large' || b.type === 'bld_hq') {
       const body = b.visual.getObjectByName('building'), win = body && body.userData.windows; if (!win || !win.length) continue;
-      b.glow = []; b.hq = b.type === 'bld_hq';
+      b.glow = []; b.hq = b.type === 'bld_hq'; b.large = b.type === 'bld_city_large';
       const bt = b.hq && body.getObjectByName('beacon_top');   // 1.29 总部屋顶通信塔的红色信号灯：小亮核 + 淡光晕，约 2.5 秒一闪
       if (bt) {
         const core = new THREE.Mesh(new THREE.IcosahedronGeometry(.03, 1), new THREE.MeshBasicMaterial({color: 0xff3b30, transparent: true, opacity: 0, depthWrite: false})), halo = new THREE.Mesh(new THREE.IcosahedronGeometry(.1, 1), new THREE.MeshBasicMaterial({color: 0xff5a4a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending}));
         for (const m of [core, halo]) { m.position.copy(bt.position); m.userData.unitVisual = true; m.raycast = () => {}; m.renderOrder = 6; m.visible = false; body.add(m); }
         b.beacon = {core, halo};
       }
-      for (let g = 0; g < 2; g++) {
+      // 1.30：总部 / 大城市的窗灯整栋一起亮一起灭（只有 1 组，大门玻璃 door 不透光）；小城市仍是两组交替明灭。
+      // 大城市前面的两栋附楼小房子（userData.windows）各自挂一块窗灯在部件 Group 上，随附楼一起挪动 / 隐藏，亮灭跟主楼同步
+      const groups = b.hq || b.large ? 1 : 2;
+      const mkGlow = (parent, list) => {
         const pos = [], idx = []; let n = 0;
-        win.forEach((w, i) => { if (i % 2 !== g) return; const e = (w.back ? -1 : 1) * .007, c = w.c + e, i0 = .012, u0 = w.u0 + i0, u1 = w.u1 - i0, v0 = w.v0 + i0, v1 = w.v1 - i0;
+        list.forEach(w => { const e = (w.back ? -1 : 1) * .007, c = w.c + e, i0 = .012, u0 = w.u0 + i0, u1 = w.u1 - i0, v0 = w.v0 + i0, v1 = w.v1 - i0;
           const q = w.ax === 'z' ? [[u0, v0, c], [u1, v0, c], [u1, v1, c], [u0, v1, c]] : [[c, v0, u0], [c, v0, u1], [c, v1, u1], [c, v1, u0]];
           for (const v of q) pos.push(...v); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); n += 4; });
         const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx);
-        const m = new THREE.Mesh(geo, glowMat()); m.userData.unitVisual = true; m.raycast = () => {}; m.renderOrder = 4; m.visible = false; body.add(m); b.glow.push(m);
-      }
+        const m = new THREE.Mesh(geo, glowMat()); m.userData.unitVisual = true; m.raycast = () => {}; m.renderOrder = 4; m.visible = false; parent.add(m); return m;
+      };
+      const lit = win.filter(w => !w.door);
+      for (let g = 0; g < groups; g++) b.glow.push(mkGlow(body, groups === 1 ? lit : lit.filter((w, i) => i % 2 === g)));
+      if (b.large) { b.glowAnnex = []; for (const p of b.acc || []) if (p.userData.windows && p.userData.windows.length) { const m = mkGlow(p, p.userData.windows); m.renderOrder = 4; b.glowAnnex.push(m); } }
     }
   }
   function animateBuildings(t) {
@@ -1192,9 +1198,10 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
           }
         }
       }
-      if (b.glow) for (let g = 0; g < 2; g++) {
+      if (b.glow) for (let g = 0; g < b.glow.length; g++) {
         const m = b.glow[g], ph = b.cell[0] * 1.7 + b.cell[1] * 2.9 + g * 2.4, x = Math.sin(t * (b.hq ? .7 : .8) + ph), lit = Math.max(0, Math.min(1, (x - (b.hq ? -.5 : .1)) / .45));   // 城市：周期约 8 秒、约 45% 的时间亮；总部：周期约 9 秒、约 65% 的时间亮，更稳更亮；边缘柔和
         m.material.opacity = (b.hq ? .95 : .8) * lit * lit * (3 - 2 * lit); m.visible = shown && m.material.opacity > .01;
+        if (b.glowAnnex && g === 0) for (const a of b.glowAnnex) { a.material.opacity = m.material.opacity; a.visible = m.visible; }   // 1.30 附楼窗灯与主楼同步
       }
       if (b.beacon) {
         const x = (t + b.cell[0] * .3) % 2.5, v = x < .6 ? Math.sin(Math.PI * x / .6) : 0;
@@ -1246,9 +1253,88 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     state.idle = !!on; if (on) return;
     for (const u of units) { u.scanning = false; if (u.idleOn) { neutralize(u); u.idleOn = false; } }
     for (const p of PUFFS) { p.t0 = -1; p.m.visible = false; }
-    for (const b of buildings) { if (b.glow) for (const m of b.glow) { m.material.opacity = 0; m.visible = false; } if (b.beacon) { b.beacon.core.visible = false; b.beacon.halo.visible = false; } }
+    for (const b of buildings) { if (b.glow) for (const m of b.glow.concat(b.glowAnnex || [])) { m.material.opacity = 0; m.visible = false; } if (b.beacon) { b.beacon.core.visible = false; b.beacon.halo.visible = false; } }
   }
   const setBuilt = list => { builtNow.clear(); for (const k of list) builtNow.add(k); };   // 本回合生产过的兵工厂（'x,y'）：冒烟更勤更浓
+
+
+  // 1.30 河流流动：河面顶点带「沿河坐标 s / 偏离河中线 n / 是否水面」三个数，着色器里让亮纹沿 s 从上游滑向下游（只动河面，河岸不动；海 / 浅滩暂不动）。
+  // 流向：河格连成图；河尾接海 / 浅滩 / 断崖 = 入海口，水往入海口流；没有入海口就从北（z 小）往南流。不改河的几何，只加一个顶点属性 + 克隆的材质。
+  const flow = {on: false, vis: true, boxes: [], uTime: {value: 0}, mats: []};
+  (function setupRiverFlow() {
+    const rg = water.parts.river && water.parts.river.group; if (!rg) return;
+    const key = (x, z) => x + ',' + z, cells = new Map();
+    for (const [x, z] of water.board) if (water.typeAt(x, z) === 'river') cells.set(key(x, z), [x, z]);
+    if (!cells.size) return;
+    const adj = new Map(); for (const k of cells.keys()) adj.set(k, []);
+    const link = (a, b) => { adj.get(a).push(b); adj.get(b).push(a); };
+    for (const [k, [x, z]] of cells) {
+      if (cells.has(key(x + 1, z))) link(k, key(x + 1, z));
+      if (cells.has(key(x, z + 1))) link(k, key(x, z + 1));
+      for (const dx of [-1, 1]) { const kk = key(x + dx, z + 1); if (cells.has(kk) && !cells.has(key(x + dx, z)) && !cells.has(key(x, z + 1))) link(k, kk); }   // 斜接的河格（两侧都不是河）才连斜边
+    }
+    const segs = [], seen = new Set(), WORLD = 2;
+    const wetEnd = ([x, z]) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => { const t = water.typeAt(x + dx, z + dz); return t === 'sea' || t === 'shoal' || t === 'cliff'; });
+    for (const k0 of cells.keys()) {
+      if (seen.has(k0)) continue;
+      const comp = [], st = [k0]; seen.add(k0);
+      while (st.length) { const k = st.pop(); comp.push(k); for (const n of adj.get(k)) if (!seen.has(n)) { seen.add(n); st.push(n); } }
+      const leaves = comp.filter(k => adj.get(k).length <= 1), ends = leaves.length ? leaves : [comp[0]];
+      const hops = from => { const d = new Map([[from, 0]]), q = [from]; while (q.length) { const k = q.shift(); for (const n of adj.get(k)) if (!d.has(n)) { d.set(n, d.get(k) + 1); q.push(n); } } return d; };
+      let source;
+      const mouth = ends.find(k => wetEnd(cells.get(k)));
+      if (mouth) { const d = hops(mouth); source = ends.reduce((a, b) => (d.get(b) > d.get(a) ? b : a)); }
+      else source = ends.reduce((a, b) => { const A = cells.get(a), B = cells.get(b); return B[1] < A[1] || (B[1] === A[1] && B[0] < A[0]) ? b : a; });
+      // Dijkstra（边长 = 世界距离）：dist = 离源头的路程，parent 连成流向树
+      const dist = new Map([[source, 0]]), par = new Map(), todo = new Set([source]);
+      while (todo.size) {
+        let u = null; for (const k of todo) if (u === null || dist.get(k) < dist.get(u)) u = k; todo.delete(u);
+        const [ux, uz] = cells.get(u);
+        for (const n of adj.get(u)) { const [nx, nz] = cells.get(n), nd = dist.get(u) + Math.hypot(nx - ux, nz - uz) * WORLD; if (!dist.has(n) || nd < dist.get(n) - 1e-9) { dist.set(n, nd); par.set(n, u); todo.add(n); } }
+      }
+      for (const [c, p] of par) { const [cx, cz] = cells.get(c), [px, pz] = cells.get(p); segs.push([px * WORLD, pz * WORLD, cx * WORLD, cz * WORLD, dist.get(p)]); }
+      if (comp.length === 1) { const [x, z] = cells.get(comp[0]); segs.push([x * WORLD, (z - 1) * WORLD, x * WORLD, (z + 1) * WORLD, 0]); }   // 单格河：按北→南
+    }
+    if (!segs.length) return;
+    const S = segs.map(([ax, az, bx, bz, d0]) => ({ax, az, dx: bx - ax, dz: bz - az, len: Math.hypot(bx - ax, bz - az), d0}));
+    rg.traverse(m => {
+      if (!m.isMesh || m.name !== 'river_surface') return;
+      const pos = m.geometry.attributes.position, n = pos.count, src = (m.userData.coastSources || []).find(q => q.name === 'water_surface');
+      const nSurf = src ? (src.firstTriangle + src.triangles) * 3 : n, first = src ? src.firstTriangle * 3 : 0;   // 合批后 water_surface 在前、water_bank 在后（无索引）
+      const a = new Float32Array(n * 3);
+      for (let i = first; i < Math.min(nSurf, n); i++) {
+        const x = pos.getX(i), z = pos.getZ(i); let best = 1e9, bs = 0, bn = 0;
+        for (const g of S) {
+          const t = Math.max(0, Math.min(1, ((x - g.ax) * g.dx + (z - g.az) * g.dz) / (g.len * g.len))), qx = g.ax + t * g.dx - x, qz = g.az + t * g.dz - z, d2 = qx * qx + qz * qz;
+          if (d2 < best) { best = d2; bs = g.d0 + t * g.len; bn = ((x - g.ax) * g.dz - (z - g.az) * g.dx) / g.len; }
+        }
+        a[i * 3] = bs; a[i * 3 + 1] = bn; a[i * 3 + 2] = 1;
+      }
+      m.geometry.setAttribute('aFlow', new THREE.BufferAttribute(a, 3));
+      const mat = m.material.clone(); mat.userData.flow = true;
+      mat.onBeforeCompile = sh => {
+        sh.uniforms.uTime = flow.uTime;
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nvarying vec3 vFlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlow = aFlow;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vFlow;')
+          .replace('#include <color_fragment>', `#include <color_fragment>
+          if (vFlow.z > .5) {
+            float s = vFlow.x, n = vFlow.y;
+            // 顺流方向拉长的流线：横向（n）是细纹，纵向（s）一段亮一段暗，整体随时间往 s 增大（下游）方向滑
+            float lane1 = sin(n * 8.5 + sin(s * .8) * 1.4), env1 = sin(s * 1.5 - uTime * 1.8 + n * 1.6);
+            float lane2 = sin(n * 13.0 - sin(s * 1.1 + 2.0) * 1.2), env2 = sin(s * 2.3 - uTime * 2.7 + n * 2.2);
+            float st = smoothstep(.72, .98, lane1) * smoothstep(.1, .85, env1) + .7 * smoothstep(.8, .99, lane2) * smoothstep(.15, .9, env2);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.9, .98, 1.), clamp(st, 0., 1.) * .42);
+            diffuseColor.rgb *= .97 + .035 * env1;
+          }`);
+      };
+      mat.customProgramCacheKey = () => 'riverflow2';
+      m.material = mat; flow.mats.push(mat);
+      m.geometry.computeBoundingBox(); flow.boxes.push(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld.identity()));
+    });
+    flow.on = flow.mats.length > 0;
+  })();
+  // 由 main.js 约 30 帧/秒调用：河在镜头里且待机动画开着才返回 true（= 这一帧要重画）；没有河 / 河在屏幕外时仍然按需渲染
+  function flowTick(t) { if (!flow.on || !state.idle || !flow.vis) return false; flow.uTime.value = t; return true; }
 
   // 单位级视锥剔除 + 网格级视锥剔除开关
   const _f = new THREE.Frustum(), _m = new THREE.Matrix4(), _s = new THREE.Sphere();
@@ -1259,9 +1345,10 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
   function cull(camera) {
     setMeshCulling(state.cull);
-    if (!state.cull) { for (const u of units) u.holder.visible = state.units; return {inView: units.length, total: units.length}; }
+    if (!state.cull) { flow.vis = true; for (const u of units) u.holder.visible = state.units; return {inView: units.length, total: units.length}; }
     camera.updateMatrixWorld();
     _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _f.setFromProjectionMatrix(_m);
+    flow.vis = flow.boxes.some(b => _f.intersectsBox(b));   // 1.30 河在镜头外就不用为河流动画重画
     let n = 0;
     for (const u of units) {
       _s.center.set(u.holder.position.x, u.holder.position.y + .9, u.holder.position.z); _s.radius = CULL_R;
@@ -1334,7 +1421,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, closeDoors, loadInto, unloadFrom, setThreat, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
-    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
+    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
     beforeRender() { syncInfantryBatches(); },   // 渲染前：把反坦克兵占位的世界变换同步给批量绘制
     apply(camAngle) { state.camA = camAngle; state.viewQuarter = (((Math.round((camAngle - .08 * Math.PI) / (Math.PI / 2))) % 4) + 4) % 4; if (state.sandbox !== lastSand || state.mtnK !== lastMtnK || state.floorTint !== lastTint) rebuildBoard(); syncMountains(); applyUnits(); rings.visible = state.rings && state.units; return refreshTrees(camAngle); },
     stats() {

@@ -66,7 +66,7 @@ function create(kind){
   a.box(-.57,.57,-.94,-.26,1.06,1.10,C.accent,.025);
   hip(a,-.57,.57,-.94,-.26,1.10,1.20,C.accent,.075);
   // Broad rectangular entrance, clean separated planes (no nested coplanar profiles).
-  panel(b,-.34,.34,.15,.79,-.277,C.window);win.push({ax:'z',c:-.277,u0:-.34,u1:.34,v0:.15,v1:.79,back:false});
+  panel(b,-.34,.34,.15,.79,-.277,C.window);win.push({ax:'z',c:-.277,u0:-.34,u1:.34,v0:.15,v1:.79,back:false,door:true});   // 1.30 door：大门玻璃不参与窗灯（world 过滤掉）
   for(const x of [-.35,.29])a.box(x,x+.06,-.30,-.255,.15,.82,C.accent);
   a.box(-.35,.35,-.30,-.255,.79,.84,C.accent);
   b.box(-.013,.013,-.277,-.252,.15,.78,0x9faaa4);
@@ -171,14 +171,17 @@ export function setBuildingAccent(root,material){root.traverse(o=>{if(o.isMesh&&
 const annexTemplates=new Map();
 function createAnnexes(kind){
  if(annexTemplates.has(kind))return annexTemplates.get(kind).clone(true);
- const root=new T.Group();root.name='vacant_annexes';let b=batch('annex_body'),a=batch('accent',MAT_ACCENT);const counters={};
+ const root=new T.Group();root.name='vacant_annexes';let b=batch('annex_body'),a=batch('accent',MAT_ACCENT);const counters={};let hw=null;   // 1.30 附楼小房子的窗户矩形（部件局部坐标），world 据此给附楼也加窗灯
+
  function part(type,build){
-  const oldB=b,oldA=a;b=batch('annex_body');a=batch('accent',MAT_ACCENT);build();
+  const oldB=b,oldA=a;b=batch('annex_body');a=batch('accent',MAT_ACCENT);hw=[];build();
   const g=new T.Group();g.name=type+'_'+(counters[type]=(counters[type]||0)+1);
   for(const m of [b.done(),a.done()]){if(m.geometry.attributes.position.count)g.add(m);else m.geometry.dispose();}
   const bounds=new T.Box3().setFromObject(g),center=bounds.getCenter(new T.Vector3());center.y=0;
   for(const m of g.children)m.geometry.translate(-center.x,0,-center.z);
-  g.position.copy(center);g.userData={accessory:true,type,home:[center.x,center.z],size:[bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z]};root.add(g);b=oldB;a=oldA;
+  g.position.copy(center);g.userData={accessory:true,type,home:[center.x,center.z],size:[bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z]};
+  if(hw.length)g.userData.windows=hw.map(w=>w.ax==='z'?{...w,c:w.c-center.z,u0:w.u0-center.x,u1:w.u1-center.x}:{...w,c:w.c-center.x,u0:w.u0-center.z,u1:w.u1-center.z});
+  hw=null;root.add(g);b=oldB;a=oldA;
  }
  const house=(...args)=>part('house',()=>rawHouse(...args));
  const tree=(...args)=>part('tree',()=>rawTree(...args));
@@ -190,7 +193,9 @@ function createAnnexes(kind){
   b.box(x0-.018,x1+.018,z0-.018,z1+.018,h-.055,h,C.light,.018);
   cityRoof(b,a,x0,x1,z0,z1,h,roof==='hip');
   const mid=(x0+x1)/2;panel(b,mid-.07,mid+.07,.1,Math.min(.32,h-.07),z1+.002,C.window);
-  for(const x of [x0-.002,x1+.002]){const v=[[x,.17,z0+.09],[x,.17,z1-.09],[x,h-.10,z1-.09],[x,h-.10,z0+.09]];b.quad(...(x<x0?v.reverse():v),C.window);}
+  /* 1.30 附楼窗灯：正面门窗 + 两侧山墙窗（门窗在 z1 正面，也算亮的窗） */
+  if(hw)hw.push({ax:'z',c:z1+.002,u0:mid-.07,u1:mid+.07,v0:.1,v1:Math.min(.32,h-.07),back:false});
+  for(const x of [x0-.002,x1+.002]){const v=[[x,.17,z0+.09],[x,.17,z1-.09],[x,h-.10,z1-.09],[x,h-.10,z0+.09]];b.quad(...(x<x0?v.reverse():v),C.window);if(hw)hw.push({ax:'x',c:x,u0:z0+.09,u1:z1-.09,v0:.17,v1:h-.10,back:x<x0});}
  }
  function rawTree(x,z,h=.53,r=.13){
   b.box(x-.025,x+.025,z-.025,z+.025,-.2,.16,0x66523a);

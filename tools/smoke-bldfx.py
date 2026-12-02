@@ -1,11 +1,11 @@
 # 建筑动画冒烟测试（1.28；同 smoke-attack.py：Playwright + 无头 Chromium，先 python3 -m http.server 8099 放后台）：
-# ① 有主的兵工厂烟囱冒烟，本回合生产过的冒得更勤（平均同时可见的烟团 ≥ 平常 ×1.5）；无主的不冒；② 城市窗灯忽明忽暗：两组窗户各自有亮有灭，且不同时全亮；③ 树高默认 0.86；④ 关掉待机动画后烟散、灯灭。
+# ① 有主的兵工厂烟囱冒烟，本回合生产过的冒得更勤（平均同时可见的烟团 ≥ 平常 ×1.5）；无主的不冒；② 小城市窗灯忽明忽暗：两组窗户各自有亮有灭，且不同时全亮（1.30：总部 / 大城市整栋一组 + 大门不亮 + 附楼同步；河流流向属性）；③ 树高默认 0.86；④ 关掉待机动画后烟散、灯灭。
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
     pg = b.new_page(viewport={'width':874,'height':402}); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-    pg.goto('http://localhost:8099/index.html?go=battle&seed=7&units=1'); pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000); pg.wait_for_timeout(800)
+    pg.goto('http://localhost:8099/index.html?go=battle&seed=1&units=1&idle=0'); pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000); pg.wait_for_timeout(800)
     assert abs(pg.evaluate('()=>window.battle.world.state.treeK') - .86) < 1e-6, '树高默认 0.86'
     r = pg.evaluate('''()=>{const w=window.battle.world,an=w.animate;w.animate=()=>{};w.setIdle(true);
       const facs=w.buildings.filter(x=>x.type==='bld_factory'),owned=facs.filter(x=>x.owner&&x.owner!=='neutral'),neut=facs.filter(x=>!x.owner||x.owner==='neutral');
@@ -19,13 +19,23 @@ with sync_playwright() as p:
       // 无主不冒：把它设成无主再跑
       for(const x of facs)x.owner='neutral';w.setIdle(false);w.setIdle(true);const none=run(300,10);facs.forEach((x,i)=>x.owner=saved[i]);
       // 窗灯
-      const cities=w.buildings.filter(x=>x.glow&&!x.hq);let on=[0,0],off=[0,0],both=0,total=0,edges=0,prevOn=false;
+      const cities=w.buildings.filter(x=>x.glow&&!x.hq&&!x.large);let on=[0,0],off=[0,0],both=0,total=0,edges=0,prevOn=false;
       for(let k=0;k<60*15;k++){for(const q of w.buildings)q.visual.visible=true;an(400+k/15);const c=cities[0];for(let g=0;g<2;g++){const o=c.glow[g].material.opacity;if(o>.5)on[g]++;if(o<.05)off[g]++}const o0=c.glow[0].material.opacity>.5;if(o0&&!prevOn)edges++;prevOn=o0;if(c.glow[0].material.opacity>.5&&c.glow[1].material.opacity>.5)both++;total++}
       // 总部：窗灯更稳（亮的时间占多数）+ 屋顶信号灯约 2.5 秒一闪
       const hq=w.buildings.find(x=>x.hq&&x.beacon);let hqOn=0,hqN=0,pulses=0,pv=false;
       for(let k=0;k<20*15;k++){for(const q of w.buildings)q.visual.visible=true;an(600+k/15);if(hq.glow[0].material.opacity>.5)hqOn++;hqN++;const hv=hq.beacon.halo.material.opacity>.3;if(hv&&!pv)pulses++;pv=hv}
+      // 1.30：总部 / 大城市窗灯整栋一组（一起亮一起灭），大门不透光；大城市附楼窗灯与主楼同步
+      const hq1=w.buildings.find(x=>x.hq),lg=w.buildings.find(x=>x.large);const hqWin=hq1.visual.getObjectByName('building').userData.windows;
+      const hqSingle=hq1.glow.length===1&&hqWin.some(q=>q.door)&&hq1.glow[0].geometry.attributes.position.count===(hqWin.filter(q=>!q.door).length*4);
+      let sync=true,annexOn=0;for(let k=0;k<30*15;k++){for(const q of w.buildings)q.visual.visible=true;an(700+k/15);const o=lg.glow[0].material.opacity;for(const a of lg.glowAnnex)if(Math.abs(a.material.opacity-o)>1e-9)sync=false;if(o>.5)annexOn++}
+      const lgOk=lg.glow.length===1&&lg.glowAnnex.length===2&&sync&&annexOn>40&&annexOn<30*15-40;
+      // 1.30 河流流动：河面顶点带流向属性，流线沿河往下游；关掉待机动画不再请求重画
+      const fl=w.flow;let flowInfo={on:fl.on};
+      if(fl.on){const rg=w.water.parts.river.group;let m=null;rg.traverse(o=>{if(o.isMesh&&o.name==='river_surface')m=o});const a=m.geometry.attributes.aFlow,pos=m.geometry.attributes.position;let n=0,sx=0,sy=0,sxx=0,sxy=0;
+        for(let i=0;i<pos.count;i++){if(a.getZ(i)<.5||pos.getX(i)>0)continue;const z=pos.getZ(i),sv=a.getX(i);n++;sx+=z;sy+=sv;sxx+=z*z;sxy+=z*sv}
+        const slope=(n*sxy-sx*sy)/(n*sxx-sx*sx);flowInfo={on:true,mats:fl.mats.length,n,slope};w.setIdle(true);flowInfo.tickOn=w.flowTick(5);w.setIdle(false);flowInfo.tickOff=w.flowTick(6);}
       w.setIdle(false);const lightsOff=cities.every(c=>c.glow.every(m=>!m.visible&&m.material.opacity===0));const puffs=w.scene.children.filter(o=>o.isMesh&&o.visible&&o.renderOrder===5).length;
-      w.animate=an;return {edges,hq:!!hq,hqDuty:hqOn/hqN,pulses,owned:owned.length,cities:cities.length,normal,busy,none,on,off,both,total,lightsOff,puffs,chim:!!fx.chimney}}''')
+      w.animate=an;return {hqSingle,lgOk,flowInfo,edges,hq:!!hq,hqDuty:hqOn/hqN,pulses,owned:owned.length,cities:cities.length,normal,busy,none,on,off,both,total,lightsOff,puffs,chim:!!fx.chimney}}''')
     print(r)
     assert r['owned'] >= 1 and r['chim'], '应有有主的兵工厂且带烟囱口标记'
     assert r['normal'] > .5 and r['busy'] > r['normal'] * 1.5, ('生产过的兵工厂应冒得更勤更浓', r['normal'], r['busy'])
@@ -33,6 +43,10 @@ with sync_playwright() as p:
     assert r['edges'] >= 6, ('城市窗灯周期应 ≤10 秒（60 秒内至少 6 个亮起沿）', r['edges'])
     assert r['hq'] and r['hqDuty'] > .5 and 6 <= r['pulses'] <= 9, ('总部：窗灯亮的时间占多数、信号灯约 2.5 秒一闪（20 秒 ≈ 8 次）', r['hq'], r['hqDuty'], r['pulses'])
     assert r['cities'] >= 2 and min(r['on']) > 60 and min(r['off']) > 60 and r['both'] < r['total'] * .35, ('窗灯：两组都有亮有灭，且不会长时间同时全亮', r)
+    assert r['hqSingle'], '总部窗灯只有一组且排除了大门玻璃'
+    assert r['lgOk'], '大城市窗灯一组 + 两栋附楼窗灯同步、有亮有灭'
+    fi = r['flowInfo']
+    if fi['on']: assert fi['mats'] == 1 and fi['n'] > 1000 and fi['slope'] > 0.3 and fi['tickOn'] and not fi['tickOff'], ('河流流向（种子 1 的左河 s 随 z 变化的斜率）/ 待机动画开关', fi)
     assert r['lightsOff'] and r['puffs'] == 0, '关掉待机动画后灯灭、烟散'
     assert not errs, errs
     print('建筑动画冒烟测试通过', 'errors:', errs); b.close()
