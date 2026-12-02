@@ -19,14 +19,19 @@ with sync_playwright() as p:
       // 无主不冒：把它设成无主再跑
       for(const x of facs)x.owner='neutral';w.setIdle(false);w.setIdle(true);const none=run(300,10);facs.forEach((x,i)=>x.owner=saved[i]);
       // 窗灯
-      const cities=w.buildings.filter(x=>x.glow);let on=[0,0],off=[0,0],both=0,total=0;
-      for(let k=0;k<60*15;k++){for(const q of w.buildings)q.visual.visible=true;an(400+k/15);const c=cities[0];for(let g=0;g<2;g++){const o=c.glow[g].material.opacity;if(o>.5)on[g]++;if(o<.05)off[g]++}if(c.glow[0].material.opacity>.5&&c.glow[1].material.opacity>.5)both++;total++}
+      const cities=w.buildings.filter(x=>x.glow&&!x.hq);let on=[0,0],off=[0,0],both=0,total=0,edges=0,prevOn=false;
+      for(let k=0;k<60*15;k++){for(const q of w.buildings)q.visual.visible=true;an(400+k/15);const c=cities[0];for(let g=0;g<2;g++){const o=c.glow[g].material.opacity;if(o>.5)on[g]++;if(o<.05)off[g]++}const o0=c.glow[0].material.opacity>.5;if(o0&&!prevOn)edges++;prevOn=o0;if(c.glow[0].material.opacity>.5&&c.glow[1].material.opacity>.5)both++;total++}
+      // 总部：窗灯更稳（亮的时间占多数）+ 屋顶信号灯约 2.5 秒一闪
+      const hq=w.buildings.find(x=>x.hq&&x.beacon);let hqOn=0,hqN=0,pulses=0,pv=false;
+      for(let k=0;k<20*15;k++){for(const q of w.buildings)q.visual.visible=true;an(600+k/15);if(hq.glow[0].material.opacity>.5)hqOn++;hqN++;const hv=hq.beacon.halo.material.opacity>.3;if(hv&&!pv)pulses++;pv=hv}
       w.setIdle(false);const lightsOff=cities.every(c=>c.glow.every(m=>!m.visible&&m.material.opacity===0));const puffs=w.scene.children.filter(o=>o.isMesh&&o.visible&&o.renderOrder===5).length;
-      w.animate=an;return {owned:owned.length,cities:cities.length,normal,busy,none,on,off,both,total,lightsOff,puffs,chim:!!fx.chimney}}''')
+      w.animate=an;return {edges,hq:!!hq,hqDuty:hqOn/hqN,pulses,owned:owned.length,cities:cities.length,normal,busy,none,on,off,both,total,lightsOff,puffs,chim:!!fx.chimney}}''')
     print(r)
     assert r['owned'] >= 1 and r['chim'], '应有有主的兵工厂且带烟囱口标记'
     assert r['normal'] > .5 and r['busy'] > r['normal'] * 1.5, ('生产过的兵工厂应冒得更勤更浓', r['normal'], r['busy'])
     assert r['none'] < .1, ('无主的兵工厂不冒烟', r['none'])
+    assert r['edges'] >= 6, ('城市窗灯周期应 ≤10 秒（60 秒内至少 6 个亮起沿）', r['edges'])
+    assert r['hq'] and r['hqDuty'] > .5 and 6 <= r['pulses'] <= 9, ('总部：窗灯亮的时间占多数、信号灯约 2.5 秒一闪（20 秒 ≈ 8 次）', r['hq'], r['hqDuty'], r['pulses'])
     assert r['cities'] >= 2 and min(r['on']) > 60 and min(r['off']) > 60 and r['both'] < r['total'] * .35, ('窗灯：两组都有亮有灭，且不会长时间同时全亮', r)
     assert r['lightsOff'] and r['puffs'] == 0, '关掉待机动画后灯灭、烟散'
     assert not errs, errs

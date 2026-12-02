@@ -57,7 +57,7 @@ function create(kind){
    b.box(x0-.01,x1+.01,-.92,-.27,.62,.70,C.light,.018);
    a.box(x0-.01,x1+.01,-.92,-.27,.70,.75,C.accent,.018);
    hip(a,x0-.01,x1+.01,-.92,-.27,.75,.88,C.accent,.065);
-   panel(b,x0+.055,x1-.055,.34,.54,-.277,C.window);
+   panel(b,x0+.055,x1-.055,.34,.54,-.277,C.window);win.push({ax:'z',c:-.277,u0:x0+.055,u1:x1-.055,v0:.34,v1:.54,back:false});
    for(const x of [x0+.15,x0+.29])b.box(x,x+.022,-.28,-.275,.34,.54,C.light);
    b.box(x0+.035,x1-.035,-.30,-.274,.28,.33,C.light);
   }
@@ -66,7 +66,7 @@ function create(kind){
   a.box(-.57,.57,-.94,-.26,1.06,1.10,C.accent,.025);
   hip(a,-.57,.57,-.94,-.26,1.10,1.20,C.accent,.075);
   // Broad rectangular entrance, clean separated planes (no nested coplanar profiles).
-  panel(b,-.34,.34,.15,.79,-.277,C.window);
+  panel(b,-.34,.34,.15,.79,-.277,C.window);win.push({ax:'z',c:-.277,u0:-.34,u1:.34,v0:.15,v1:.79,back:false});
   for(const x of [-.35,.29])a.box(x,x+.06,-.30,-.255,.15,.82,C.accent);
   a.box(-.35,.35,-.30,-.255,.79,.84,C.accent);
   b.box(-.013,.013,-.277,-.252,.15,.78,0x9faaa4);
@@ -78,10 +78,10 @@ function create(kind){
   // Broad emblem panel with an inset chevron.
   b.box(-.13,.13,-.283,-.2505,.96,1.085,0xb6b4a9,.012);
   b.tri([-.085,1.055,-.2502],[0,.99,-.2502],[.085,1.055,-.2502],C.light);
-  for(const x of [-.39,.06])panel(b,x,x+.33,.40,.76,-.937,C.window,true);
+  for(const x of [-.39,.06]){panel(b,x,x+.33,.40,.76,-.937,C.window,true);win.push({ax:'z',c:-.937,u0:x,u1:x+.33,v0:.40,v1:.76,back:true});}
   const command=batch('roof_command');
   command.box(-.34,.34,-.82,-.40,1.20,1.35,C.light,.025);
-  for(const z of [-.822,-.398])panel(command,-.29,.29,1.235,1.32,z,C.window,z<-.8);
+  for(const z of [-.822,-.398]){panel(command,-.29,.29,1.235,1.32,z,C.window,z<-.8);win.push({ax:'z',c:z,u0:-.29,u1:.29,v0:1.235,v1:1.32,back:z<-.8});}
   a.box(-.39,.39,-.86,-.36,1.35,1.39,C.accent,.025);
   hip(a,-.39,.39,-.86,-.36,1.39,1.47,C.accent,.055);
   // Two simple rooftop communications units, sharing the attachment mesh.
@@ -91,6 +91,8 @@ function create(kind){
    command.box(x-.065,x+.065,-.71,-.67,top-.13,top-.105,C.roof,.006);
   }
   root.add(command.done());
+  const bea=new T.Object3D();bea.name='beacon_top';bea.position.set(.73,1.405,-.69);root.add(bea);   // 1.29 屋顶通信塔顶：world 在这里放慢闪的红色信号灯
+  root.userData.windows=win;
  }else if(kind==='bld_factory'){
   // Thick warehouse body, broad loading door and three stepped roof bays.
   b.box(-.93,.93,-.93,-.27,-.20,.12,C.dark,.025);

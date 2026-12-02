@@ -1159,9 +1159,15 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const glowMat = () => new THREE.MeshBasicMaterial({color: 0xffd27d, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide});
   for (const b of buildings) {
     if (b.type === 'bld_factory') b.chimney = b.visual.getObjectByName('chimney_top') || null;
-    else if (b.type === 'bld_city_small' || b.type === 'bld_city_large') {
+    else if (b.type === 'bld_city_small' || b.type === 'bld_city_large' || b.type === 'bld_hq') {
       const body = b.visual.getObjectByName('building'), win = body && body.userData.windows; if (!win || !win.length) continue;
-      b.glow = [];
+      b.glow = []; b.hq = b.type === 'bld_hq';
+      const bt = b.hq && body.getObjectByName('beacon_top');   // 1.29 总部屋顶通信塔的红色信号灯：小亮核 + 淡光晕，约 2.5 秒一闪
+      if (bt) {
+        const core = new THREE.Mesh(new THREE.IcosahedronGeometry(.03, 1), new THREE.MeshBasicMaterial({color: 0xff3b30, transparent: true, opacity: 0, depthWrite: false})), halo = new THREE.Mesh(new THREE.IcosahedronGeometry(.1, 1), new THREE.MeshBasicMaterial({color: 0xff5a4a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending}));
+        for (const m of [core, halo]) { m.position.copy(bt.position); m.userData.unitVisual = true; m.raycast = () => {}; m.renderOrder = 6; m.visible = false; body.add(m); }
+        b.beacon = {core, halo};
+      }
       for (let g = 0; g < 2; g++) {
         const pos = [], idx = []; let n = 0;
         win.forEach((w, i) => { if (i % 2 !== g) return; const e = (w.back ? -1 : 1) * .007, c = w.c + e, i0 = .012, u0 = w.u0 + i0, u1 = w.u1 - i0, v0 = w.v0 + i0, v1 = w.v1 - i0;
@@ -1187,8 +1193,12 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
         }
       }
       if (b.glow) for (let g = 0; g < 2; g++) {
-        const m = b.glow[g], ph = b.cell[0] * 1.7 + b.cell[1] * 2.9 + g * 2.4, x = Math.sin(t * .22 + ph), lit = Math.max(0, Math.min(1, (x - .1) / .45));   // 周期约 28 秒，约 45% 的时间亮着，边缘柔和
-        m.material.opacity = .8 * lit * lit * (3 - 2 * lit); m.visible = shown && m.material.opacity > .01;
+        const m = b.glow[g], ph = b.cell[0] * 1.7 + b.cell[1] * 2.9 + g * 2.4, x = Math.sin(t * (b.hq ? .7 : .8) + ph), lit = Math.max(0, Math.min(1, (x - (b.hq ? -.5 : .1)) / .45));   // 城市：周期约 8 秒、约 45% 的时间亮；总部：周期约 9 秒、约 65% 的时间亮，更稳更亮；边缘柔和
+        m.material.opacity = (b.hq ? .95 : .8) * lit * lit * (3 - 2 * lit); m.visible = shown && m.material.opacity > .01;
+      }
+      if (b.beacon) {
+        const x = (t + b.cell[0] * .3) % 2.5, v = x < .6 ? Math.sin(Math.PI * x / .6) : 0;
+        b.beacon.core.material.opacity = .3 + .7 * v; b.beacon.halo.material.opacity = .55 * v; b.beacon.core.visible = shown; b.beacon.halo.visible = shown && v > .02;
       }
     }
   }
@@ -1236,7 +1246,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     state.idle = !!on; if (on) return;
     for (const u of units) { u.scanning = false; if (u.idleOn) { neutralize(u); u.idleOn = false; } }
     for (const p of PUFFS) { p.t0 = -1; p.m.visible = false; }
-    for (const b of buildings) if (b.glow) for (const m of b.glow) { m.material.opacity = 0; m.visible = false; }
+    for (const b of buildings) { if (b.glow) for (const m of b.glow) { m.material.opacity = 0; m.visible = false; } if (b.beacon) { b.beacon.core.visible = false; b.beacon.halo.visible = false; } }
   }
   const setBuilt = list => { builtNow.clear(); for (const k of list) builtNow.add(k); };   // 本回合生产过的兵工厂（'x,y'）：冒烟更勤更浓
 
