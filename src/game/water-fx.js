@@ -1,30 +1,33 @@
-// 水面着色（1.31 经典动画 → 1.32 现代风格）：纯着色器，不动水面几何。
-//  · 距离场：把「海岸线（浅滩 / 断崖）」和「河岸线」光栅化成一张小的 RGBA 距离图（R=离任意海岸 G=离浅滩岸 B=离断崖岸 A=离河岸，0~3 个世界单位），
-//    着色器按像素采样，所以和水面网格的顶点密度无关（以后水面减面，水色也不会走样）。
-//    岸线 = 水面网格里只被一个三角形用到的边；海里只认落在浅滩 / 断崖格里的边（海里没有假边界），河面整块水面三角形的边界都算河岸。
-//  · 三种风格（uStyle）：0 经典 = 1.31 的样子（烤在顶点里的格子色 + 泡沫线闪烁 + 浅滩浪线 + 崖脚白沫）；1 现代·平滑；2 现代·卡通色阶。
-//    现代风格完全不用顶点色：深浅渐变 / 色阶、滚动噪声的波纹 + 高光闪点、贴岸白沫、往岸边推的浪带；河更浅更亮、沿河强流向（沿河坐标 s 由 world.js 给）。
-//  · 沙滩（terrain_surface）的浅滩格顶点带 aBeach，低于潮位的部分变深（湿沙），潮位约 12 秒涨落；三种风格都有。
-//  · 所有经典动画量乘 uAct：「待机动画」关时经典画面与 1.30 完全一致（现代风格时间不走，停在一帧）。
+// 水面（1.34）：几何换成「每个水格一个四边形」，水色全部在着色器里实时算（现代·平滑 / 现代·卡通），经典风格退役。
+//  · 先用地图生成出来的旧水面网格量出两样东西，再把旧网格丢掉：
+//      ① 距离图（RGBA8，每世界单位 5 像素，R=离海岸 A=离河岸，0~3 单位）：岸线 = 旧网格里只被一个三角形用到的边（海里只认落在浅滩 / 断崖格里的）；
+//      ② 流向图（RGBA16F）：河格连成图，河尾接海 / 浅滩 / 断崖 = 入海口，水往入海口流，没有入海口就从北往南流；R=沿河坐标 s（往下游增大），G=偏离河中线 n。
+//    着色器按像素采样这两张图，所以水色和网格顶点完全无关。
+//  · 海 / 浅滩 / 断崖：y = -0.3 的平面（旧网格本来就是整片平的），每个水格 2 个三角形；沙滩 / 崖壁在它上面，盖住伸到岸上的部分（用 polygonOffset 让共面处沙滩赢）。
+//  · 河：river_surface 里「河面」三角形换成河格四边形，河岸墙（water_bank）原样保留。
+//  · 沙滩（terrain_surface）的浅滩格顶点带 aBeach，低于潮位的部分变深（湿沙），潮位约 12 秒涨落。
+//  · uStyle：1 现代·平滑，2 现代·卡通（默认）；uAct 只管湿沙（待机动画关时不涨落）。时间 uTime 由 world.js 的 waterTick / flowTick 喂（约 20 / 30 帧/秒）。
 import * as THREE from 'three';
 
 const MAXD = 3.0, RES = 5, BUCKET = 3.0;   // 距离图：每世界单位 5 像素，最远 3 个单位
 const bkey = (ix, iz) => (ix + 512) * 1024 + (iz + 512);
 
 export const WATER_GLSL = `
-uniform sampler2D uSdf; uniform vec4 uBox; uniform float uStyle;
+uniform sampler2D uSdf; uniform sampler2D uFlow; uniform vec4 uBox; uniform float uStyle;
 const float WMAXD = ${MAXD.toFixed(1)};
 float wHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float wNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(wHash(i), wHash(i + vec2(1., 0.)), f.x), mix(wHash(i + vec2(0., 1.)), wHash(i + vec2(1., 1.)), f.x), f.y); }
 float wFbm(vec2 p){ return wNoise(p) * .6 + wNoise(p * 2.13 + 7.1) * .4; }
 float wHeight(vec2 p, float t){ return wFbm(p * .55 + vec2(t * .30, t * .17)) * .6 + wFbm(p * 1.05 + vec2(-t * .22, t * .27) + 3.7) * .4; }
-vec4 wSdf(vec2 p){ return texture2D(uSdf, (p - uBox.xy) / uBox.zw) * WMAXD; }   // x=离任意海岸 y=离浅滩岸 z=离断崖岸 w=离河岸
-// 现代水色。river=1：河（s 沿河坐标往下游增大，n 偏离河中线）；river=0：海 / 浅滩 / 断崖水面
-vec3 wModernS(vec2 p, float t, vec4 sd, float river, float s, float n){
+vec2 wUv(vec2 p){ return (p - uBox.xy) / uBox.zw; }
+vec2 wSdf(vec2 p){ vec4 v = texture2D(uSdf, wUv(p)) * WMAXD; return vec2(v.x, v.w); }   // x=离海岸 y=离河岸（世界单位）
+vec2 wFlowSN(vec2 p){ return texture2D(uFlow, wUv(p)).rg; }                                // x=沿河坐标 s  y=偏离河中线 n
+// 现代水色。river=1：河（s 沿河坐标往下游增大，n 偏离河中线）；river=0：海 / 浅滩 / 断崖水面。调色按 sRGB 写，出口转线性
+vec3 wModernS(vec2 p, float t, vec2 sd, float river, float s, float n){
   float cel = step(1.5, uStyle);
   vec3 c; vec3 foamC = vec3(.96, 1., 1.);
   if (river > .5) {
-    float d = sd.w;
+    float d = sd.y;
     vec3 edgeC = vec3(.62, .83, .96), midC = vec3(.34, .66, .93);   // 和海同一个蓝，只是更浅（不带青绿）
     float dr = d + (wNoise(vec2(s * .9 - t * .6, n * 3.)) - .5) * .14;
     vec3 base = cel > .5 ? mix(edgeC, midC, smoothstep(.17, .21, dr)) : mix(edgeC, midC, smoothstep(.0, .5, dr));
@@ -37,8 +40,7 @@ vec3 wModernS(vec2 p, float t, vec4 sd, float river, float s, float n){
     // 河岸白沫：沿岸一圈，边缘随水流往下游抖动
     float wob = wNoise(vec2(s * 1.8 - t * 2.4, n * 4.)) * .12;
     float foam = smoothstep(.13 + wob, .02, d); if (cel > .5) foam = step(.5, foam);
-    c = mix(c, foamC, foam * .9);
-    return c;
+    return mix(c, foamC, foam * .9);
   }
   float d = sd.x;
   float e = .07, h0 = wHeight(p, t), hx = wHeight(p + vec2(e, 0.), t) - h0, hz = wHeight(p + vec2(0., e), t) - h0;
@@ -46,7 +48,7 @@ vec3 wModernS(vec2 p, float t, vec4 sd, float river, float s, float n){
   vec3 L = normalize(vec3(-.5, .8, -.4)), V = normalize(vec3(0., .82, .57));
   float shade = dot(nn, L) * .5 + .5, spec = pow(max(dot(reflect(-L, nn), V), 0.), 110.);
   vec3 sh = vec3(.36, .85, .87), mi = vec3(.16, .62, .88), dp = vec3(.08, .38, .75), base;
-  // 深浅交界不再是海岸线的平行等高线：先用两层慢慢飘动的噪声把距离「扭」一下，交界就弯弯曲曲、不规则（卡通 = 四层色阶，层间边缘较窄）
+  // 深浅交界不是海岸线的平行等高线：先用两层慢慢飘动的噪声把距离「扭」一下再分层（卡通 = 四层色阶，层间边缘较窄）
   float dw = d + (wNoise(p * .9 + vec2(t * .03, -t * .02)) - .5) * .95 + (wNoise(p * 2.3 - vec2(t * .05, t * .03)) - .5) * .28;
   vec3 sm = vec3(.26, .74, .88);
   if (cel > .5) {
@@ -63,19 +65,19 @@ vec3 wModernS(vec2 p, float t, vec4 sd, float river, float s, float n){
   float ph = fract(d * .85 + t * .16 + wNoise(p * 1.2) * .25);                       // 往岸边推的浪带
   float band = smoothstep(0., .07, ph) * smoothstep(.20, .09, ph) * smoothstep(1.7, .25, d) * (.55 + .45 * wNoise(p * 3. + t));
   float foam = clamp(rim + band * .85, 0., 1.); if (cel > .5) foam = step(.5, foam);
-  c = mix(c, foamC, foam * .92);
-  return c;
+  return mix(c, foamC, foam * .92);
 }
-// 调色按 sRGB 直觉写，出口转成 three 的线性工作空间（否则整体发白）
-vec3 wModern(vec2 p, float t, vec4 sd, float river, float s, float n){ return pow(clamp(wModernS(p, t, sd, river, s, n), 0., 1.), vec3(2.2)); }`;
+vec3 wModern(vec2 p, float t, vec2 sd, float river, float s, float n){ return pow(clamp(wModernS(p, t, sd, river, s, n), 0., 1.), vec3(2.2)); }`;
 
 export function createWaterFx(water) {
-  const dummy = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType); dummy.needsUpdate = true;
-  const u = {uTime: {value: 0}, uAct: {value: 0}, uStyle: {value: 0}, uSdf: {value: dummy}, uBox: {value: new THREE.Vector4(0, 0, 1, 1)}};
-  const fx = {on: false, vis: true, boxes: [], mats: [], stats: null, u, glsl: WATER_GLSL};
+  const px = (data, w, h, fmt, type) => { const t = new THREE.DataTexture(data, w, h, fmt, type); t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = false; t.needsUpdate = true; return t; };
+  const dummy = px(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+  const u = {uTime: {value: 0}, uAct: {value: 0}, uStyle: {value: 2}, uSdf: {value: dummy}, uFlow: {value: dummy}, uBox: {value: new THREE.Vector4(0, 0, 1, 1)}};
+  const fx = {on: false, vis: true, boxes: [], riverOn: false, riverBoxes: [], mats: [], stats: null, u, glsl: WATER_GLSL};
   let wm = null, tm = null, rm = null;
   water.group.traverse(o => { if (!o.isMesh) return; if (o.name === 'water') wm = o; else if (o.name === 'terrain_surface') tm = o; else if (o.name === 'river_surface') rm = o; });
   const typeAt = (x, z) => water.typeAt(Math.round(x / 2), Math.round(z / 2));
+  const cellsOf = pred => { const out = []; for (const [x, z] of water.board) if (pred(water.typeAt(x, z))) out.push([x, z]); return out; };
 
   // 1) 岸线：网格里只被一个三角形用到的边
   const boundary = (mesh, tri0, triN) => {
@@ -87,18 +89,21 @@ export function createWaterFx(water) {
     }
     const out = []; for (const e of edges.values()) if (e.n === 1) out.push([pts[e.A], pts[e.B]]); return out;
   };
-  const segs = [];   // kind: 0 浅滩岸 1 断崖岸 2 河岸
+  const segs = [];   // kind: 0 海岸（浅滩 / 断崖岸） 1 河岸
   const wTri = wm ? (wm.geometry.index ? wm.geometry.index.count : wm.geometry.attributes.position.count) / 3 : 0;
-  for (const [a, b] of wm ? boundary(wm, 0, wTri) : []) { const ty = typeAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), kind = ty === 'shoal' ? 0 : ty === 'cliff' ? 1 : -1; if (kind >= 0) segs.push({ax: a[0], az: a[1], dx: b[0] - a[0], dz: b[1] - a[1], kind}); }
-  let riverSegs = 0;
+  let shoalSegs = 0, cliffSegs = 0;
+  for (const [a, b] of wm ? boundary(wm, 0, wTri) : []) { const ty = typeAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2); if (ty !== 'shoal' && ty !== 'cliff') continue; segs.push({ax: a[0], az: a[1], dx: b[0] - a[0], dz: b[1] - a[1], kind: 0}); if (ty === 'shoal') shoalSegs++; else cliffSegs++; }
+  let riverSrc = null, riverSegs = 0;
   if (rm) {
-    const src = (rm.userData.coastSources || []).find(s => s.name === 'water_surface'), tri0 = src ? src.firstTriangle : 0, triN = src ? src.triangles : (rm.geometry.attributes.position.count / 3);
-    for (const [a, b] of boundary(rm, tri0, triN)) { segs.push({ax: a[0], az: a[1], dx: b[0] - a[0], dz: b[1] - a[1], kind: 2}); riverSegs++; }
+    const src = (rm.userData.coastSources || []).find(s => s.name === 'water_surface'), bank = (rm.userData.coastSources || []).find(s => s.name === 'water_bank');
+    const tri0 = src ? src.firstTriangle : 0, triN = src ? src.triangles : (rm.geometry.attributes.position.count / 3);
+    riverSrc = {tri0, triN, bankFirst: bank ? bank.firstTriangle : tri0 + triN, bankN: bank ? bank.triangles : 0};
+    for (const [a, b] of boundary(rm, tri0, triN)) { segs.push({ax: a[0], az: a[1], dx: b[0] - a[0], dz: b[1] - a[1], kind: 1}); riverSegs++; }
   }
-  fx.stats = {segments: segs.length, shoal: segs.filter(s => s.kind === 0).length, cliff: segs.filter(s => s.kind === 1).length, river: riverSegs};
+  fx.stats = {segments: segs.length, shoal: shoalSegs, cliff: cliffSegs, river: riverSegs};
   if (!segs.length) return fx;
 
-  // 2) 光栅化成距离图（RGBA8：R 离任意海岸 / G 离浅滩岸 / B 离断崖岸 / A 离河岸，除以 MAXD 存成 0~255）
+  // 2) 距离图（R 离海岸 / A 离河岸；G B 留空），范围 = 棋盘四周各多 1.5 个单位
   let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9;
   for (const [x, z] of water.board) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); minz = Math.min(minz, z); maxz = Math.max(maxz, z); }
   const X0 = minx * 2 - 1.5, Z0 = minz * 2 - 1.5, WW = (maxx - minx) * 2 + 3, HH = (maxz - minz) * 2 + 3, TW = Math.ceil(WW * RES), TH = Math.ceil(HH * RES);
@@ -109,7 +114,7 @@ export function createWaterFx(water) {
   });
   const data = new Uint8Array(TW * TH * 4), enc = d => Math.max(0, Math.min(255, Math.round(d / MAXD * 255)));
   for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) {
-    const x = X0 + (i + .5) / RES, z = Z0 + (j + .5) / RES, ix = Math.floor(x / BUCKET), iz = Math.floor(z / BUCKET), dk = [MAXD, MAXD, MAXD];
+    const x = X0 + (i + .5) / RES, z = Z0 + (j + .5) / RES, ix = Math.floor(x / BUCKET), iz = Math.floor(z / BUCKET), dk = [MAXD, MAXD];
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
       const list = buckets.get(bkey(ix + a, iz + b)); if (!list) continue;
       for (const si of list) {
@@ -117,13 +122,66 @@ export function createWaterFx(water) {
         if (d < dk[g.kind]) dk[g.kind] = d;
       }
     }
-    const o = (j * TW + i) * 4; data[o] = enc(Math.min(dk[0], dk[1])); data[o + 1] = enc(dk[0]); data[o + 2] = enc(dk[1]); data[o + 3] = enc(dk[2]);
+    const o = (j * TW + i) * 4; data[o] = enc(dk[0]); data[o + 1] = 255; data[o + 2] = 255; data[o + 3] = enc(dk[1]);
   }
-  const tex = new THREE.DataTexture(data, TW, TH, THREE.RGBAFormat, THREE.UnsignedByteType);
-  tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.generateMipmaps = false; tex.needsUpdate = true;
-  u.uSdf.value = tex; u.uBox.value.set(X0, Z0, TW / RES, TH / RES);
+  u.uSdf.value = px(data, TW, TH, THREE.RGBAFormat, THREE.UnsignedByteType); u.uBox.value.set(X0, Z0, TW / RES, TH / RES);
   fx.stats.tex = [TW, TH];
 
+  // 3) 河的流向图：河格连成图 → 入海口（河尾接海 / 浅滩 / 断崖）= 下游，没有入海口就北→南；s 沿河（世界距离）往下游增大，n 偏离河中线
+  const riverCells = cellsOf(t => t === 'river');
+  if (rm && riverCells.length) {
+    const key = (x, z) => x + ',' + z, cells = new Map(); for (const c of riverCells) cells.set(key(c[0], c[1]), c);
+    const adj = new Map(); for (const k of cells.keys()) adj.set(k, []);
+    const link = (a, b) => { adj.get(a).push(b); adj.get(b).push(a); };
+    for (const [k, [x, z]] of cells) {
+      if (cells.has(key(x + 1, z))) link(k, key(x + 1, z));
+      if (cells.has(key(x, z + 1))) link(k, key(x, z + 1));
+      for (const dx of [-1, 1]) { const kk = key(x + dx, z + 1); if (cells.has(kk) && !cells.has(key(x + dx, z)) && !cells.has(key(x, z + 1))) link(k, kk); }   // 斜接的河格（两侧都不是河）才连斜边
+    }
+    const flowSegs = [], seen = new Set(), WORLD = 2;
+    const wetEnd = ([x, z]) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => { const t = water.typeAt(x + dx, z + dz); return t === 'sea' || t === 'shoal' || t === 'cliff'; });
+    for (const k0 of cells.keys()) {
+      if (seen.has(k0)) continue;
+      const comp = [], st = [k0]; seen.add(k0);
+      while (st.length) { const k = st.pop(); comp.push(k); for (const n of adj.get(k)) if (!seen.has(n)) { seen.add(n); st.push(n); } }
+      const leaves = comp.filter(k => adj.get(k).length <= 1), ends = leaves.length ? leaves : [comp[0]];
+      const hops = from => { const d = new Map([[from, 0]]), q = [from]; while (q.length) { const k = q.shift(); for (const n of adj.get(k)) if (!d.has(n)) { d.set(n, d.get(k) + 1); q.push(n); } } return d; };
+      let source; const mouth = ends.find(k => wetEnd(cells.get(k)));
+      if (mouth) { const d = hops(mouth); source = ends.reduce((a, b) => (d.get(b) > d.get(a) ? b : a)); }
+      else source = ends.reduce((a, b) => { const A = cells.get(a), B = cells.get(b); return B[1] < A[1] || (B[1] === A[1] && B[0] < A[0]) ? b : a; });
+      const dist = new Map([[source, 0]]), par = new Map(), todo = new Set([source]);
+      while (todo.size) {
+        let uu = null; for (const k of todo) if (uu === null || dist.get(k) < dist.get(uu)) uu = k; todo.delete(uu);
+        const [ux, uz] = cells.get(uu);
+        for (const n of adj.get(uu)) { const [nx, nz] = cells.get(n), nd = dist.get(uu) + Math.hypot(nx - ux, nz - uz) * WORLD; if (!dist.has(n) || nd < dist.get(n) - 1e-9) { dist.set(n, nd); par.set(n, uu); todo.add(n); } }
+      }
+      for (const [c, p] of par) { const [cx, cz] = cells.get(c), [px_, pz] = cells.get(p); flowSegs.push([px_ * WORLD, pz * WORLD, cx * WORLD, cz * WORLD, dist.get(p)]); }
+      if (comp.length === 1) { const [x, z] = cells.get(comp[0]); flowSegs.push([x * WORLD, (z - 1) * WORLD, x * WORLD, (z + 1) * WORLD, 0]); }   // 单格河：按北→南
+    }
+    const S = flowSegs.map(([ax, az, bx, bz, d0]) => ({ax, az, dx: bx - ax, dz: bz - az, len: Math.hypot(bx - ax, bz - az), d0}));
+    // 流向图：每个像素取最近的一段河中线（离河中线 2.2 个单位以内的像素都填，免得线性过滤时被没填的 0 污染）
+    const fd = new Uint16Array(TW * TH * 4), H = THREE.DataUtils.toHalfFloat;
+    for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) {
+      const x = X0 + (i + .5) / RES, z = Z0 + (j + .5) / RES; let best = 4.84, bs = 0, bn = 0;
+      for (const g of S) {
+        const t = Math.max(0, Math.min(1, ((x - g.ax) * g.dx + (z - g.az) * g.dz) / (g.len * g.len))), qx = g.ax + t * g.dx - x, qz = g.az + t * g.dz - z, d2 = qx * qx + qz * qz;
+        if (d2 < best) { best = d2; bs = g.d0 + t * g.len; bn = ((x - g.ax) * g.dz - (z - g.az) * g.dx) / g.len; }
+      }
+      const o = (j * TW + i) * 4; fd[o] = H(bs); fd[o + 1] = H(bn); fd[o + 2] = H(0); fd[o + 3] = H(1);
+    }
+    u.uFlow.value = px(fd, TW, TH, THREE.RGBAFormat, THREE.HalfFloatType);
+    fx.stats.flowSegs = S.length;
+  }
+
+  // 4) 几何换成「每个水格一个四边形」
+  const quads = (cells, y) => {
+    const pos = new Float32Array(cells.length * 18);
+    cells.forEach(([cx, cz], k) => {
+      const x0 = cx * 2 - 1, x1 = cx * 2 + 1, z0 = cz * 2 - 1, z1 = cz * 2 + 1, o = k * 18;
+      pos.set([x0, y, z0, x0, y, z1, x1, y, z1, x0, y, z0, x1, y, z1, x1, y, z0], o);   // 朝上（逆时针从上看），与旧网格同向
+    });
+    return pos;
+  };
   const patch = (mat, key, vert, frag) => {
     mat.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, u);
@@ -133,49 +191,49 @@ export function createWaterFx(water) {
     mat.customProgramCacheKey = () => key;
     return mat;
   };
+  const bbox = geo => { geo.computeBoundingBox(); return geo.boundingBox.clone(); };
+  const upN = n => { const a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a[i * 3 + 1] = 1; return a; };
+  const white = n => new Float32Array(n * 3).fill(1);
 
-  // 3) 海 / 浅滩 / 断崖水面
+  // 4a) 海 / 浅滩 / 断崖
   if (wm) {
-  const wmat = wm.material.clone();
-  patch(wmat, 'waterfx2-water',
-    {decl: 'varying vec3 vWP;', main: 'vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;'},
-    {decl: 'varying vec3 vWP;', main: `
-      {
-        vec2 p = vWP.xz; float t = uTime, A = uAct; vec4 sd = wSdf(p);
-        if (uStyle > .5) {
-          diffuseColor.rgb = wModern(p, t, sd, 0., 0., 0.);
-        } else {
-          float ds = sd.y, dc = sd.z;
-          // 泡沫线闪烁：烤在顶点色里的白色（红通道高）按位置错开相位明暗，并带一点漂移
-          float foamK = smoothstep(.22, .72, diffuseColor.r);
-          float tw = .5 + .5 * sin(t * 1.25 + p.x * 1.9 + p.y * 1.5 + sin(p.x * .8 - p.y * 1.1) * 2.0);
-          vec3 dim = mix(diffuseColor.rgb, vec3(.04, .46, .78), .72);
-          diffuseColor.rgb = mix(diffuseColor.rgb, mix(dim, diffuseColor.rgb, clamp(.2 + .8 * tw, 0., 1.)), foamK * A);
-          diffuseColor.rgb += A * .032 * sin(p.x * .9 + t * .35) * sin(p.y * .8 - t * .28);
-          // 浅滩：浪线从海里推向岸边（锯齿相位，沿岸错开），到岸边化开；潮位慢慢涨落带动浪线终点
-          float tide = .5 + .5 * sin(t * .52);
-          float ph = fract(t / 7.0 + .16 * sin(p.x * 1.3 + p.y * 1.7) + .08 * sin(p.x * 3.1 - p.y * 2.3));
-          float crest = .46 * (1. - ph) + .012 + .035 * tide;
-          float life = smoothstep(.0, .14, ph) * (1. - smoothstep(.78, 1., ph));
-          float line = smoothstep(.05, .0, abs(ds - crest)) + .35 * smoothstep(.13, .0, ds - crest) * step(crest, ds);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.94, 1., 1.), clamp(line * life, 0., 1.) * .62 * A * step(ds, .95));
-          // 断崖：崖脚一圈白沫轻轻起伏
-          float pulse = .62 + .38 * sin(t * 1.5 + p.x * 3.0 + p.y * 2.4);
-          float cf = smoothstep(.17, .0, dc) * pulse + .5 * smoothstep(.03, .0, abs(dc - .13 - .035 * sin(t * 1.2 + p.x * 2.0)));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.93, 1., 1.), clamp(cf, 0., 1.) * .5 * A * step(dc, .95));
-        }
-      }`});
-  wm.material = wmat; fx.mats.push(wmat);
-  wm.geometry.computeBoundingBox(); fx.boxes.push(wm.geometry.boundingBox.clone());
+    const wc = cellsOf(t => t === 'sea' || t === 'shoal' || t === 'cliff'), y = wm.geometry.attributes.position.getY(0), n = wc.length * 6;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(quads(wc, y), 3)); g.setAttribute('normal', new THREE.BufferAttribute(upN(n), 3)); g.setAttribute('color', new THREE.BufferAttribute(white(n), 3));
+    fx.stats.seaTriOld = wTri; fx.stats.seaTri = wc.length * 2;
+    wm.geometry.dispose(); wm.geometry = g;
+    const wmat = wm.material.clone(); wmat.polygonOffset = true; wmat.polygonOffsetFactor = 1; wmat.polygonOffsetUnits = 1;   // 沙滩 / 崖壁和水面共面处让沙滩赢
+    patch(wmat, 'waterfx3-sea',
+      {decl: 'varying vec3 vWP;', main: 'vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;'},
+      {decl: 'varying vec3 vWP;', main: '{ vec2 p = vWP.xz; diffuseColor.rgb = wModern(p, uTime, wSdf(p), 0., 0., 0.); }'});
+    wm.material = wmat; fx.mats.push(wmat); fx.boxes.push(bbox(g)); fx.on = true;
   }
 
-  // 4) 沙滩着色器：浅滩格的沙滩顶点带 aBeach，低于潮位的部分变深（湿沙）
+  // 4b) 河：河面三角形换成河格四边形，河岸墙（water_bank）原样保留
+  if (rm && riverSrc && riverCells.length) {
+    const old = rm.geometry, P = old.attributes.position, N = old.attributes.normal, C = old.attributes.color, y = P.getY(riverSrc.tri0 * 3);
+    const v0 = riverSrc.bankFirst * 3, vN = riverSrc.bankN * 3, qn = riverCells.length * 6, total = vN + qn;
+    const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3), isR = new Float32Array(total);
+    for (let i = 0; i < vN; i++) { pos[i * 3] = P.getX(v0 + i); pos[i * 3 + 1] = P.getY(v0 + i); pos[i * 3 + 2] = P.getZ(v0 + i); if (N) { nor[i * 3] = N.getX(v0 + i); nor[i * 3 + 1] = N.getY(v0 + i); nor[i * 3 + 2] = N.getZ(v0 + i); } if (C) { col[i * 3] = C.getX(v0 + i); col[i * 3 + 1] = C.getY(v0 + i); col[i * 3 + 2] = C.getZ(v0 + i); } }
+    pos.set(quads(riverCells, y), vN * 3); nor.set(upN(qn), vN * 3); col.set(white(qn), vN * 3); isR.fill(1, vN);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('aRiver', new THREE.BufferAttribute(isR, 1));
+    fx.stats.riverTriOld = riverSrc.triN; fx.stats.riverTri = riverCells.length * 2;
+    old.dispose(); rm.geometry = g; rm.userData.coastSources = [{name: 'water_bank', firstTriangle: 0, triangles: riverSrc.bankN}, {name: 'water_surface', firstTriangle: riverSrc.bankN, triangles: riverCells.length * 2}];
+    const rmat = rm.material.clone();
+    patch(rmat, 'waterfx3-river',
+      {decl: 'attribute float aRiver;\nvarying float vRiver;\nvarying vec3 vWP;', main: 'vRiver = aRiver;\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;'},
+      {decl: 'varying float vRiver;\nvarying vec3 vWP;', main: 'if (vRiver > .5) { vec2 p = vWP.xz, sn = wFlowSN(p); diffuseColor.rgb = wModern(p, uTime, wSdf(p), 1., sn.x, sn.y); }'});
+    rm.material = rmat; fx.mats.push(rmat); fx.riverBoxes.push(bbox(g)); fx.riverOn = true;
+  }
+
+  // 5) 沙滩着色器：浅滩格的沙滩顶点带 aBeach，低于潮位的部分变深（湿沙）
   if (tm) {
     const TP = tm.geometry.attributes.position, nb = TP.count, bf = new Float32Array(nb);
     for (let i = 0; i < nb; i++) bf[i] = typeAt(TP.getX(i), TP.getZ(i)) === 'shoal' ? 1 : 0;
     tm.geometry.setAttribute('aBeach', new THREE.BufferAttribute(bf, 1));
     const tmat = tm.material.clone();
-    patch(tmat, 'waterfx2-beach',
+    patch(tmat, 'waterfx3-beach',
       {decl: 'attribute float aBeach;\nvarying float vBeach;\nvarying float vWY;', main: 'vBeach = aBeach;\nvWY = (modelMatrix * vec4(transformed, 1.0)).y;'},
       {decl: 'varying float vBeach;\nvarying float vWY;', main: `
         if (vBeach > .5) {
@@ -185,6 +243,5 @@ export function createWaterFx(water) {
         }`});
     tm.material = tmat; fx.mats.push(tmat);
   }
-  fx.on = true;
   return fx;
 }

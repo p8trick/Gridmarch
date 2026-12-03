@@ -63,8 +63,8 @@ export async function mountBattle(host, stage, opts = {}) {
     <li><button class="item" data-act="hptuck"><span class="txt"><span class="main" data-i18n="menu.hpTuck">血量角标左移</span><span class="pst" id="pTuckSt">40%</span></span></button></li>
     <li><button class="item" data-act="idle"><span class="txt"><span class="main" data-i18n="menu.idleAnim">待机动画</span><span class="pst" id="pIdleSt">开</span></span></button></li>
     <li class="pnote" data-i18n="menu.idleNote">单位原地呼吸、偶尔转头，炮塔缓扫，车辆排气冒烟；约 15 帧/秒，会多耗一些电。已行动的单位静止，移动 / 战斗时暂停</li>
-    <li><button class="item" data-act="wstyle"><span class="txt"><span class="main" data-i18n="menu.wstyle">水面风格</span><span class="pst" id="pWStyleSt">现代·卡通</span></span></button></li>
-    <li class="pnote" data-i18n="menu.wstyleNote">经典：原来的格子水面；现代·平滑 / 现代·卡通：整片水面实时流动，河更浅更亮、流向更强。海 / 河在镜头里时约 20~30 帧/秒重画，现代风格每个像素算得更多，更耗电</li>
+    <li><button class="item" data-act="wstyle"><span class="txt"><span class="main" data-i18n="menu.wstyle">水面风格</span><span class="pst" id="pWStyleSt">卡通</span></span></button></li>
+    <li class="pnote" data-i18n="menu.wstyleNote">平滑：柔和渐变；卡通：分层色阶、硬边白沫。整片水面实时流动，河更浅、流向更强。海 / 河在镜头里时约 20~30 帧/秒重画，每个像素算得比较多，更耗电</li>
     <li class="pnote" data-i18n="menu.tuckNote">角标左边压进模型的量（占角标宽度）：0% = 角标整块在模型右下角外面，数值越大越贴向模型。点一下换下一档</li>
     <li><button class="item" data-act="fps"><span class="txt"><span class="main" data-i18n="menu.fps">帧率显示</span><span class="pst" id="pFpsSt">关</span></span></button></li>
     <li class="pnote" data-i18n-html="menu.fpsNote">右上角菜单按钮右侧的小标：<i class="g">绿 ≥50</i> <i class="y">黄 40–49</i> <i class="o">橙 30–39</i> <i class="r">红 &lt;30</i> <i class="n">灰 = 画面静止（按需渲染，不出帧）</i></li>
@@ -709,9 +709,9 @@ canimRender();
 const IDLE_KEY = 'gridmarch.idleAnim';
 let idleOn = true; try { idleOn = localStorage.getItem(IDLE_KEY) !== '0'; } catch (e) {}
 if (/[?&]idle=0\b/.test(location.search)) idleOn = false;   // 冒烟测试用：软件渲染下持续出帧太慢，旧测试都带 &idle=0
-const WSTYLE_KEY = 'gridmarch.waterStyle';   // 0 经典 1 现代·平滑 2 现代·卡通（默认 2）
-let wstyle = 2; try { const v = localStorage.getItem(WSTYLE_KEY); if (v === '0' || v === '1' || v === '2') wstyle = +v; } catch (e) {}
-function wstyleRender() { $('pWStyleSt').textContent = tr(['menu.wsClassic', 'menu.wsSmooth', 'menu.wsCel'][wstyle]); $('pWStyleSt').classList.toggle('on', wstyle > 0); world.setWaterStyle(wstyle); mark(); }
+const WSTYLE_KEY = 'gridmarch.waterStyle';   // 1 平滑 2 卡通（默认 2；1.33 以前存过的 0 = 经典已退役，按 2 处理）
+let wstyle = 2; try { const v = localStorage.getItem(WSTYLE_KEY); if (v === '1' || v === '2') wstyle = +v; } catch (e) {}
+function wstyleRender() { $('pWStyleSt').textContent = tr(wstyle === 1 ? 'menu.wsSmooth' : 'menu.wsCel'); $('pWStyleSt').classList.toggle('on', true); world.setWaterStyle(wstyle); mark(); }
 function idleRender() { $('pIdleSt').textContent = tr(idleOn ? 'menu.on' : 'menu.off'); $('pIdleSt').classList.toggle('on', idleOn); world.setIdle(idleOn); mark(); }
 idleRender();
 wstyleRender();
@@ -735,7 +735,7 @@ pause.addEventListener('click', e => {
   else if (a === 'back') setPage('main');
   else if (a === 'disband') { pause.hidden = true; startDisband(); }
   else if (a === 'surrender') { pause.hidden = true; askConfirm(tr('confirm.surrender.title'), tr('confirm.surrender.body'), tr('confirm.surrender.ok'), () => { clearSave(); unmountBattle(); if (opts.onExit) opts.onExit(); }); }
-  else if (a === 'wstyle') { wstyle = (wstyle + 1) % 3; try { localStorage.setItem(WSTYLE_KEY, String(wstyle)); } catch (e) {} wstyleRender(); }
+  else if (a === 'wstyle') { wstyle = wstyle === 1 ? 2 : 1; try { localStorage.setItem(WSTYLE_KEY, String(wstyle)); } catch (e) {} wstyleRender(); }
   else if (a === 'idle') { idleOn = !idleOn; try { localStorage.setItem(IDLE_KEY, idleOn ? '1' : '0'); } catch (e) {} idleRender(); }
   else if (a === 'canim') { combatOn = !combatOn; try { localStorage.setItem(CANIM_KEY, combatOn ? '1' : '0'); } catch (e) {} canimRender(); }
   else if (a === 'hptuck') { tuckPct = TUCKS[(TUCKS.indexOf(tuckPct) + 1) % TUCKS.length]; try { localStorage.setItem(TUCK_KEY, String(tuckPct)); } catch (e) {} tuckRender(); }

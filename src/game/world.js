@@ -1259,91 +1259,15 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const setBuilt = list => { builtNow.clear(); for (const k of list) builtNow.add(k); };   // 本回合生产过的兵工厂（'x,y'）：冒烟更勤更浓
 
 
-  // 1.30 河流流动：河面顶点带「沿河坐标 s / 偏离河中线 n / 是否水面」三个数，着色器里让亮纹沿 s 从上游滑向下游（只动河面，河岸不动；海 / 浅滩暂不动）。
-  // 流向：河格连成图；河尾接海 / 浅滩 / 断崖 = 入海口，水往入海口流；没有入海口就从北（z 小）往南流。不改河的几何，只加一个顶点属性 + 克隆的材质。
-  const wfx = createWaterFx(water);   // 1.31 / 1.32 水面着色（海 / 浅滩 / 断崖 + 河共用一张距离图，见 water-fx.js）；放在河流动之前，河的着色器要用它的 uniform
-  const flow = {on: false, vis: true, boxes: [], uTime: {value: 0}, mats: []};
-  (function setupRiverFlow() {
-    const rg = water.parts.river && water.parts.river.group; if (!rg) return;
-    const key = (x, z) => x + ',' + z, cells = new Map();
-    for (const [x, z] of water.board) if (water.typeAt(x, z) === 'river') cells.set(key(x, z), [x, z]);
-    if (!cells.size) return;
-    const adj = new Map(); for (const k of cells.keys()) adj.set(k, []);
-    const link = (a, b) => { adj.get(a).push(b); adj.get(b).push(a); };
-    for (const [k, [x, z]] of cells) {
-      if (cells.has(key(x + 1, z))) link(k, key(x + 1, z));
-      if (cells.has(key(x, z + 1))) link(k, key(x, z + 1));
-      for (const dx of [-1, 1]) { const kk = key(x + dx, z + 1); if (cells.has(kk) && !cells.has(key(x + dx, z)) && !cells.has(key(x, z + 1))) link(k, kk); }   // 斜接的河格（两侧都不是河）才连斜边
-    }
-    const segs = [], seen = new Set(), WORLD = 2;
-    const wetEnd = ([x, z]) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => { const t = water.typeAt(x + dx, z + dz); return t === 'sea' || t === 'shoal' || t === 'cliff'; });
-    for (const k0 of cells.keys()) {
-      if (seen.has(k0)) continue;
-      const comp = [], st = [k0]; seen.add(k0);
-      while (st.length) { const k = st.pop(); comp.push(k); for (const n of adj.get(k)) if (!seen.has(n)) { seen.add(n); st.push(n); } }
-      const leaves = comp.filter(k => adj.get(k).length <= 1), ends = leaves.length ? leaves : [comp[0]];
-      const hops = from => { const d = new Map([[from, 0]]), q = [from]; while (q.length) { const k = q.shift(); for (const n of adj.get(k)) if (!d.has(n)) { d.set(n, d.get(k) + 1); q.push(n); } } return d; };
-      let source;
-      const mouth = ends.find(k => wetEnd(cells.get(k)));
-      if (mouth) { const d = hops(mouth); source = ends.reduce((a, b) => (d.get(b) > d.get(a) ? b : a)); }
-      else source = ends.reduce((a, b) => { const A = cells.get(a), B = cells.get(b); return B[1] < A[1] || (B[1] === A[1] && B[0] < A[0]) ? b : a; });
-      // Dijkstra（边长 = 世界距离）：dist = 离源头的路程，parent 连成流向树
-      const dist = new Map([[source, 0]]), par = new Map(), todo = new Set([source]);
-      while (todo.size) {
-        let u = null; for (const k of todo) if (u === null || dist.get(k) < dist.get(u)) u = k; todo.delete(u);
-        const [ux, uz] = cells.get(u);
-        for (const n of adj.get(u)) { const [nx, nz] = cells.get(n), nd = dist.get(u) + Math.hypot(nx - ux, nz - uz) * WORLD; if (!dist.has(n) || nd < dist.get(n) - 1e-9) { dist.set(n, nd); par.set(n, u); todo.add(n); } }
-      }
-      for (const [c, p] of par) { const [cx, cz] = cells.get(c), [px, pz] = cells.get(p); segs.push([px * WORLD, pz * WORLD, cx * WORLD, cz * WORLD, dist.get(p)]); }
-      if (comp.length === 1) { const [x, z] = cells.get(comp[0]); segs.push([x * WORLD, (z - 1) * WORLD, x * WORLD, (z + 1) * WORLD, 0]); }   // 单格河：按北→南
-    }
-    if (!segs.length) return;
-    const S = segs.map(([ax, az, bx, bz, d0]) => ({ax, az, dx: bx - ax, dz: bz - az, len: Math.hypot(bx - ax, bz - az), d0}));
-    rg.traverse(m => {
-      if (!m.isMesh || m.name !== 'river_surface') return;
-      const pos = m.geometry.attributes.position, n = pos.count, src = (m.userData.coastSources || []).find(q => q.name === 'water_surface');
-      const nSurf = src ? (src.firstTriangle + src.triangles) * 3 : n, first = src ? src.firstTriangle * 3 : 0;   // 合批后 water_surface 在前、water_bank 在后（无索引）
-      const a = new Float32Array(n * 3);
-      for (let i = first; i < Math.min(nSurf, n); i++) {
-        const x = pos.getX(i), z = pos.getZ(i); let best = 1e9, bs = 0, bn = 0;
-        for (const g of S) {
-          const t = Math.max(0, Math.min(1, ((x - g.ax) * g.dx + (z - g.az) * g.dz) / (g.len * g.len))), qx = g.ax + t * g.dx - x, qz = g.az + t * g.dz - z, d2 = qx * qx + qz * qz;
-          if (d2 < best) { best = d2; bs = g.d0 + t * g.len; bn = ((x - g.ax) * g.dz - (z - g.az) * g.dx) / g.len; }
-        }
-        a[i * 3] = bs; a[i * 3 + 1] = bn; a[i * 3 + 2] = 1;
-      }
-      m.geometry.setAttribute('aFlow', new THREE.BufferAttribute(a, 3));
-      const mat = m.material.clone(); mat.userData.flow = true;
-      mat.onBeforeCompile = sh => {
-        sh.uniforms.uTime = flow.uTime;
-        for (const k of ['uSdf', 'uBox', 'uStyle']) sh.uniforms[k] = wfx.u[k];
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nvarying vec3 vFlow;\nvarying vec3 vWP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlow = aFlow;\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vFlow;\nvarying vec3 vWP;\n' + WATER_GLSL)
-          .replace('#include <color_fragment>', `#include <color_fragment>
-          if (vFlow.z > .5) {
-            float s = vFlow.x, n = vFlow.y;
-            if (uStyle > .5) diffuseColor.rgb = wModern(vWP.xz, uTime, wSdf(vWP.xz), 1., s, n);   // 1.32 现代河水：浅、亮、强流向（见 water-fx.js）
-            else {
-              // 顺流方向拉长的流线：横向（n）是细纹，纵向（s）一段亮一段暗，整体随时间往 s 增大（下游）方向滑
-              float lane1 = sin(n * 8.5 + sin(s * .8) * 1.4), env1 = sin(s * 1.5 - uTime * 1.8 + n * 1.6);
-              float lane2 = sin(n * 13.0 - sin(s * 1.1 + 2.0) * 1.2), env2 = sin(s * 2.3 - uTime * 2.7 + n * 2.2);
-              float st = smoothstep(.72, .98, lane1) * smoothstep(.1, .85, env1) + .7 * smoothstep(.8, .99, lane2) * smoothstep(.15, .9, env2);
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.9, .98, 1.), clamp(st, 0., 1.) * .42);
-              diffuseColor.rgb *= .97 + .035 * env1;
-            }
-          }`);
-      };
-      mat.customProgramCacheKey = () => 'riverflow3';
-      m.material = mat; flow.mats.push(mat);
-      m.geometry.computeBoundingBox(); flow.boxes.push(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld.identity()));
-    });
-    flow.on = flow.mats.length > 0;
-  })();
+  // 1.34 水面：海 / 浅滩 / 断崖 / 河的几何都已换成「每个水格一个四边形」，水色和河的流向全部在着色器里算（water-fx.js：距离图 + 流向图）。
+  // 河的流向：河格连成图，河尾接海 / 浅滩 / 断崖 = 入海口，水往入海口流；没有入海口就从北（z 小）往南流。
+  const wfx = createWaterFx(water);
+  const flow = {on: wfx.riverOn, vis: true, boxes: wfx.riverBoxes};
   // 由 main.js 约 30 帧/秒调用：河在镜头里且待机动画开着才返回 true（= 这一帧要重画）；没有河 / 河在屏幕外时仍然按需渲染
-  function flowTick(t) { if (!flow.on || !state.idle || !flow.vis) return false; flow.uTime.value = t; return true; }
-  // 1.31 海 / 浅滩 / 断崖水面动画（着色器，见 water-fx.js）。waterTick 由 main.js 约 20 帧/秒调用：水在镜头里且待机动画开着才返回 true
+  function flowTick(t) { if (!flow.on || !state.idle || !flow.vis) return false; wfx.u.uTime.value = t; return true; }
+  // waterTick 由 main.js 约 20 帧/秒调用：海在镜头里且待机动画开着才返回 true
   function waterTick(t) { wfx.u.uTime.value = t; return wfx.on && state.idle && wfx.vis; }
-  function setWaterStyle(i) { wfx.u.uStyle.value = i; }   // 0 经典 1 现代·平滑 2 现代·卡通（河和海一起）
+  function setWaterStyle(i) { wfx.u.uStyle.value = i; }   // 1 现代·平滑 2 现代·卡通（河和海一起）
 
   // 单位级视锥剔除 + 网格级视锥剔除开关
   const _f = new THREE.Frustum(), _m = new THREE.Matrix4(), _s = new THREE.Sphere();
