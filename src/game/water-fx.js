@@ -12,7 +12,7 @@ const MAXD = 3.0, RES = 5, BUCKET = 3.0;   // 距离图：每世界单位 5 像�
 const bkey = (ix, iz) => (ix + 512) * 1024 + (iz + 512);
 
 export const WATER_GLSL = `
-uniform sampler2D uSdf; uniform vec4 uBox; uniform float uStyle; uniform float uWave;
+uniform sampler2D uSdf; uniform vec4 uBox; uniform float uStyle;
 const float WMAXD = ${MAXD.toFixed(1)};
 float wHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float wNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(wHash(i), wHash(i + vec2(1., 0.)), f.x), mix(wHash(i + vec2(0., 1.)), wHash(i + vec2(1., 1.)), f.x), f.y); }
@@ -25,14 +25,15 @@ vec3 wModernS(vec2 p, float t, vec4 sd, float river, float s, float n){
   vec3 c; vec3 foamC = vec3(.96, 1., 1.);
   if (river > .5) {
     float d = sd.w;
-    vec3 edgeC = vec3(.70, .93, .93), midC = vec3(.46, .84, .93);
-    vec3 base = cel > .5 ? mix(edgeC, midC, smoothstep(.17, .21, d)) : mix(edgeC, midC, smoothstep(.0, .5, d));
+    vec3 edgeC = vec3(.62, .83, .96), midC = vec3(.34, .66, .93);   // 和海同一个蓝，只是更浅（不带青绿）
+    float dr = d + (wNoise(vec2(s * .9 - t * .6, n * 3.)) - .5) * .14;
+    vec3 base = cel > .5 ? mix(edgeC, midC, smoothstep(.17, .21, dr)) : mix(edgeC, midC, smoothstep(.0, .5, dr));
     // 强流向：两层顺流拉长的亮纹，往下游（s 增大）飞快地滑
     float lane1 = sin(n * 8.5 + sin(s * .8) * 1.4), env1 = sin(s * 1.5 - t * 3.2 + n * 1.6);
     float lane2 = sin(n * 13.0 - sin(s * 1.1 + 2.0) * 1.2), env2 = sin(s * 2.3 - t * 4.6 + n * 2.2);
     float st = smoothstep(.70, .97, lane1) * smoothstep(.05, .8, env1) + .75 * smoothstep(.78, .99, lane2) * smoothstep(.1, .85, env2);
     st = clamp(st, 0., 1.); if (cel > .5) st = step(.5, st);
-    c = mix(base, vec3(.93, 1., 1.), st * (cel > .5 ? .8 : .55));
+    c = mix(base, vec3(.92, .97, 1.), st * (cel > .5 ? .8 : .55));
     // 河岸白沫：沿岸一圈，边缘随水流往下游抖动
     float wob = wNoise(vec2(s * 1.8 - t * 2.4, n * 4.)) * .12;
     float foam = smoothstep(.13 + wob, .02, d); if (cel > .5) foam = step(.5, foam);
@@ -45,8 +46,13 @@ vec3 wModernS(vec2 p, float t, vec4 sd, float river, float s, float n){
   vec3 L = normalize(vec3(-.5, .8, -.4)), V = normalize(vec3(0., .82, .57));
   float shade = dot(nn, L) * .5 + .5, spec = pow(max(dot(reflect(-L, nn), V), 0.), 110.);
   vec3 sh = vec3(.36, .85, .87), mi = vec3(.16, .62, .88), dp = vec3(.08, .38, .75), base;
-  if (cel > .5) { base = mix(sh, mi, smoothstep(.50, .56, d)); base = mix(base, dp, smoothstep(1.55, 1.61, d)); shade = floor(shade * 4. + .5) / 4.; }
-  else base = mix(mix(sh, mi, smoothstep(0., .9, d)), dp, smoothstep(.8, 2.6, d));
+  // 深浅交界不再是海岸线的平行等高线：先用两层慢慢飘动的噪声把距离「扭」一下，交界就弯弯曲曲、不规则（卡通 = 四层色阶，层间边缘较窄）
+  float dw = d + (wNoise(p * .9 + vec2(t * .03, -t * .02)) - .5) * .95 + (wNoise(p * 2.3 - vec2(t * .05, t * .03)) - .5) * .28;
+  vec3 sm = vec3(.26, .74, .88);
+  if (cel > .5) {
+    base = mix(sh, sm, smoothstep(.40, .45, dw)); base = mix(base, mi, smoothstep(.95, 1.0, dw)); base = mix(base, dp, smoothstep(1.65, 1.70, dw));
+    shade = floor(shade * 4. + .5) / 4.;
+  } else base = mix(mix(sh, mi, smoothstep(0., .9, dw)), dp, smoothstep(.8, 2.6, dw));
   c = base * (.76 + .36 * shade);
   float sp = cel > .5 ? step(.6, spec) : smoothstep(.3, .95, spec);
   c += sp * .5 * vec3(1., .98, .9);
@@ -65,7 +71,7 @@ vec3 wModern(vec2 p, float t, vec4 sd, float river, float s, float n){ return po
 
 export function createWaterFx(water) {
   const dummy = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType); dummy.needsUpdate = true;
-  const u = {uTime: {value: 0}, uAct: {value: 0}, uWave: {value: 0}, uStyle: {value: 0}, uSdf: {value: dummy}, uBox: {value: new THREE.Vector4(0, 0, 1, 1)}};
+  const u = {uTime: {value: 0}, uAct: {value: 0}, uStyle: {value: 0}, uSdf: {value: dummy}, uBox: {value: new THREE.Vector4(0, 0, 1, 1)}};
   const fx = {on: false, vis: true, boxes: [], mats: [], stats: null, u, glsl: WATER_GLSL};
   let wm = null, tm = null, rm = null;
   water.group.traverse(o => { if (!o.isMesh) return; if (o.name === 'water') wm = o; else if (o.name === 'terrain_surface') tm = o; else if (o.name === 'river_surface') rm = o; });
@@ -138,9 +144,6 @@ export function createWaterFx(water) {
         vec2 p = vWP.xz; float t = uTime, A = uAct; vec4 sd = wSdf(p);
         if (uStyle > .5) {
           diffuseColor.rgb = wModern(p, t, sd, 0., 0., 0.);
-          float far = smoothstep(.12, .5, sd.x);                                     // 海浪推进（画质开关）：远离岸边的斜向浪峰线
-          float bw = sin(dot(p, vec2(.7, .55)) * 1.35 - t * 1.1 + sin(dot(p, vec2(-.5, .8)) * .8) * 1.2);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.8, .96, 1.), smoothstep(.9, 1., bw) * .5 * far * uWave);
         } else {
           float ds = sd.y, dc = sd.z;
           // 泡沫线闪烁：烤在顶点色里的白色（红通道高）按位置错开相位明暗，并带一点漂移
@@ -160,9 +163,6 @@ export function createWaterFx(water) {
           float pulse = .62 + .38 * sin(t * 1.5 + p.x * 3.0 + p.y * 2.4);
           float cf = smoothstep(.17, .0, dc) * pulse + .5 * smoothstep(.03, .0, abs(dc - .13 - .035 * sin(t * 1.2 + p.x * 2.0)));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.93, 1., 1.), clamp(cf, 0., 1.) * .5 * A * step(dc, .95));
-          float far = smoothstep(.12, .5, min(ds, dc));
-          float bw = sin(dot(p, vec2(.7, .55)) * 1.35 - t * 1.1 + sin(dot(p, vec2(-.5, .8)) * .8) * 1.2);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.8, .96, 1.), smoothstep(.9, 1., bw) * .5 * far * uWave * A);
         }
       }`});
   wm.material = wmat; fx.mats.push(wmat);
