@@ -34,10 +34,11 @@ with sync_playwright() as p:
       if(fl.on){const rg=w.water.parts.river.group;let m=null;rg.traverse(o=>{if(o.isMesh&&o.name==='river_surface')m=o});const a=m.geometry.attributes.aFlow,pos=m.geometry.attributes.position;let n=0,sx=0,sy=0,sxx=0,sxy=0;
         for(let i=0;i<pos.count;i++){if(a.getZ(i)<.5||pos.getX(i)>0)continue;const z=pos.getZ(i),sv=a.getX(i);n++;sx+=z;sy+=sv;sxx+=z*z;sxy+=z*sv}
         const slope=(n*sxy-sx*sy)/(n*sxx-sx*sx);flowInfo={on:true,mats:fl.mats.length,n,slope};w.setIdle(true);flowInfo.tickOn=w.flowTick(5);w.setIdle(false);flowInfo.tickOff=w.flowTick(6);}
-      // 1.31 水面动画：岸线 / 顶点属性 / 待机开关
+      // 1.31 / 1.32 水面：岸线距离图（海岸 + 河岸）/ 待机开关 / 风格开关（河和海共用 uStyle）
       const wf=w.wfx;let waterInfo={on:wf.on};
-      if(wf.on){let wm=null;w.water.group.traverse(o=>{if(o.isMesh&&o.name==='water')wm=o});const at=wm.geometry.attributes.aWf;let nearShoal=0,nearCliff=0;for(let i=0;i<at.count;i++){if(at.getX(i)<.3)nearShoal++;if(at.getY(i)<.3)nearCliff++}
-        w.setIdle(true);const tOn=w.waterTick(3);const act1=wf.u.uAct.value;w.setIdle(false);const tOff=w.waterTick(4);waterInfo={on:true,seg:wf.stats.segments,nearShoal,nearCliff,tOn,tOff,act1,act0:wf.u.uAct.value,mats:wf.mats.length};}
+      if(wf.on){const tex=wf.u.uSdf.value,d=tex.image.data,N=tex.image.width*tex.image.height;let nearSea=0,nearShoal=0,nearCliff=0,nearRiver=0;for(let k=0;k<N;k++){if(d[k*4]<255*.1)nearSea++;if(d[k*4+1]<255*.1)nearShoal++;if(d[k*4+2]<255*.1)nearCliff++;if(d[k*4+3]<255*.1)nearRiver++}
+        w.setIdle(true);const tOn=w.waterTick(3);const act1=wf.u.uAct.value;w.setIdle(false);const tOff=w.waterTick(4);
+        w.setWaterStyle(2);const st2=wf.u.uStyle.value;w.setWaterStyle(0);waterInfo={on:true,seg:wf.stats.segments,river:wf.stats.river,nearSea,nearShoal,nearCliff,nearRiver,tOn,tOff,act1,act0:wf.u.uAct.value,mats:wf.mats.length,st2,tw:tex.image.width};}
       w.setIdle(false);const lightsOff=cities.every(c=>c.glow.every(m=>!m.visible&&m.material.opacity===0));const puffs=w.scene.children.filter(o=>o.isMesh&&o.visible&&o.renderOrder===5).length;
       w.animate=an;return {hqSingle,lgOk,flowInfo,waterInfo,edges,hq:!!hq,hqDuty:hqOn/hqN,pulses,owned:owned.length,cities:cities.length,normal,busy,none,on,off,both,total,lightsOff,puffs,chim:!!fx.chimney}}''')
     print(r)
@@ -50,7 +51,7 @@ with sync_playwright() as p:
     assert r['hqSingle'], '总部窗灯只有一组且排除了大门玻璃'
     assert r['lgOk'], '大城市窗灯一组 + 两栋附楼窗灯同步、有亮有灭'
     wi = r['waterInfo']
-    if wi['on']: assert wi['seg'] > 100 and wi['nearShoal'] > 50 and wi['nearCliff'] > 50 and wi['tOn'] and not wi['tOff'] and wi['act1'] == 1 and wi['act0'] == 0 and wi['mats'] == 2, ('水面动画：岸线 / aWf / 待机开关', wi)
+    if wi['on']: assert wi['seg'] > 100 and wi['river'] > 100 and wi['nearSea'] > 100 and wi['nearShoal'] > 50 and wi['nearCliff'] > 50 and wi['nearRiver'] > 100 and wi['tOn'] and not wi['tOff'] and wi['act1'] == 1 and wi['act0'] == 0 and wi['mats'] == 2 and wi['st2'] == 2, ('水面：距离图 / 待机开关 / 风格开关', wi)
     fi = r['flowInfo']
     if fi['on']: assert fi['mats'] == 1 and fi['n'] > 1000 and fi['slope'] > 0.3 and fi['tickOn'] and not fi['tickOff'], ('河流流向（种子 1 的左河 s 随 z 变化的斜率）/ 待机动画开关', fi)
     assert r['lightsOff'] and r['puffs'] == 0, '关掉待机动画后灯灭、烟散'

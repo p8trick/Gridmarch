@@ -15,7 +15,7 @@ import {createRiverBridgeRun, createSeaBridgeHead, createSeaBridgeModule, BRIDGE
 import {createDesertRegion, createSwampRegion} from '../art/terrain/desert-swamp/expansion-performance.js';
 import {desertSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {createMountain, setMountainHeight, setMountainOccupied, getMountainStandPoint} from '../art/terrain/mountain/terrain-mountain-performance.js';
-import {createWaterFx} from './water-fx.js';
+import {createWaterFx, WATER_GLSL} from './water-fx.js';
 
 // 方寸战线（Gridmarch）· 单位 × 地形 测试场景（无 DOM，可在 Node 里做结构检查）
 export const S = 1.8 / 4.21;          // 备忘录里的统一缩放：步兵高 4.21 → 1.8
@@ -1261,6 +1261,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
 
   // 1.30 河流流动：河面顶点带「沿河坐标 s / 偏离河中线 n / 是否水面」三个数，着色器里让亮纹沿 s 从上游滑向下游（只动河面，河岸不动；海 / 浅滩暂不动）。
   // 流向：河格连成图；河尾接海 / 浅滩 / 断崖 = 入海口，水往入海口流；没有入海口就从北（z 小）往南流。不改河的几何，只加一个顶点属性 + 克隆的材质。
+  const wfx = createWaterFx(water);   // 1.31 / 1.32 水面着色（海 / 浅滩 / 断崖 + 河共用一张距离图，见 water-fx.js）；放在河流动之前，河的着色器要用它的 uniform
   const flow = {on: false, vis: true, boxes: [], uTime: {value: 0}, mats: []};
   (function setupRiverFlow() {
     const rg = water.parts.river && water.parts.river.group; if (!rg) return;
@@ -1315,20 +1316,24 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       const mat = m.material.clone(); mat.userData.flow = true;
       mat.onBeforeCompile = sh => {
         sh.uniforms.uTime = flow.uTime;
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nvarying vec3 vFlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlow = aFlow;');
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vFlow;')
+        for (const k of ['uSdf', 'uBox', 'uStyle', 'uWave']) sh.uniforms[k] = wfx.u[k];
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nvarying vec3 vFlow;\nvarying vec3 vWP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlow = aFlow;\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vFlow;\nvarying vec3 vWP;\n' + WATER_GLSL)
           .replace('#include <color_fragment>', `#include <color_fragment>
           if (vFlow.z > .5) {
             float s = vFlow.x, n = vFlow.y;
-            // 顺流方向拉长的流线：横向（n）是细纹，纵向（s）一段亮一段暗，整体随时间往 s 增大（下游）方向滑
-            float lane1 = sin(n * 8.5 + sin(s * .8) * 1.4), env1 = sin(s * 1.5 - uTime * 1.8 + n * 1.6);
-            float lane2 = sin(n * 13.0 - sin(s * 1.1 + 2.0) * 1.2), env2 = sin(s * 2.3 - uTime * 2.7 + n * 2.2);
-            float st = smoothstep(.72, .98, lane1) * smoothstep(.1, .85, env1) + .7 * smoothstep(.8, .99, lane2) * smoothstep(.15, .9, env2);
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.9, .98, 1.), clamp(st, 0., 1.) * .42);
-            diffuseColor.rgb *= .97 + .035 * env1;
+            if (uStyle > .5) diffuseColor.rgb = wModern(vWP.xz, uTime, wSdf(vWP.xz), 1., s, n);   // 1.32 现代河水：浅、亮、强流向（见 water-fx.js）
+            else {
+              // 顺流方向拉长的流线：横向（n）是细纹，纵向（s）一段亮一段暗，整体随时间往 s 增大（下游）方向滑
+              float lane1 = sin(n * 8.5 + sin(s * .8) * 1.4), env1 = sin(s * 1.5 - uTime * 1.8 + n * 1.6);
+              float lane2 = sin(n * 13.0 - sin(s * 1.1 + 2.0) * 1.2), env2 = sin(s * 2.3 - uTime * 2.7 + n * 2.2);
+              float st = smoothstep(.72, .98, lane1) * smoothstep(.1, .85, env1) + .7 * smoothstep(.8, .99, lane2) * smoothstep(.15, .9, env2);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.9, .98, 1.), clamp(st, 0., 1.) * .42);
+              diffuseColor.rgb *= .97 + .035 * env1;
+            }
           }`);
       };
-      mat.customProgramCacheKey = () => 'riverflow2';
+      mat.customProgramCacheKey = () => 'riverflow3';
       m.material = mat; flow.mats.push(mat);
       m.geometry.computeBoundingBox(); flow.boxes.push(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld.identity()));
     });
@@ -1337,9 +1342,9 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // 由 main.js 约 30 帧/秒调用：河在镜头里且待机动画开着才返回 true（= 这一帧要重画）；没有河 / 河在屏幕外时仍然按需渲染
   function flowTick(t) { if (!flow.on || !state.idle || !flow.vis) return false; flow.uTime.value = t; return true; }
   // 1.31 海 / 浅滩 / 断崖水面动画（着色器，见 water-fx.js）。waterTick 由 main.js 约 20 帧/秒调用：水在镜头里且待机动画开着才返回 true
-  const wfx = createWaterFx(water);
   function waterTick(t) { wfx.u.uTime.value = t; return wfx.on && state.idle && wfx.vis; }
   function setWaves(on) { wfx.u.uWave.value = on ? 1 : 0; }
+  function setWaterStyle(i) { wfx.u.uStyle.value = i; }   // 0 经典 1 现代·平滑 2 现代·卡通（河和海一起）
 
   // 单位级视锥剔除 + 网格级视锥剔除开关
   const _f = new THREE.Frustum(), _m = new THREE.Matrix4(), _s = new THREE.Sphere();
@@ -1427,7 +1432,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, closeDoors, loadInto, unloadFrom, setThreat, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
-    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, setWaves, wfx, setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
+    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, setWaves, setWaterStyle, wfx, setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
     beforeRender() { syncInfantryBatches(); },   // 渲染前：把反坦克兵占位的世界变换同步给批量绘制
     apply(camAngle) { state.camA = camAngle; state.viewQuarter = (((Math.round((camAngle - .08 * Math.PI) / (Math.PI / 2))) % 4) + 4) % 4; if (state.sandbox !== lastSand || state.mtnK !== lastMtnK || state.floorTint !== lastTint) rebuildBoard(); syncMountains(); applyUnits(); rings.visible = state.rings && state.units; return refreshTrees(camAngle); },
     stats() {

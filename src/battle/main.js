@@ -63,6 +63,8 @@ export async function mountBattle(host, stage, opts = {}) {
     <li><button class="item" data-act="hptuck"><span class="txt"><span class="main" data-i18n="menu.hpTuck">血量角标左移</span><span class="pst" id="pTuckSt">40%</span></span></button></li>
     <li><button class="item" data-act="idle"><span class="txt"><span class="main" data-i18n="menu.idleAnim">待机动画</span><span class="pst" id="pIdleSt">开</span></span></button></li>
     <li class="pnote" data-i18n="menu.idleNote">单位原地呼吸、偶尔转头，炮塔缓扫，车辆排气冒烟；约 15 帧/秒，会多耗一些电。已行动的单位静止，移动 / 战斗时暂停</li>
+    <li><button class="item" data-act="wstyle"><span class="txt"><span class="main" data-i18n="menu.wstyle">水面风格</span><span class="pst" id="pWStyleSt">现代·卡通</span></span></button></li>
+    <li class="pnote" data-i18n="menu.wstyleNote">经典：原来的格子水面；现代·平滑 / 现代·卡通：整片水面实时流动，河更浅更亮、流向更强。海 / 河在镜头里时约 20~30 帧/秒重画，现代风格每个像素算得更多，更耗电</li>
     <li><button class="item" data-act="waves"><span class="txt"><span class="main" data-i18n="menu.waves">海浪推进</span><span class="pst" id="pWaveSt">关</span></span></button></li>
     <li class="pnote" data-i18n="menu.wavesNote">在待机动画的基础上，远海面多一层斜向缓缓推进的浪峰线；海 / 浅滩 / 断崖的闪光、潮汐、崖脚白沫跟着「待机动画」走。水在镜头里时约 20 帧/秒，更耗电</li>
     <li class="pnote" data-i18n="menu.tuckNote">角标左边压进模型的量（占角标宽度）：0% = 角标整块在模型右下角外面，数值越大越贴向模型。点一下换下一档</li>
@@ -709,12 +711,16 @@ canimRender();
 const IDLE_KEY = 'gridmarch.idleAnim';
 let idleOn = true; try { idleOn = localStorage.getItem(IDLE_KEY) !== '0'; } catch (e) {}
 if (/[?&]idle=0\b/.test(location.search)) idleOn = false;   // 冒烟测试用：软件渲染下持续出帧太慢，旧测试都带 &idle=0
+const WSTYLE_KEY = 'gridmarch.waterStyle';   // 0 经典 1 现代·平滑 2 现代·卡通（默认 2）
+let wstyle = 2; try { const v = localStorage.getItem(WSTYLE_KEY); if (v === '0' || v === '1' || v === '2') wstyle = +v; } catch (e) {}
+function wstyleRender() { $('pWStyleSt').textContent = tr(['menu.wsClassic', 'menu.wsSmooth', 'menu.wsCel'][wstyle]); $('pWStyleSt').classList.toggle('on', wstyle > 0); world.setWaterStyle(wstyle); mark(); }
 const WAVE_KEY = 'gridmarch.seaWaves';
 let wavesOn = false; try { wavesOn = localStorage.getItem(WAVE_KEY) === '1'; } catch (e) {}
 function wavesRender() { $('pWaveSt').textContent = tr(wavesOn ? 'menu.on' : 'menu.off'); $('pWaveSt').classList.toggle('on', wavesOn); world.setWaves(wavesOn); mark(); }
 function idleRender() { $('pIdleSt').textContent = tr(idleOn ? 'menu.on' : 'menu.off'); $('pIdleSt').classList.toggle('on', idleOn); world.setIdle(idleOn); mark(); }
 idleRender();
 wavesRender();
+wstyleRender();
 // 血量角标左移（0.75；0.76 改成 0 / 25 / 40 / 50%，默认 40%——再大就贴到脚上了）：轮换，存 localStorage gridmarch.hpTuck；视距超过 9 格时角标按 视距/9 放大，屏幕上保持 9 格时的大小
 const TUCK_KEY = 'gridmarch.hpTuck', TUCKS = [0, 25, 40, 50];
 let tuckPct = 40; try { const v = +localStorage.getItem(TUCK_KEY); if (TUCKS.includes(v) && localStorage.getItem(TUCK_KEY) !== null) tuckPct = v; } catch (e) {}
@@ -735,6 +741,7 @@ pause.addEventListener('click', e => {
   else if (a === 'back') setPage('main');
   else if (a === 'disband') { pause.hidden = true; startDisband(); }
   else if (a === 'surrender') { pause.hidden = true; askConfirm(tr('confirm.surrender.title'), tr('confirm.surrender.body'), tr('confirm.surrender.ok'), () => { clearSave(); unmountBattle(); if (opts.onExit) opts.onExit(); }); }
+  else if (a === 'wstyle') { wstyle = (wstyle + 1) % 3; try { localStorage.setItem(WSTYLE_KEY, String(wstyle)); } catch (e) {} wstyleRender(); }
   else if (a === 'waves') { wavesOn = !wavesOn; try { localStorage.setItem(WAVE_KEY, wavesOn ? '1' : '0'); } catch (e) {} wavesRender(); }
   else if (a === 'idle') { idleOn = !idleOn; try { localStorage.setItem(IDLE_KEY, idleOn ? '1' : '0'); } catch (e) {} idleRender(); }
   else if (a === 'canim') { combatOn = !combatOn; try { localStorage.setItem(CANIM_KEY, combatOn ? '1' : '0'); } catch (e) {} canimRender(); }
