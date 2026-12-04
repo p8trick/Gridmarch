@@ -2,10 +2,10 @@ import * as T from 'three';
 import {createSoldier as original} from './soldier-v5_2.js';
 import {applyBootProfileToSource} from './boot-profile.js';
 const V=a=>new T.Vector3(...a);
-export function createSoldier({bootProfile='legacy',wristProfile='legacy',factionSupport=false}={}){
+export function createSoldier({bootProfile='legacy',wristProfile='legacy',factionSupport=false,detail=0}={}){   // 1.35 detail：细节等级 0 / 1 / 2（见 soldier-v5_2.js）；≥1 时军靴是简化方块，不能套 B1 军靴轮廓（它要求每圈 8 个顶点的原始放样）
  if(!['legacy','W1','W2'].includes(wristProfile))throw Error('Unknown wrist profile: '+wristProfile);
- const source=original(),root=new T.Group();root.name='Infantry_V6_7';
- if(bootProfile==='B1')applyBootProfileToSource(source);
+ const source=original({detail}),root=new T.Group();root.name='Infantry_V6_7';
+ if(bootProfile==='B1'){if(!detail)applyBootProfileToSource(source);}
  else if(bootProfile!=='legacy')throw Error('Unknown boot profile: '+bootProfile);
  source.updateMatrixWorld(true);
  const joints={};

@@ -4,6 +4,9 @@ import * as THREE from 'three';
 export function createSoldier(options={}) {
  const root=new THREE.Group();root.name='Infantry_V5_2';
  const seed=options.seed??31;
+ // 1.35 细节等级：0 = 原样（默认，输出与以前逐位相同）；1 = 精简（倒角盒子变成 12 面方块、圆柱 / 管 / 球 / 头盔带减段、拉伸件不做倒角）；2 = 更精简（再丢掉小于 0.07 的小零件）。
+ // 只给战场里「缩小了看」的低细节版本用；坐标、关节、材质桶、颜色规则都不变。
+ const detail=options.detail|0;
  const material=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.86,flatShading:true,...extra});
  const M={cloth:material('#ffffff',{vertexColors:true}),sand:material('#b8a87d'),rim:material('#8e835f'),olive:material('#797956'),web:material('#918967'),dark:material('#444739'),skin:material('#f4be8c'),skinSide:material('#e3ac7e'),nose:material('#e8af7e'),black:material('#282d29'),boot:material('#484438'),sole:material('#292b26'),gun:material('#242c32',{metalness:.25,roughness:.65}),gunEdge:material('#39434a',{metalness:.3}),eye:material('#242b2d'),camoWeb:material('#fff',{vertexColors:true})};
  const colors=['#b5a57c','#b5a57c','#c1b187','#8a8963','#777e5b','#99946d'].map(c=>new THREE.Color(c));
@@ -15,23 +18,23 @@ export function createSoldier(options={}) {
  // A chamfered rectangular cross-section, wound counter-clockwise viewed from above.
  function outline(w,d,b=.05,z=0,x=0){b=Math.min(b,w*.4,d*.4);return [[-w/2+b,d/2],[w/2-b,d/2],[w/2,d/2-b],[w/2,-d/2+b],[w/2-b,-d/2],[-w/2+b,-d/2],[-w/2,-d/2+b],[-w/2,d/2-b]].map(p=>[p[0]+x,p[1]+z]);}
  function loft(rings){let pts=[],ids=[],N=8;rings.forEach(r=>outline(r.w,r.d,r.b??.07,r.z??0,r.x??0).forEach(p=>pts.push(p[0],r.y,p[1])));for(let j=0;j<rings.length-1;j++)for(let i=0;i<N;i++){let a=j*N+i,b=j*N+(i+1)%N,c=b+N,d=a+N;ids.push(a,b,d,b,c,d);}for(let i=1;i<7;i++){ids.push(0,i+1,i);let t=(rings.length-1)*8;ids.push(t,t+i,t+i+1);}return geometry(pts,ids);}
- function bevel(w,h,d,b=.03){b=Math.min(b,w*.28,h*.28,d*.28);return loft([{y:-h/2,w:w-2*b,d:d-2*b,b:b*.4},{y:-h/2+b,w,d,b},{y:h/2-b,w,d,b},{y:h/2,w:w-2*b,d:d-2*b,b:b*.4}]);}
- function box(p,pos,size,m=M.cloth,b=.03,name=''){return mesh(bevel(...size,b),m,p,pos,name);}
- function rod(p,a,b,r1,r2,m=M.dark,n=8){let A=v(a),B=v(b),D=B.clone().sub(A);let o=mesh(new THREE.CylinderGeometry(r2,r1,D.length(),n),m,p,A.add(B).multiplyScalar(.5).toArray());o.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),D.normalize());return o;}
+ function bevel(w,h,d,b=.03){if(detail>=1)return new THREE.BoxGeometry(w,h,d);b=Math.min(b,w*.28,h*.28,d*.28);return loft([{y:-h/2,w:w-2*b,d:d-2*b,b:b*.4},{y:-h/2+b,w,d,b},{y:h/2-b,w,d,b},{y:h/2,w:w-2*b,d:d-2*b,b:b*.4}]);}
+ function box(p,pos,size,m=M.cloth,b=.03,name=''){if(detail>=2&&Math.max(...size)<.07&&!name)return new THREE.Object3D();return mesh(bevel(...size,b),m,p,pos,name);}
+ function rod(p,a,b,r1,r2,m=M.dark,n=8){if(detail)n=Math.max(4,detail>=2?Math.ceil(n/2):Math.ceil(n*.75));let A=v(a),B=v(b),D=B.clone().sub(A);let o=mesh(new THREE.CylinderGeometry(r2,r1,D.length(),n),m,p,A.add(B).multiplyScalar(.5).toArray());o.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),D.normalize());return o;}
  function strap(p,points,width,thick=.035,m=M.web){for(let i=1;i<points.length;i++){let a=v(points[i-1]),b=v(points[i]),d=b.clone().sub(a);let o=box(p,a.add(b).multiplyScalar(.5).toArray(),[width,d.length()+.02,thick],m,.008);o.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());}}
  // Extruded profiles retain actual openings in the stock, sight and rails.
- function profile(points,depth,m,parent,pos=[0,0,0],holes=[],name=''){let sh=new THREE.Shape();points.forEach((q,i)=>i?sh.lineTo(...q):sh.moveTo(...q));sh.closePath();for(const poly of holes){let h=new THREE.Path();poly.forEach((q,i)=>i?h.lineTo(...q):h.moveTo(...q));h.closePath();sh.holes.push(h);}let geo=new THREE.ExtrudeGeometry(sh,{depth,steps:1,bevelEnabled:true,bevelThickness:.004,bevelSize:.004,bevelSegments:1,curveSegments:1});geo.translate(0,0,-depth/2);return mesh(geo,m,parent,pos,name);}
- function rounded(p,pos,size,m,name=''){let o=mesh(new THREE.IcosahedronGeometry(1,1),m,p,pos,name);o.scale.set(...size);return o;}
- function tube(p,points,r,m,name=''){return mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(v)),8,r,7,false),m,p,[0,0,0],name);}
+ function profile(points,depth,m,parent,pos=[0,0,0],holes=[],name=''){let sh=new THREE.Shape();points.forEach((q,i)=>i?sh.lineTo(...q):sh.moveTo(...q));sh.closePath();for(const poly of holes){let h=new THREE.Path();poly.forEach((q,i)=>i?h.lineTo(...q):h.moveTo(...q));h.closePath();sh.holes.push(h);}let geo=new THREE.ExtrudeGeometry(sh,{depth,steps:1,bevelEnabled:detail<1,bevelThickness:.004,bevelSize:.004,bevelSegments:1,curveSegments:1});geo.translate(0,0,-depth/2);return mesh(geo,m,parent,pos,name);}
+ function rounded(p,pos,size,m,name=''){let o=mesh(new THREE.IcosahedronGeometry(1,detail>=1?0:1),m,p,pos,name);o.scale.set(...size);return o;}
+ function tube(p,points,r,m,name=''){return mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(v)),detail>=2?3:detail?5:8,r,detail>=2?4:detail?5:7,false),m,p,[0,0,0],name);}
  // Cross-sections follow the bent garment, preserving elbow and shoulder volume.
  function sleeve(p,points,radii,name,m=M.cloth,depth=.9){let pts=[],ids=[],N=8;points.forEach((q,i)=>{let tangent=v(points[Math.min(i+1,points.length-1)]).sub(v(points[Math.max(0,i-1)])).normalize(),u=new THREE.Vector3(0,0,1).cross(tangent).normalize(),w=tangent.clone().cross(u).normalize();for(let j=0;j<N;j++){let ang=(j+.5)/N*Math.PI*2;let a=v(q).addScaledVector(u,Math.cos(ang)*radii[i]).addScaledVector(w,Math.sin(ang)*radii[i]*depth);pts.push(...a.toArray());}});for(let i=0;i<points.length-1;i++)for(let j=0;j<N;j++){let a=i*N+j,b=i*N+(j+1)%N,c=b+N,d=a+N;ids.push(a,b,d,b,c,d);}let t=(points.length-1)*N;for(let i=1;i<N-1;i++)ids.push(0,i+1,i,t,t+i,t+i+1);return mesh(geometry(pts,ids),m,p,[0,0,0],name);}
  // Broad polygon camouflage assigned in model space; no repeated bitmap bands.
  function hash(x,y,z){let t=Math.sin(x*127.1+y*311.7+z*74.7+seed*13.31)*43758.5453;return t-Math.floor(t);}
- function paint(g,worldMatrix,tint=1){let src=g.index?g.toNonIndexed():g,attr=src.attributes.position,out=[],cols=[],inverse=worldMatrix.clone().invert(),cell=.285;const cache=new Map();
+ function paint(g,worldMatrix,tint=1){let src=g.index?g.toNonIndexed():g,attr=src.attributes.position,out=[],cols=[],inverse=worldMatrix.clone().invert(),camoK=detail>=2?1.9:detail?1.35:1,cell=.285*camoK;const cache=new Map();   // 低细节版迷彩色块放大一点（色块少了，切出来的三角形也少）
  function seedAt(x,y,z){let key=x+','+y+','+z;if(!cache.has(key))cache.set(key,{p:new THREE.Vector3((x+.18+.64*hash(x,y,z))*cell,(y+.18+.64*hash(y,z,x))*cell,(z+.18+.64*hash(z,x,y))*cell),color:colors[Math.floor(hash(x+17,y+8,z-9)*colors.length)].clone().multiplyScalar(tint)});return cache.get(key);}
  function emit(poly,color){if(poly.length<3)return;for(let i=1;i<poly.length-1;i++){let A=poly[0],B=poly[i],C=poly[i+1];if(B.clone().sub(A).cross(C.clone().sub(A)).lengthSq()<1e-14)continue;for(const q of [A,B,C]){let local=q.clone().applyMatrix4(inverse);out.push(...local.toArray());cols.push(color.r,color.g,color.b);}}}
  function clip(poly,n,k){let ret=[];for(let i=0;i<poly.length;i++){let A=poly[i],B=poly[(i+1)%poly.length],da=A.dot(n)-k,db=B.dot(n)-k;let ina=da<=1e-9,inb=db<=1e-9;if(ina)ret.push(A);if(ina!==inb)ret.push(A.clone().lerp(B,da/(da-db)));}return ret;}
- function tri(A,B,C,level=0){if(Math.max(A.distanceTo(B),B.distanceTo(C),C.distanceTo(A))>.32&&level<4){let AB=A.clone().lerp(B,.5),BC=B.clone().lerp(C,.5),CA=C.clone().lerp(A,.5);tri(A,AB,CA,level+1);tri(AB,B,BC,level+1);tri(CA,BC,C,level+1);tri(AB,BC,CA,level+1);return;}let q=A.clone().add(B).add(C).multiplyScalar(1/3),ix=Math.floor(q.x/cell),iy=Math.floor(q.y/cell),iz=Math.floor(q.z/cell),seeds=[];for(let x=ix-1;x<=ix+1;x++)for(let y=iy-1;y<=iy+1;y++)for(let z=iz-1;z<=iz+1;z++)seeds.push(seedAt(x,y,z));let near=Math.min(...seeds.map(s=>s.p.distanceTo(q))),rad=Math.max(A.distanceTo(q),B.distanceTo(q),C.distanceTo(q));
+ function tri(A,B,C,level=0){if(Math.max(A.distanceTo(B),B.distanceTo(C),C.distanceTo(A))>.32*camoK&&level<4){let AB=A.clone().lerp(B,.5),BC=B.clone().lerp(C,.5),CA=C.clone().lerp(A,.5);tri(A,AB,CA,level+1);tri(AB,B,BC,level+1);tri(CA,BC,C,level+1);tri(AB,BC,CA,level+1);return;}let q=A.clone().add(B).add(C).multiplyScalar(1/3),ix=Math.floor(q.x/cell),iy=Math.floor(q.y/cell),iz=Math.floor(q.z/cell),seeds=[];for(let x=ix-1;x<=ix+1;x++)for(let y=iy-1;y<=iy+1;y++)for(let z=iz-1;z<=iz+1;z++)seeds.push(seedAt(x,y,z));let near=Math.min(...seeds.map(s=>s.p.distanceTo(q))),rad=Math.max(A.distanceTo(q),B.distanceTo(q),C.distanceTo(q));
  for(const owner of seeds){if(owner.p.distanceTo(q)>near+2*rad)continue;let poly=[A,B,C];for(const other of seeds){if(other===owner)continue;let n=other.p.clone().sub(owner.p),k=(other.p.lengthSq()-owner.p.lengthSq())*.5;poly=clip(poly,n,k);if(poly.length<3)break;}emit(poly,owner.color);}}
  for(let i=0;i<attr.count;i+=3)tri(new THREE.Vector3().fromBufferAttribute(attr,i).applyMatrix4(worldMatrix),new THREE.Vector3().fromBufferAttribute(attr,i+1).applyMatrix4(worldMatrix),new THREE.Vector3().fromBufferAttribute(attr,i+2).applyMatrix4(worldMatrix));let ng=geometry(out);ng.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));return ng;
  }
@@ -81,11 +84,11 @@ export function createSoldier(options={}) {
  for(let i=0;i<N;i++){let a=(i+.5)/N*Math.PI*2,b=(i+1.5)/N*Math.PI*2;let ya=3.43+.22*Math.max(0,Math.cos(a))+.035*Math.max(0,-Math.cos(a)),yb=3.43+.22*Math.max(0,Math.cos(b))+.035*Math.max(0,-Math.cos(b));rod(head,[Math.sin(a)*.613,ya,Math.cos(a)*.514-.035],[Math.sin(b)*.613,yb,Math.cos(b)*.514-.035],.018,.018,M.rim,5);}
  // Fabric helmet band, rails, front mounting bracket and rear retention block.
  // A continuous thin band follows the shell rather than overlapping tangent boxes.
- {let pts=[],ids=[],segments=64;for(let layer=0;layer<4;layer++){let y=layer%2?3.76:3.68,offset=layer<2?.005:.019;
+ {let pts=[],ids=[],segments=detail>=2?16:detail?32:64,S=segments;for(let layer=0;layer<4;layer++){let y=layer%2?3.76:3.68,offset=layer<2?.005:.019;
   for(let i=0;i<segments;i++){let angle=i/segments*Math.PI*2,dir=new THREE.Vector3(Math.sin(angle),0,Math.cos(angle)),origin=new THREE.Vector3(0,y,-.035),ray=new THREE.Ray(origin,dir),hit=new THREE.Vector3(),r=0;
    for(let k=0;k<hi.length;k+=3){let tri=hi.slice(k,k+3).map(j=>new THREE.Vector3(...hp.slice(j*3,j*3+3)));if(ray.intersectTriangle(...tri,false,hit))r=Math.max(r,hit.distanceTo(origin));}
    pts.push(dir.x*(r+offset),y,-.035+dir.z*(r+offset));}}
-  for(let i=0;i<segments;i++){let j=(i+1)%segments;for(let [a,b,c,d] of [[i,j,j+segments,i+segments],[i+128,i+192,j+192,j+128],[i,i+128,j+128,j],[i+64,j+64,j+192,i+192]])ids.push(a,c,b,a,d,c);}
+  for(let i=0;i<segments;i++){let j=(i+1)%segments;for(let [a,b,c,d] of [[i,j,j+S,i+S],[i+2*S,i+3*S,j+3*S,j+2*S],[i,i+2*S,j+2*S,j],[i+S,j+S,j+3*S,i+3*S]])ids.push(a,c,b,a,d,c);}
   mesh(geometry(pts,ids),M.rim,head,[0,0,0],'helmet_fitted_band');}
  box(head,[0,3.79,.509],[.18,.31,.052],M.black,.012,'night_vision_mount');box(head,[0,3.81,.546],[.127,.232,.031],M.gun,.009);for(let s of [-1,1]){box(head,[s*.104,3.77,.51],[.047,.13,.044],M.dark,.013,'mount_side_lug');box(head,[s*.105,3.78,.538],[.022,.045,.018],M.gunEdge,.004);}box(head,[0,4.195,-.035],[.19,.022,.12],M.dark,.004);
  // Intersect the actual faceted shell in head-local coordinates, so rail ends
@@ -96,7 +99,7 @@ export function createSoldier(options={}) {
   let u=((bz-cz)*(y-cy)+(cy-by)*(z-cz))/den,w=((cz-az)*(y-cy)+(ay-cy)*(z-cz))/den,t=1-u-w;
   if(Math.min(u,w,t)>=-1e-6)best=Math.max(best,s*(u*hp[A]+w*hp[B]+t*hp[C]));}return best;}
  function conformRail(o,s){o.updateMatrix();let src=o.geometry.clone().applyMatrix4(o.matrix).toNonIndexed(),a=src.attributes.position,out=[];
-  function emit(A,B,C,n=0){if(n<4&&Math.max(A.distanceTo(B),B.distanceTo(C),C.distanceTo(A))>.075){let AB=A.clone().lerp(B,.5),BC=B.clone().lerp(C,.5),CA=C.clone().lerp(A,.5);emit(A,AB,CA,n+1);emit(AB,B,BC,n+1);emit(CA,BC,C,n+1);emit(AB,BC,CA,n+1);return;}
+  function emit(A,B,C,n=0){if(n<4&&Math.max(A.distanceTo(B),B.distanceTo(C),C.distanceTo(A))>.075*(detail>=2?3.3:detail?2:1)){let AB=A.clone().lerp(B,.5),BC=B.clone().lerp(C,.5),CA=C.clone().lerp(A,.5);emit(A,AB,CA,n+1);emit(AB,B,BC,n+1);emit(CA,BC,C,n+1);emit(AB,BC,CA,n+1);return;}
    for(let p of [A,B,C])out.push(s*(helmetX(p.y,p.z,s)+.040+(s*p.x-.576)),p.y,p.z);}
   for(let i=0;i<a.count;i+=3)emit(new THREE.Vector3().fromBufferAttribute(a,i),new THREE.Vector3().fromBufferAttribute(a,i+1),new THREE.Vector3().fromBufferAttribute(a,i+2));
   o.geometry.dispose();src.dispose();o.geometry=geometry(out);o.position.set(0,0,0);o.rotation.set(0,0,0);}

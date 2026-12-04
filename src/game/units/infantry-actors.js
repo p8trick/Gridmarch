@@ -9,6 +9,7 @@ import {createInfantryBatch} from '../../art/units/infantry/infantry-batch.js';
 import {createInfantryFire} from '../../art/units/infantry/infantry-fire.js';
 import {prepareAntiTankPerformance, createPerformanceAntiTank, createPerformanceAntiTankFire} from '../../art/units/infantry/anti-tank-performance.js';
 import {createAntiTankBatch} from '../../art/units/infantry/anti-tank-batch.js';
+import {setUnitLod} from '../../art/units/infantry/infantry-lod.js';
 
 const CAPACITY = 80;   // 每类最多同屏 80 个（0.88：每方单位上限 40 × 两方，最坏情况全是同一类步兵；批的容量超出会抛 'Capacity exceeded'，0.87 及以前是 24，造到约 20 个步兵就红色横幅报错）
 const batches = {}, actors = [], pool = {}; let sceneRef = null, prepared = false;   // pool：被拿掉的单位的 actor 留着复用（见 releaseInfantryActor）
@@ -24,6 +25,10 @@ const batchFor = kind => {
   return batches[kind];
 };
 const shown = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+// 1.35 细节等级：全体步兵（含空闲池里的）一起切；新造的单位先按 0 级加进批（批要求同一批的单位资源一致），再切到当前等级
+let lodLevel = 0;
+export function setInfantryLod(level) { if (level === lodLevel) return; lodLevel = level; for (const a of actors) setUnitLod(a.unit, a.key.startsWith('at') ? 'at' : 'basic', level); }
+export const infantryLod = () => lodLevel;
 export function syncInfantryBatches() {
   for (const a of actors) { if (a.released) { a.unit.visible = false; continue; } a.root.updateWorldMatrix(true, false); a.root.matrixWorld.decompose(a.unit.position, a.unit.quaternion, a.unit.scale); a.unit.visible = shown(a.root); }
   for (const b of Object.values(batches)) b.sync();
@@ -69,5 +74,5 @@ export function createInfantryActor(team, type = 'basic') {
     },
   };
   actor.tris = 0; unit.traverse(o => { if (o.isMesh && shown(o)) { const g = o.geometry; actor.tris += (g.index ? g.index.count : g.attributes.position.count) / 3; } });   // 待机可见三角形（不含特效）
-  actors.push(actor); return actor;
+  actors.push(actor); if (lodLevel) setUnitLod(unit, at ? 'at' : 'basic', lodLevel); return actor;
 }

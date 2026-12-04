@@ -65,6 +65,8 @@ export async function mountBattle(host, stage, opts = {}) {
     <li class="pnote" data-i18n="menu.idleNote">单位原地呼吸、偶尔转头，炮塔缓扫，车辆排气冒烟；约 15 帧/秒，会多耗一些电。已行动的单位静止，移动 / 战斗时暂停</li>
     <li><button class="item" data-act="wstyle"><span class="txt"><span class="main" data-i18n="menu.wstyle">水面风格</span><span class="pst" id="pWStyleSt">卡通</span></span></button></li>
     <li class="pnote" data-i18n="menu.wstyleNote">平滑：柔和渐变；卡通：分层色阶、硬边白沫。整片水面实时流动，河更浅、流向更强。海 / 河在镜头里时约 20~30 帧/秒重画，每个像素算得比较多，更耗电</li>
+    <li><button class="item" data-act="ulod"><span class="txt"><span class="main" data-i18n="menu.ulod">单位细节</span><span class="pst" id="pULodSt">自动</span></span></button></li>
+    <li class="pnote" data-i18n="menu.ulodNote">自动：镜头拉远后步兵自动换成面数更少的版本（约 5 格以上 −60%，8.5 格以上 −70%），拉近时用完整模型；最高：始终完整模型；最低：始终最精简。省电、省帧率，外观几乎看不出区别</li>
     <li class="pnote" data-i18n="menu.tuckNote">角标左边压进模型的量（占角标宽度）：0% = 角标整块在模型右下角外面，数值越大越贴向模型。点一下换下一档</li>
     <li><button class="item" data-act="fps"><span class="txt"><span class="main" data-i18n="menu.fps">帧率显示</span><span class="pst" id="pFpsSt">关</span></span></button></li>
     <li class="pnote" data-i18n-html="menu.fpsNote">右上角菜单按钮右侧的小标：<i class="g">绿 ≥50</i> <i class="y">黄 40–49</i> <i class="o">橙 30–39</i> <i class="r">红 &lt;30</i> <i class="n">灰 = 画面静止（按需渲染，不出帧）</i></li>
@@ -709,12 +711,25 @@ canimRender();
 const IDLE_KEY = 'gridmarch.idleAnim';
 let idleOn = true; try { idleOn = localStorage.getItem(IDLE_KEY) !== '0'; } catch (e) {}
 if (/[?&]idle=0\b/.test(location.search)) idleOn = false;   // 冒烟测试用：软件渲染下持续出帧太慢，旧测试都带 &idle=0
+const ULOD_KEY = 'gridmarch.unitLod';   // auto | 0 最高 | 2 最低（1.35）
+let ulodMode = 'auto'; try { const v = localStorage.getItem(ULOD_KEY); if (v === 'auto' || v === '0' || v === '2') ulodMode = v; } catch (e) {}
+let ulodLevel = 0;
+function pickLod() {   // 按「步兵在屏幕上有多大」分档（正交相机，屏幕各处一样大，所以只看缩放）：约 5 格以上 1 级、8.5 格以上 2 级，各留 ±0.3 格的滞后
+  if (ulodMode !== 'auto') return +ulodMode;
+  const c = cam.cells;
+  if (ulodLevel === 0) return c > 5.3 ? (c > 8.8 ? 2 : 1) : 0;
+  if (ulodLevel === 1) return c < 4.7 ? 0 : c > 8.8 ? 2 : 1;
+  return c < 8.2 ? (c < 4.7 ? 0 : 1) : 2;
+}
+function applyLod() { const L = pickLod(); if (L !== ulodLevel) { ulodLevel = L; world.setUnitLod(L); mark(); } }
+function ulodRender() { $('pULodSt').textContent = tr(ulodMode === 'auto' ? 'menu.ulodAuto' : ulodMode === '0' ? 'menu.ulodHigh' : 'menu.ulodLow'); $('pULodSt').classList.toggle('on', ulodMode !== '0'); applyLod(); }
 const WSTYLE_KEY = 'gridmarch.waterStyle';   // 1 平滑 2 卡通（默认 2；1.33 以前存过的 0 = 经典已退役，按 2 处理）
 let wstyle = 2; try { const v = localStorage.getItem(WSTYLE_KEY); if (v === '1' || v === '2') wstyle = +v; } catch (e) {}
 function wstyleRender() { $('pWStyleSt').textContent = tr(wstyle === 1 ? 'menu.wsSmooth' : 'menu.wsCel'); $('pWStyleSt').classList.toggle('on', true); world.setWaterStyle(wstyle); mark(); }
 function idleRender() { $('pIdleSt').textContent = tr(idleOn ? 'menu.on' : 'menu.off'); $('pIdleSt').classList.toggle('on', idleOn); world.setIdle(idleOn); mark(); }
 idleRender();
 wstyleRender();
+ulodRender();
 // 血量角标左移（0.75；0.76 改成 0 / 25 / 40 / 50%，默认 40%——再大就贴到脚上了）：轮换，存 localStorage gridmarch.hpTuck；视距超过 9 格时角标按 视距/9 放大，屏幕上保持 9 格时的大小
 const TUCK_KEY = 'gridmarch.hpTuck', TUCKS = [0, 25, 40, 50];
 let tuckPct = 40; try { const v = +localStorage.getItem(TUCK_KEY); if (TUCKS.includes(v) && localStorage.getItem(TUCK_KEY) !== null) tuckPct = v; } catch (e) {}
@@ -735,6 +750,7 @@ pause.addEventListener('click', e => {
   else if (a === 'back') setPage('main');
   else if (a === 'disband') { pause.hidden = true; startDisband(); }
   else if (a === 'surrender') { pause.hidden = true; askConfirm(tr('confirm.surrender.title'), tr('confirm.surrender.body'), tr('confirm.surrender.ok'), () => { clearSave(); unmountBattle(); if (opts.onExit) opts.onExit(); }); }
+  else if (a === 'ulod') { ulodMode = ulodMode === 'auto' ? '0' : ulodMode === '0' ? '2' : 'auto'; try { localStorage.setItem(ULOD_KEY, ulodMode); } catch (e) {} ulodRender(); }
   else if (a === 'wstyle') { wstyle = wstyle === 1 ? 2 : 1; try { localStorage.setItem(WSTYLE_KEY, String(wstyle)); } catch (e) {} wstyleRender(); }
   else if (a === 'idle') { idleOn = !idleOn; try { localStorage.setItem(IDLE_KEY, idleOn ? '1' : '0'); } catch (e) {} idleRender(); }
   else if (a === 'canim') { combatOn = !combatOn; try { localStorage.setItem(CANIM_KEY, combatOn ? '1' : '0'); } catch (e) {} canimRender(); }
@@ -791,6 +807,7 @@ function loop(now) {
   raf = requestAnimationFrame(loop);
   const dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
   let camChanged = cam.update(dt);
+  if (camChanged) applyLod();   // 1.35 缩放变了才重新选步兵细节等级
   if (!orbitOn) orbitAcc = 0; else if (!cam.rot && !cam.glide && (orbitAcc += dt) > .033) { cam.yaw += orbitAcc * .1; orbitAcc = 0; camChanged = true; }   // 0.91：约 30 帧 / 秒、每秒转 ~6°
   if (camChanged) { applyView(); hud(); barPlace(); dirty = true; }
   const up = world.update(dt, cam.camA); if (up.moving) dirty = true;

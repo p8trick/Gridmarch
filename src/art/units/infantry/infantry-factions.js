@@ -6,7 +6,7 @@ import * as T from 'three';
 export const INFANTRY_FACTIONS=Object.freeze({blue:'#5f8ea6',red:'#b8795c',green:'#849552',yellow:'#c2a55e'});
 const variants=new WeakMap(),luma=c=>.2126*c.r+.7152*c.g+.0722*c.b;
 const levels=[0,luma(new T.Color('#b8a87d')),luma(new T.Color('#b5a57c')),luma(new T.Color('#918967'))];
-function geometryFor(base,faction){
+export function geometryFor(base,faction){
  if(faction==='neutral')return base;
  let choices=variants.get(base);if(!choices){choices=new Map();variants.set(base,choices);}if(choices.has(faction))return choices.get(faction);
  const g=new T.BufferGeometry();for(const[name,attr]of Object.entries(base.attributes))g.setAttribute(name,attr);g.setIndex(base.index);g.groups=base.groups.map(x=>({...x}));g.setDrawRange(base.drawRange.start,base.drawRange.count);g.boundingBox=base.boundingBox?.clone()??null;g.boundingSphere=base.boundingSphere?.clone()??null;

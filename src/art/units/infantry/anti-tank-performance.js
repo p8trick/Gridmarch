@@ -5,7 +5,7 @@ import {indexGeometryExactly} from './soldier-performance.js';
 import {createAntiTankFire} from './anti-tank-fire.js';
 import {attachInfantryFactions} from './infantry-factions.js';
 
-export const createAntiTankBaseline=({bootProfile='B1',wristProfile='W2'}={})=>attachInfantryFactions(applyFaceProfileTrial(createAntiTankSoldier({bootProfile,wristProfile,factionSupport:true})));
+export const createAntiTankBaseline=({bootProfile='B1',wristProfile='W2',detail=0}={})=>{const u=createAntiTankSoldier({bootProfile,wristProfile,factionSupport:true,detail});return attachInfantryFactions(detail?u:applyFaceProfileTrial(u));};   // 1.35 detail≥1：不套侧脸修形（它按 0 级头部顶点逐个对位）
 const byteSize=g=>Object.values(g.attributes).reduce((n,a)=>n+a.array.byteLength,0)+(g.index?.array.byteLength||0);
 let bank,effectBank;
 export function prepareAntiTankPerformance(){

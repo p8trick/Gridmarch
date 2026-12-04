@@ -5,7 +5,7 @@ import {attachInfantryFactions} from './infantry-factions.js';
 
 // Accepted F1 is baked before lossless indexing. The legacy V6.8P factory and
 // page remain untouched. Initialize this entry before using the core bank.
-export const createInfantryBaseline=({bootProfile='B1',wristProfile='W2'}={})=>attachInfantryFactions(applyFaceProfileTrial(createSoldier({bootProfile,wristProfile,factionSupport:true})));
+export const createInfantryBaseline=({bootProfile='B1',wristProfile='W2',detail=0}={})=>{const u=createSoldier({bootProfile,wristProfile,factionSupport:true,detail});return attachInfantryFactions(detail?u:applyFaceProfileTrial(u));};   // 1.35 detail≥1：不套侧脸修形
 let prepared=false,statistics;
 export function prepareInfantryPerformance(source){
  if(prepared)return statistics;
