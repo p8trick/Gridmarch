@@ -61,13 +61,13 @@ export async function mountBattle(host, stage, opts = {}) {
   <ul class="pmenu" id="pQual" hidden>
     <li><button class="item" data-act="canim"><span class="txt"><span class="main" data-i18n="menu.combatAnim">作战动画</span><span class="pst" id="pCombatSt">开</span></span></button></li>
     <li><button class="item" data-act="hptuck"><span class="txt"><span class="main" data-i18n="menu.hpTuck">血量角标左移</span><span class="pst" id="pTuckSt">40%</span></span></button></li>
+    <li class="pnote" data-i18n="menu.tuckNote">角标左边压进模型的量（占角标宽度）：0% = 角标整块在模型右下角外面，数值越大越贴向模型。点一下换下一档</li>
     <li><button class="item" data-act="idle"><span class="txt"><span class="main" data-i18n="menu.idleAnim">待机动画</span><span class="pst" id="pIdleSt">开</span></span></button></li>
     <li class="pnote" data-i18n="menu.idleNote">单位原地呼吸、偶尔转头，炮塔缓扫，车辆排气冒烟；约 15 帧/秒，会多耗一些电。已行动的单位静止，移动 / 战斗时暂停</li>
     <li><button class="item" data-act="wstyle"><span class="txt"><span class="main" data-i18n="menu.wstyle">水面风格</span><span class="pst" id="pWStyleSt">卡通</span></span></button></li>
     <li class="pnote" data-i18n="menu.wstyleNote">平滑：柔和渐变；卡通：分层色阶、硬边白沫。整片水面实时流动，河更浅、流向更强。海 / 河在镜头里时约 20~30 帧/秒重画，每个像素算得比较多，更耗电</li>
     <li><button class="item" data-act="ulod"><span class="txt"><span class="main" data-i18n="menu.ulod">单位细节</span><span class="pst" id="pULodSt">自动</span></span></button></li>
-    <li class="pnote" data-i18n="menu.ulodNote">自动：镜头拉远后步兵自动换成面数更少的版本（约 5 格以上 −60%，8.5 格以上 −70%），拉近时用完整模型；最高：始终完整模型；最低：始终最精简。省电、省帧率，外观几乎看不出区别</li>
-    <li class="pnote" data-i18n="menu.tuckNote">角标左边压进模型的量（占角标宽度）：0% = 角标整块在模型右下角外面，数值越大越贴向模型。点一下换下一档</li>
+    <li class="pnote" data-i18n="menu.ulodNote">自动：镜头拉远后步兵自动换成面数更少的版本（6 格以上 −60%，8 格以上 −70%，10 格以上 −78%），拉近时用完整模型；最高：始终完整模型；最低：始终最精简。省电、省帧率，外观几乎看不出区别</li>
     <li><button class="item" data-act="fps"><span class="txt"><span class="main" data-i18n="menu.fps">帧率显示</span><span class="pst" id="pFpsSt">关</span></span></button></li>
     <li class="pnote" data-i18n-html="menu.fpsNote">右上角菜单按钮右侧的小标：<i class="g">绿 ≥50</i> <i class="y">黄 40–49</i> <i class="o">橙 30–39</i> <i class="r">红 &lt;30</i> <i class="n">灰 = 画面静止（按需渲染，不出帧）</i></li>
     <li><button class="item" data-act="back"><span class="txt"><span class="main" data-i18n="menu.back">返回</span></span></button></li>
@@ -78,6 +78,7 @@ export async function mountBattle(host, stage, opts = {}) {
 <div id="err"></div>
 <div id="abar" class="abar" hidden><button class="abtn" data-act="join" hidden><span data-i18n="act.join">合流</span></button><button class="abtn" data-act="load" hidden><span data-i18n="act.load">装载</span></button><button class="abtn" data-act="unload" hidden><span data-i18n="act.unload">卸载</span></button><button class="abtn" data-act="supply" hidden><span data-i18n="act.supply">补给</span></button><button class="abtn" data-act="capture" hidden><span data-i18n="act.capture">占领</span></button><button class="abtn" data-act="attack" hidden><span data-i18n="act.attack">攻击</span></button><span class="ahint m" hidden></span><button class="abtn" data-act="wait"><span data-i18n="act.wait">待命</span></button><span class="ahint u" data-i18n="act.hintUndo">点空白处撤销</span><span class="ahint t" data-i18n="act.hintTarget">点红格攻击 · 点空白处返回</span><span class="ahint n" data-i18n="act.hintUnload">点蓝格卸载 · 点空白处返回</span></div>
 <div id="fpsb" class="fpsb" hidden><b>--</b></div>
+<div id="fpsp" class="fpsp" hidden></div>
 `;
 ld.attach(host).label(tr('loading.building'));
   const $ = id => host.querySelector('#' + id);
@@ -120,6 +121,7 @@ world.setShadowRadius(33);   // 视距 11 格时画面对角约 ±22：阴影范
 renderer = new THREE.WebGLRenderer({antialias: true}); renderer.localClippingEnabled = true;   // 0.78：占领「染色」样式用裁剪面做从左到右的擦除
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  { const sm = renderer.shadowMap, orig = sm.render.bind(sm); sm.render = (a, b, c) => { const t0 = renderer.info.render.triangles, c0 = renderer.info.render.calls; orig(a, b, c); pm.shTri += renderer.info.render.triangles - t0; pm.shCalls += renderer.info.render.calls - c0; }; }   // 1.36 性能仪表盘：把阴影那一遍的三角形 / 绘制调用单独记下来
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 host.prepend(renderer.domElement);
 const cv = renderer.domElement;
@@ -690,17 +692,37 @@ let fpsOn = false; try { fpsOn = localStorage.getItem(FPS_KEY) === '1'; } catch 
 const fpsEl = $('fpsb'), fpsNum = fpsEl.firstElementChild;
 let fpsSum = 0, fpsN = 0, fpsPrev = 0, fpsT = 0, fpsLast = null, fpsChain = false;   // 采样：只统计「连续出帧」的相邻帧间隔；光圈 30 帧/秒是设计值，不计入
 function fpsRender() {
-  fpsEl.hidden = !fpsOn; $('pFpsSt').textContent = tr(fpsOn ? 'menu.on' : 'menu.off'); $('pFpsSt').classList.toggle('on', fpsOn);
+  fpsEl.hidden = !fpsOn; if (!fpsOn && fpsPanelOpen) panelSet(false); $('pFpsSt').textContent = tr(fpsOn ? 'menu.on' : 'menu.off'); $('pFpsSt').classList.toggle('on', fpsOn);
   if (!fpsOn) return;
   const v = fpsLast, lv = v === null ? 'n' : v >= 50 ? 'g' : v >= 40 ? 'y' : v >= 30 ? 'o' : 'r';
-  fpsNum.textContent = v === null ? '--' : Math.min(999, Math.round(v)); fpsEl.className = 'fpsb lv-' + lv + (fpsStale ? ' idle' : '');
+  fpsNum.textContent = v === null ? '--' : Math.min(999, Math.round(v)); fpsEl.className = 'fpsb lv-' + lv + (fpsStale && !fpsPanelOpen ? ' idle' : '') + (fpsPanelOpen ? ' open' : '');
 }
 let fpsStale = true;
+// 1.36 性能仪表盘：点帧率小标展开 / 收起（玻璃底板）。「实际帧率」= 每秒真正出了多少帧（含水 / 河 / 待机 / 光圈这些动画的重画；静止不重画就是 0）；
+// 三角形 = 刚画完的那一帧 GPU 实际画的，拆成「画面 / 阴影」两遍（three 的 info.render 在阴影那一遍之后会清零，所以它只是画面那一遍，阴影另外量、再加起来）；重画来源 = 每秒各来源触发了多少次重画。
+const fpsPanel = $('fpsp'); let fpsPanelOpen = false;
+const pm = {renders: 0, cpu: 0, tri: 0, calls: 0, shTri: 0, shCalls: 0, shT: 0, shC: 0, since: performance.now()}, rs = {cam: 0, move: 0, idle: 0, flow: 0, water: 0, pulse: 0, cursor: 0};   // shTri / shCalls：阴影那一遍的累加器（每次 render 前清零）；shT / shC：主画面那一帧渲染完立刻锁定的值；rs：本 0.5 秒内各来源触发的重画次数
+const fmt = n => Math.round(n).toLocaleString('en-US');
+function panelRender(real, cpuMs, rsPerSec) {
+  const src = [['cam', 'hud.sCam'], ['move', 'hud.sMove'], ['idle', 'hud.sIdle'], ['flow', 'hud.sFlow'], ['water', 'hud.sWater'], ['pulse', 'hud.sPulse'], ['cursor', 'hud.sCursor']].filter(([k]) => rsPerSec[k] >= 1).map(([k, t]) => tr(t) + ' ' + Math.round(rsPerSec[k])).join('　') || tr('hud.none');
+  const row = (k, v, cls) => `<div class="fr${cls ? ' ' + cls : ''}"><span>${tr(k)}</span><b>${v}</b></div>`;
+  fpsPanel.innerHTML = row('hud.real', Math.round(real) + ' fps') + row('hud.cont', fpsLast === null ? '--' : Math.round(fpsLast) + ' fps') + row('hud.cpu', cpuMs ? cpuMs.toFixed(1) + ' ms' : '--')
+    + row('hud.tri', fmt(pm.tri + pm.shT)) + row('hud.triSplit', fmt(pm.tri) + ' / ' + fmt(pm.shT), 'sub') + row('hud.calls', fmt(pm.calls + pm.shC) + ' (' + fmt(pm.calls) + ' / ' + fmt(pm.shC) + ')')
+    + row('hud.src', src, 'src') + row('hud.lod', tr('hud.lodN', {n: ulodLevel}) + ' · ' + cam.cells.toFixed(1) + ' ' + tr('hud.cells'), 'sub') + `<div class="fn">${tr('hud.note')}</div>`;
+}
+function panelSet(open) { fpsPanelOpen = open && fpsOn; fpsPanel.hidden = !fpsPanelOpen; fpsEl.classList.toggle('open', fpsPanelOpen); if (fpsPanelOpen) { pm.renders = 0; pm.cpu = 0; pm.since = performance.now(); for (const k in rs) rs[k] = 0; panelRender(0, 0, rs); } }
+fpsEl.onclick = () => panelSet(!fpsPanelOpen); fpsPanel.onclick = () => panelSet(false);
+function panelTick(now) {   // 每 0.5 秒刷新一次
+  const dt = (now - pm.since) / 1000; if (dt < .5) return;
+  const per = {}; for (const k in rs) { per[k] = rs[k] / dt; rs[k] = 0; }
+  panelRender(pm.renders / dt, pm.renders ? pm.cpu / pm.renders : 0, per); pm.renders = 0; pm.cpu = 0; pm.since = now;
+}
 function fpsTick(now) {   // 每 0.5 秒结算一次：攒够 3 个样本就算；攒不够且 1 秒没有新样本 = 画面静止（显示上一次的数字并变灰）
   if (now - fpsT < 500) return; fpsT = now;
   if (fpsN >= 3) { fpsLast = 1000 / (fpsSum / fpsN); fpsStale = false; fpsSum = 0; fpsN = 0; }
   else if (now - fpsPrev > 1000) { fpsStale = true; fpsSum = 0; fpsN = 0; }
   if (fpsOn) fpsRender();
+  if (fpsPanelOpen) panelTick(now);
 }
 // 作战动画（0.70）：开 = 攻击时单位转向目标、播放模型自带的开火动画、被打掉的单位缩小消失；关 = 全部跳过，只飘伤害数字（存 localStorage gridmarch.combatAnim）
 const CANIM_KEY = 'gridmarch.combatAnim';
@@ -711,15 +733,16 @@ canimRender();
 const IDLE_KEY = 'gridmarch.idleAnim';
 let idleOn = true; try { idleOn = localStorage.getItem(IDLE_KEY) !== '0'; } catch (e) {}
 if (/[?&]idle=0\b/.test(location.search)) idleOn = false;   // 冒烟测试用：软件渲染下持续出帧太慢，旧测试都带 &idle=0
-const ULOD_KEY = 'gridmarch.unitLod';   // auto | 0 最高 | 2 最低（1.35）
-let ulodMode = 'auto'; try { const v = localStorage.getItem(ULOD_KEY); if (v === 'auto' || v === '0' || v === '2') ulodMode = v; } catch (e) {}
+const ULOD_KEY = 'gridmarch.unitLod';   // auto | 0 最高 | low 最低（旧版存过 '2'，按 low 处理）
+let ulodMode = 'auto'; try { const v = localStorage.getItem(ULOD_KEY); ulodMode = v === '0' ? '0' : (v === 'low' || v === '2') ? 'low' : 'auto'; } catch (e) {}
 let ulodLevel = 0;
-function pickLod() {   // 按「步兵在屏幕上有多大」分档（正交相机，屏幕各处一样大，所以只看缩放）：约 5 格以上 1 级、8.5 格以上 2 级，各留 ±0.3 格的滞后
-  if (ulodMode !== 'auto') return +ulodMode;
-  const c = cam.cells;
-  if (ulodLevel === 0) return c > 5.3 ? (c > 8.8 ? 2 : 1) : 0;
-  if (ulodLevel === 1) return c < 4.7 ? 0 : c > 8.8 ? 2 : 1;
-  return c < 8.2 ? (c < 4.7 ? 0 : 1) : 2;
+const LOD_AT = [6, 8, 10], LOD_HYS = .15, LOD_MAX = 3;   // 视距 < 6 格 0 级；6~8 格 1 级；8~10 格 2 级；≥ 10 格 3 级（各留 ±0.15 格滞后，免得卡在边界上来回换）
+function pickLod() {   // 按「步兵在屏幕上有多大」分档（正交相机，屏幕各处一样大，所以只看缩放）
+  if (ulodMode === '0') return 0; if (ulodMode === 'low') return LOD_MAX;
+  const c = cam.cells; let L = ulodLevel;
+  while (L < LOD_MAX && c >= LOD_AT[L] + LOD_HYS) L++;
+  while (L > 0 && c < LOD_AT[L - 1] - LOD_HYS) L--;
+  return L;
 }
 function applyLod() { const L = pickLod(); if (L !== ulodLevel) { ulodLevel = L; world.setUnitLod(L); mark(); } }
 function ulodRender() { $('pULodSt').textContent = tr(ulodMode === 'auto' ? 'menu.ulodAuto' : ulodMode === '0' ? 'menu.ulodHigh' : 'menu.ulodLow'); $('pULodSt').classList.toggle('on', ulodMode !== '0'); applyLod(); }
@@ -750,7 +773,7 @@ pause.addEventListener('click', e => {
   else if (a === 'back') setPage('main');
   else if (a === 'disband') { pause.hidden = true; startDisband(); }
   else if (a === 'surrender') { pause.hidden = true; askConfirm(tr('confirm.surrender.title'), tr('confirm.surrender.body'), tr('confirm.surrender.ok'), () => { clearSave(); unmountBattle(); if (opts.onExit) opts.onExit(); }); }
-  else if (a === 'ulod') { ulodMode = ulodMode === 'auto' ? '0' : ulodMode === '0' ? '2' : 'auto'; try { localStorage.setItem(ULOD_KEY, ulodMode); } catch (e) {} ulodRender(); }
+  else if (a === 'ulod') { ulodMode = ulodMode === 'auto' ? '0' : ulodMode === '0' ? 'low' : 'auto'; try { localStorage.setItem(ULOD_KEY, ulodMode); } catch (e) {} ulodRender(); }
   else if (a === 'wstyle') { wstyle = wstyle === 1 ? 2 : 1; try { localStorage.setItem(WSTYLE_KEY, String(wstyle)); } catch (e) {} wstyleRender(); }
   else if (a === 'idle') { idleOn = !idleOn; try { localStorage.setItem(IDLE_KEY, idleOn ? '1' : '0'); } catch (e) {} idleRender(); }
   else if (a === 'canim') { combatOn = !combatOn; try { localStorage.setItem(CANIM_KEY, combatOn ? '1' : '0'); } catch (e) {} canimRender(); }
@@ -809,20 +832,20 @@ function loop(now) {
   let camChanged = cam.update(dt);
   if (camChanged) applyLod();   // 1.35 缩放变了才重新选步兵细节等级
   if (!orbitOn) orbitAcc = 0; else if (!cam.rot && !cam.glide && (orbitAcc += dt) > .033) { cam.yaw += orbitAcc * .1; orbitAcc = 0; camChanged = true; }   // 0.91：约 30 帧 / 秒、每秒转 ~6°
-  if (camChanged) { applyView(); hud(); barPlace(); dirty = true; }
-  const up = world.update(dt, cam.camA); if (up.moving) dirty = true;
+  if (camChanged) { applyView(); hud(); barPlace(); dirty = true; rs.cam++; }
+  const up = world.update(dt, cam.camA); if (up.moving) { dirty = true; rs.move++; }
   let cursorOnly = false;
-  if (cursor.update(now / 1000) && now - lastCur > 30) { cursorOnly = !dirty; dirty = true; lastCur = now; }   // 光圈有动画：显示时约 30 帧/秒重画，没有光圈时仍然按需渲染
-  if (idleOn && now - lastIdle > 66 && !document.hidden && !world.busy() && !document.querySelector('#battle .pmask:not([hidden])')) { world.animate(now / 1000); lastIdle = now; cursorOnly = cursorOnly || !dirty; dirty = true; }   // 1.26 待机动画：约 15 帧/秒（不计入帧率）
-  if (idleOn && now - lastFlow > 30 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.flowTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastFlow = now; }   // 1.30 河流流动：河在镜头里时约 30 帧/秒（同光圈，不计入帧率；跟「待机动画」开关）
-  if (idleOn && now - lastWater > 48 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.waterTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastWater = now; }   // 1.31 海 / 浅滩 / 断崖水面动画：水在镜头里约 20 帧/秒（同光圈，不计入帧率；跟「待机动画」开关）
-  if (world.pulseRange(now / 1000) && now - lastPul > 30) { cursorOnly = cursorOnly || !dirty; dirty = true; lastPul = now; }   // 蓝格呼吸：有蓝格时约 30 帧/秒（同光圈，不计入帧率）
+  if (cursor.update(now / 1000) && now - lastCur > 30) { cursorOnly = !dirty; dirty = true; lastCur = now; rs.cursor++; }   // 光圈有动画：显示时约 30 帧/秒重画，没有光圈时仍然按需渲染
+  if (idleOn && now - lastIdle > 66 && !document.hidden && !world.busy() && !document.querySelector('#battle .pmask:not([hidden])')) { world.animate(now / 1000); lastIdle = now; cursorOnly = cursorOnly || !dirty; dirty = true; rs.idle++; }   // 1.26 待机动画：约 15 帧/秒（不计入帧率）
+  if (idleOn && now - lastFlow > 30 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.flowTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastFlow = now; rs.flow++; }   // 1.30 河流流动：河在镜头里时约 30 帧/秒（同光圈，不计入帧率；跟「待机动画」开关）
+  if (idleOn && now - lastWater > 48 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.waterTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastWater = now; rs.water++; }   // 1.31 海 / 浅滩 / 断崖水面动画：水在镜头里约 20 帧/秒（同光圈，不计入帧率；跟「待机动画」开关）
+  if (world.pulseRange(now / 1000) && now - lastPul > 30) { cursorOnly = cursorOnly || !dirty; dirty = true; lastPul = now; rs.pulse++; }   // 蓝格呼吸：有蓝格时约 30 帧/秒（同光圈，不计入帧率）
   { const busy = ars.isOpen || detail.isOpen || intel.isOpen || !$('pause').hidden; if (wasBusy && !busy) hud(); wasBusy = busy; }   // 兵工厂 / 详细面板 / 暂停菜单刚关上：补查一次「是不是无事可做」
   if (ars.isOpen) dirty = true;   // 兵工厂转台每帧都要重画（先画战场，再把转台画进右侧留空区）
   if (detail.needsFrame()) dirty = true;   // 详细面板的展示窗：刚打开 / 拖动后画几帧，静止时不出帧
   if (dirty) {
     dirty = false; cam.place(); world.sunFollow(cam.target.x, cam.target.z); world.cull(cam.cam); world.beforeRender();
-    renderer.render(world.scene, cam.cam); frames++;
+    { const t1 = performance.now(); pm.shTri = 0; pm.shCalls = 0; renderer.render(world.scene, cam.cam); pm.cpu += performance.now() - t1; pm.renders++; pm.tri = renderer.info.render.triangles; pm.calls = renderer.info.render.calls; pm.shT = pm.shTri; pm.shC = pm.shCalls; } frames++;   // 1.36 仪表盘：量这一遍 render 的 CPU 耗时、GPU 三角形和绘制调用（紧跟着读，后面兵工厂 / 详细面板的预览会再 render）
     barPlace(); if (fcEls.length) fcPlace();   // 0.68：浮条每次出帧都跟着单位走（拖镜头时 cam.update 不一定报变化）；0.73：伤害预估同理
     if (cursorOnly) fpsChain = false; else { if (fpsChain) { fpsSum += now - fpsPrev; fpsN++; } fpsPrev = now; fpsChain = true; }   // 0.66 帧率采样：连续两个 rAF 都出帧才算一个样本（再慢也算，不会漏掉卡顿）
     if (ars.isOpen) ars.renderPreview(dt);
