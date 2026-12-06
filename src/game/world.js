@@ -440,6 +440,16 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // 单位
   const unitsGroup = new THREE.Group(); scene.add(unitsGroup);
   const rings = new THREE.Group(); rings.visible = false; scene.add(rings);
+  // 1.42 车辆远景阴影替身：车辆（非步兵）模型有 20~88 个网格、2~4.7 万个三角形，每辆在阴影那一遍里再画一次。
+  // 远视距（vehLod ≥ 1）时，真模型不再投影，改由一个只写阴影、不写颜色 / 深度的方盒（12 个三角形）代投；近处（vehLod 0）完全是原样。
+  let vehLod = 0;
+  const vehProxyMat = new THREE.MeshBasicMaterial({colorWrite: false, depthWrite: false});
+  const vehProxyGeo = new THREE.BoxGeometry(1, 1, 1);
+  const applyVehShadow = u => {
+    if (!u.proxy) return; const far = vehLod >= 1;
+    u.proxy.visible = far;
+    for (const m of u.shadowMeshes) m.castShadow = !far;
+  };
   const makeUnit = (spec, idx) => {   // 0.55：从 map 回调拆成函数，生产时也能在运行时加单位（api.addUnit）
     const actors = spec.k === 'inf' ? [createInfantryActor(spec.team, spec.type)].map(a => { a.phase = (idx * .31) % 1; return a; }) : null;
     const model = actors ? actors[0].root : createUnitModel(spec, idx);
@@ -448,14 +458,25 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     const holder = new THREE.Group(); holder.add(model); holder.rotation.y = spec.face; holder.name = spec.name;
     model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     unitsGroup.add(holder);
+    let proxy = null, shadowMeshes = null;
+    if (!actors) {   // 车辆：建替身（方盒取模型包围盒的 95% 长宽、70% 高，贴着车底）
+      shadowMeshes = []; model.traverse(o => { if (o.isMesh) shadowMeshes.push(o); });
+      const ctr = lbox.getCenter(new THREE.Vector3());
+      proxy = new THREE.Mesh(vehProxyGeo, vehProxyMat); proxy.name = 'veh_shadow_proxy';
+      proxy.scale.set(msz.x * .95, msz.y * .7, msz.z * .95); proxy.position.set(ctr.x, lbox.min.y + msz.y * .35, ctr.z);
+      proxy.castShadow = true; proxy.receiveShadow = false; proxy.visible = false; proxy.raycast = () => {};   // 不参与点选
+      holder.add(proxy);
+    }
     const ring = new THREE.Mesh(new THREE.RingGeometry(STAND_R - .02, STAND_R + .02, 48), new THREE.MeshBasicMaterial({color: 0xffeed0, side: THREE.DoubleSide}));
     ring.rotation.x = -Math.PI / 2; rings.add(ring);
     const grayMats = actors ? null : patchGrayTree(model);   // 0.78：已行动变灰——坦克 / 火炮材质是每个单位自己的，直接改 uniform；步兵走批量绘制的实例颜色（见 art/gray.js）
     const label = BADGE[spec.k === 'tank' || spec.type === 'at' || spec.type === 'mlrs' ? spec.type : spec.k];
     const badge = makeBadge(label, spec.team); if (badge) { badge.visible = false; scene.add(badge); }
-    return {spec, holder, model, ring, badge, actors, grayMats, grayK: 0, grayT: 0, msz, lbox, fw: 1, fl: 1, tbadge: null, phase: idx * 1.7, baseY: 0, baseScale: 1, cell: [...spec.c], yaw: spec.face, path: null, dist: 0, curY: 0, topOff: 1.5, x: spec.c[0] * 2, z: spec.c[1] * 2, tris: triCount(model)};
+    const unit = {spec, holder, model, ring, badge, actors, grayMats, proxy, shadowMeshes, grayK: 0, grayT: 0, msz, lbox, fw: 1, fl: 1, tbadge: null, phase: idx * 1.7, baseY: 0, baseScale: 1, cell: [...spec.c], yaw: spec.face, path: null, dist: 0, curY: 0, topOff: 1.5, x: spec.c[0] * 2, z: spec.c[1] * 2, tris: triCount(model)};
+    applyVehShadow(unit); return unit;
   };
   const units = UNITS.map(makeUnit);
+  const setVehLod = L => { L = Math.max(0, Math.min(2, L | 0)); if (L === vehLod) return; vehLod = L; for (const u of units) applyVehShadow(u); };   // 1.42
 
   const ghostCache = new Map();
   const ghostOf = m => { let g = ghostCache.get(m); if (!g) { g = m.clone(); g.transparent = true; g.opacity = .5; g.depthWrite = false; ghostCache.set(m, g); } return g; };
@@ -1373,7 +1394,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, closeDoors, loadInto, unloadFrom, setThreat, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
-    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, setWaterStyle, wfx, setUnitLod: setInfantryLod, unitLod: infantryLod, setMountainLod: setMtnLod, mountainLod: () => mtnLod, setVegLod, vegLod: () => vegLod, setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
+    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, setWaterStyle, wfx, setUnitLod: setInfantryLod, unitLod: infantryLod, setMountainLod: setMtnLod, mountainLod: () => mtnLod, setVegLod, vegLod: () => vegLod, setVehicleLod: setVehLod, vehicleLod: () => vehLod, setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
     beforeRender() { syncInfantryBatches(); },   // 渲染前：把反坦克兵占位的世界变换同步给批量绘制
     apply(camAngle) { state.camA = camAngle; state.viewQuarter = (((Math.round((camAngle - .08 * Math.PI) / (Math.PI / 2))) % 4) + 4) % 4; if (state.sandbox !== lastSand || state.mtnK !== lastMtnK || state.floorTint !== lastTint) rebuildBoard(); syncMountains(); applyUnits(); rings.visible = state.rings && state.units; return refreshTrees(camAngle); },
     stats() {

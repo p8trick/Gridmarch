@@ -746,7 +746,7 @@ function pickLod() {   // 按「步兵在屏幕上有多大」分档（正交相
   return L;
 }
 const TERRAIN_LOD = [0, 0, 1, 2];   // 1.40 山（1.41 起加上森林、沼泽）的细节档跟着步兵档走：0~1 级（< 8 格）原样；2 级（8~10 格）约 -29% 面；3 级（≥ 10 格 / 手动最低）约 -50% ~ -60% 面
-function applyLod() { const L = pickLod(); if (L !== ulodLevel) { ulodLevel = L; world.setUnitLod(L); world.setMountainLod(TERRAIN_LOD[L]); world.setVegLod(TERRAIN_LOD[L]); mark(); } }
+function applyLod() { const L = pickLod(); if (L !== ulodLevel) { ulodLevel = L; world.setUnitLod(L); world.setMountainLod(TERRAIN_LOD[L]); world.setVegLod(TERRAIN_LOD[L]); world.setVehicleLod(TERRAIN_LOD[L]); mark(); } }
 function ulodRender() { $('pULodSt').textContent = tr(ulodMode === 'auto' ? 'menu.ulodAuto' : ulodMode === '0' ? 'menu.ulodHigh' : 'menu.ulodLow'); $('pULodSt').classList.toggle('on', ulodMode !== '0'); applyLod(); }
 const WSTYLE_KEY = 'gridmarch.waterStyle';   // 1 平滑 2 卡通（默认 2；1.33 以前存过的 0 = 经典已退役，按 2 处理）
 let wstyle = 2; try { const v = localStorage.getItem(WSTYLE_KEY); if (v === '1' || v === '2') wstyle = +v; } catch (e) {}
