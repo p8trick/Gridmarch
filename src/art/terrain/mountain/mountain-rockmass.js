@@ -2,6 +2,7 @@ import * as T from 'three';
 
 // A small union of broad, tapered rock volumes. The exposed faces themselves
 // form the hill; there is no ring wall hidden behind a necklace of boulders.
+let DETAIL=0;   // 1.40 细节档：0 = 原样（逐面一致）；1 = 不加边中点（dense 关）；2 = 不做内缩面（每个暴露面只扇形三角化）
 const EPS=1e-8,SEAM=.55,ROCK=[0xa49aa0,0x948c99,0xaea0a3,0x867f90,0xb3a6a3];
 const plane=(x,y,z,d,kind='rock',tone=0)=>{const n=new T.Vector3(x,y,z),l=n.length();return {n:n.divideScalar(l),d:d/l,kind,tone};};
 const distance=(p,q)=>q.n.x*p[0]+q.n.y*p[1]+q.n.z*p[2]-q.d;
@@ -12,8 +13,8 @@ function rockFacets(poly,q,owner){
  const center=poly.reduce((s,p)=>s.add(vector(p)),new T.Vector3()).divideScalar(poly.length).toArray(),area=faceArea(poly),edgeLengths=poly.map((p,i)=>vector(p).distanceTo(vector(poly[(i+1)%poly.length]))),perimeter=edgeLengths.reduce((a,b)=>a+b,0);
  // Buried faces and narrow CSG slivers retain their original triangles.
  // Only visible, broad surfaces receive shaped inset facets.
- if(q.kind==='base'||Math.max(...poly.map(p=>p[1]))<.035||area<.009||4*area/perimeter<.065)return {triangles:poly.map((p,i)=>[center,p,poly[(i+1)%poly.length]]),refined:false,area};
- const dense=q.kind!=='grass'&&area>.045&&4*area/perimeter>.12,outer=poly.flatMap((p,i)=>dense?[p,mix(p,poly[(i+1)%poly.length],.46+.065*Math.sin(i*1.8+owner))]:[p]);
+ if(DETAIL>=2||q.kind==='base'||Math.max(...poly.map(p=>p[1]))<.035||area<.009||4*area/perimeter<.065)return {triangles:poly.map((p,i)=>[center,p,poly[(i+1)%poly.length]]),refined:false,area};
+ const dense=DETAIL<1&&q.kind!=='grass'&&area>.045&&4*area/perimeter>.12,outer=poly.flatMap((p,i)=>dense?[p,mix(p,poly[(i+1)%poly.length],.46+.065*Math.sin(i*1.8+owner))]:[p]);
  const phase=owner*1.73+q.n.x*2.8-q.n.z*1.6;
  const radius=outer.map((_,i)=>.66+.035*Math.sin(phase+i*1.77)),baseDepth=q.kind==='grass'?Math.min(.012,Math.sqrt(area)*.05):Math.min(.043,Math.sqrt(area)*.11);
  const u=(Math.abs(q.n.y)<.9?new T.Vector3(0,1,0):new T.Vector3(1,0,0)).cross(q.n).normalize(),v=q.n.clone().cross(u),tilt=u.clone().multiplyScalar(Math.cos(phase)).addScaledVector(v,Math.sin(phase)),extent=Math.max(...outer.map(p=>vector(p).distanceTo(vector(center))));
@@ -86,9 +87,12 @@ function chip(x,z,rx,rz,h,tone){
  const footprint=Array.from({length:5},(_,i)=>{const a=i*Math.PI*2/5+.2;return [x+rx*Math.cos(a),z+rz*Math.sin(a)];});
  return volume({footprint,taper:.5,roofs:[[.12,-.07,h,x,z],[0,0,h+.015]],roofKind:'rock',tone});
 }
-export function buildRockHillA(body,summit,grassColor){return buildRockHill(body,summit,grassColor,'A');}
-export function buildRockHillB(body,summit,grassColor){return buildRockHill(body,summit,grassColor,'B');}
-function buildRockHill(body,summit,grassColor,type){
+export function buildRockHillA(body,summit,grassColor,detail=0){return buildRockHill(body,summit,grassColor,'A',detail);}
+export function buildRockHillB(body,summit,grassColor,detail=0){return buildRockHill(body,summit,grassColor,'B',detail);}
+function buildRockHill(body,summit,grassColor,type,detail=0){
+ DETAIL=detail;try{return buildRockHillImpl(body,summit,grassColor,type);}finally{DETAIL=0;}
+}
+function buildRockHillImpl(body,summit,grassColor,type){
  const masses=type==='B'?[
   // Two substantial lobes, joined by a lower saddle. Both crowns grow directly
   // out of the same hill; neither is a small stone placed on top of a platform.

@@ -14,7 +14,7 @@ import {PRESETS, createWaterWorld, boardGrass, validateLayout, bridgeCellsOf} fr
 import {createRiverBridgeRun, createSeaBridgeHead, createSeaBridgeModule, BRIDGE_SPEC, seaBridgeHeadHeight, getBridgeSurfaceY} from '../art/terrain/bridges/bridge-performance.js';
 import {createDesertRegion, createSwampRegion} from '../art/terrain/desert-swamp/expansion-performance.js';
 import {desertSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
-import {createMountain, setMountainHeight, setMountainOccupied, getMountainStandPoint} from '../art/terrain/mountain/terrain-mountain-performance.js';
+import {createMountain, setMountainHeight, setMountainOccupied, setMountainLod, getMountainStandPoint} from '../art/terrain/mountain/terrain-mountain-performance.js';
 import {createWaterFx, WATER_GLSL} from './water-fx.js';
 import {mergeStaticGroup} from './static-merge.js';
 
@@ -248,6 +248,9 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     for (const u of units) { if (u.path) for (const c of u.path) occ.add(c.join(',')); else occ.add(u.cell.join(',')); }
     for (const [k, m] of hills) { const o = occ.has(k); if (o !== m.occ) { setMountainOccupied(m.hill, o); m.occ = o; } }
   };
+  // 1.40 山的细节档（0 原样 / 1 约 -29% 面 / 2 约 -60% 面）：只换共用几何，驻扎状态、山高、朝向都保持；由镜头缩放按档位切换（见 main.js applyLod）
+  let mtnLod = 0;
+  const setMtnLod = L => { L = Math.max(0, Math.min(2, L | 0)); if (L === mtnLod) return; mtnLod = L; for (const m of hills.values()) setMountainLod(m.hill, L); mountain.updateMatrixWorld(true); };
   const mtnSet = new Set(MOUNTAIN.map(c => c.join(',')));
   // 沙漠 / 沼泽：整格地块，自带地表（沙丘最高 0.35，沼泽有浅水洼和芦苇）。连片的格子一次传入，沙丘和水洼才连续；
   // 沙漠取"半高沙丘"，让单位站在上面不会被沙丘埋住。模型本身是性能版：按 3×3 格分区合批。
@@ -1361,7 +1364,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, closeDoors, loadInto, unloadFrom, setThreat, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
-    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, setWaterStyle, wfx, setUnitLod: setInfantryLod, unitLod: infantryLod, setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
+    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, setWaterStyle, wfx, setUnitLod: setInfantryLod, unitLod: infantryLod, setMountainLod: setMtnLod, mountainLod: () => mtnLod, setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
     beforeRender() { syncInfantryBatches(); },   // 渲染前：把反坦克兵占位的世界变换同步给批量绘制
     apply(camAngle) { state.camA = camAngle; state.viewQuarter = (((Math.round((camAngle - .08 * Math.PI) / (Math.PI / 2))) % 4) + 4) % 4; if (state.sandbox !== lastSand || state.mtnK !== lastMtnK || state.floorTint !== lastTint) rebuildBoard(); syncMountains(); applyUnits(); rings.visible = state.rings && state.units; return refreshTrees(camAngle); },
     stats() {

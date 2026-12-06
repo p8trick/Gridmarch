@@ -18,9 +18,9 @@ function builder(name){
  const p=[],c=[];
  return {tri(a,b,d,color){const n=new T.Vector3().subVectors(new T.Vector3(...b),new T.Vector3(...a)).cross(new T.Vector3().subVectors(new T.Vector3(...d),new T.Vector3(...a)));if(n.lengthSq()<1e-15)return;const colors=Array.isArray(color)?color:[color,color,color];p.push(...a,...b,...d);for(const item of colors){const rgb=item?.isColor?item:new T.Color(item);c.push(rgb.r,rgb.g,rgb.b);}},done(){const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('color',new T.Float32BufferAttribute(c,3));g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();const m=new T.Mesh(g,MAT_TERRAIN);m.name=name;m.castShadow=true;m.receiveShadow=true;return m;}};
 }
-function makeTemplate(type='A'){
+function makeTemplate(type='A',detail=0){
  const spec=type==='B'?MOUNTAIN_B_SPEC:MOUNTAIN_A2_SPEC,root=new T.Group();root.name='mountain_'+type;const b=builder('mountain_body'),s=builder('natural_summit');
- const {grassSamples,stats}=(type==='B'?buildRockHillB:buildRockHillA)(b,s,mountainSummitGrassColor),body=b.done(),summit=s.done();
+ const {grassSamples,stats}=(type==='B'?buildRockHillB:buildRockHillA)(b,s,mountainSummitGrassColor,detail),body=b.done(),summit=s.done();
  summit.userData.grassSamples=grassSamples;root.add(body,summit);
  root.userData={...spec,quarter:0,triangles:(body.geometry.attributes.position.count+summit.geometry.attributes.position.count)/3,bodyTriangles:body.geometry.attributes.position.count/3,summitTriangles:summit.geometry.attributes.position.count/3,gentleDirection:type==='A'?'E':'SE',localBounds:[-1,1,-1,1],rockStructure:stats};return root;
 }
@@ -76,7 +76,7 @@ function makeGarrisonCap(source){
 }
 export const MOUNTAIN_A_HEIGHT=Object.freeze({min:.90,max:1.10,default:1});
 const banks=new Map();
-function prepare(type='A'){if(type!=='A'&&type!=='B')throw new TypeError('Mountain type must be A or B');if(!banks.has(type)){const template=makeTemplate(type);banks.set(type,{template,garrisonCap:makeGarrisonCap(template.children[1])});}return banks.get(type);}
+function prepare(type='A',detail=0){if(type!=='A'&&type!=='B')throw new TypeError('Mountain type must be A or B');const key=type+':'+detail;if(!banks.has(key)){const template=makeTemplate(type,detail);banks.set(key,{template,garrisonCap:makeGarrisonCap(template.children[1])});}return banks.get(key);}
 function heightMetadata(root){const scale=root.userData.heightScale??1;root.userData.garrison={...MOUNTAIN_A_GARRISON,height:MOUNTAIN_A_GARRISON.height*scale};root.userData.naturalPeakHeight=root.userData.peakHeight*scale;root.userData.surfaceHeight=(root.userData.occupied?MOUNTAIN_A_GARRISON.height:root.userData.peakHeight)*scale;}
 export function setMountainAQuarter(root,quarter=0){if(!Number.isInteger(quarter)||quarter<0||quarter>3)throw new TypeError('Mountain A quarter must be 0, 1, 2 or 3');root.rotation.y=quarter*Math.PI/2;root.userData.quarter=quarter;return root;}
 export function setMountainAHeight(root,heightScale=1){
@@ -87,11 +87,11 @@ export function getMountainAStandPoint(root,target=new T.Vector3()){
  root.updateWorldMatrix(true,false);const [x,z]=MOUNTAIN_A_GARRISON.anchor;return target.set(x,MOUNTAIN_A_GARRISON.height,z).applyMatrix4(root.matrixWorld);
 }
 export function setMountainAOccupied(root,occupied=false){
- const {template,garrisonCap}=prepare(root.userData.type??'A');if(typeof occupied!=='boolean')throw new TypeError('Mountain occupied must be a boolean');
+ const {template,garrisonCap}=prepare(root.userData.type??'A',root.userData.lod??0);if(typeof occupied!=='boolean')throw new TypeError('Mountain occupied must be a boolean');
  const cap=occupied?garrisonCap:template.children[1],node=root.children[1];node.geometry=cap.geometry;node.name=cap.name;node.userData={...cap.userData};
  root.userData.state=occupied?'garrison':'natural';root.userData.occupied=occupied;root.userData.summitTriangles=cap.geometry.attributes.position.count/3;root.userData.triangles=root.userData.bodyTriangles+root.userData.summitTriangles;heightMetadata(root);return root;
 }
-export function createMountain(type='A',quarter=0,{occupied=false,heightScale=1}={}){const {template}=prepare(type);return setMountainAHeight(setMountainAOccupied(setMountainAQuarter(template.clone(true),quarter),occupied),heightScale);}
+export function createMountain(type='A',quarter=0,{occupied=false,heightScale=1,detail=0}={}){const {template}=prepare(type,detail),root=template.clone(true);root.userData.lod=detail;return setMountainAHeight(setMountainAOccupied(setMountainAQuarter(root,quarter),occupied),heightScale);}
 export function createMountainA(quarter=0,options={}){return createMountain('A',quarter,options);}
 export function createMountainB(quarter=0,options={}){return createMountain('B',quarter,options);}
 export {setMountainAQuarter as setMountainQuarter,setMountainAHeight as setMountainHeight,setMountainAOccupied as setMountainOccupied,getMountainAStandPoint as getMountainStandPoint};
