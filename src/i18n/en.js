@@ -81,6 +81,8 @@ export default {
   "hud.triSplit": "  scene / shadow",
   "hud.calls": "Draw calls",
   "hud.src": "Redraws/s by source",
+  "hud.shU": "Shadow updates",
+  "hud.shLast": "  full shadow pass triangles",
   "hud.lod": "Unit detail / zoom",
   "hud.lodN": "LOD {n}",
   "hud.cells": "cells",

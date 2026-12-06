@@ -81,6 +81,8 @@ export default {
   "hud.triSplit": "　画面 / 阴影",
   "hud.calls": "绘制调用",
   "hud.src": "重画来源/秒",
+  "hud.shU": "阴影更新",
+  "hud.shLast": "　阴影整套三角形（更新时）",
   "hud.lod": "单位细节 / 视距",
   "hud.lodN": "{n} 级",
   "hud.cells": "格",

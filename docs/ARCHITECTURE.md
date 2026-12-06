@@ -79,3 +79,12 @@
 - `src/battle/sfx.js`：WebAudio 合成音效，**两个声音库** `ui`（菜单：主页 / 设置 / 暂停菜单 / 结算）和 `game`（战场内操作 + 战斗 + 移动 + 兵工厂）。`install()` 在 `document` 捕获 click 统一出声（`kindOf` 按元素归类，`MENU` 选择器决定哪些算菜单）；棋盘点按、战斗、移动由 `main.js` / `world.js` 回调直接 `sfx.play(名, 库, 延迟, 音高)`。`world.setOnFire / setOnMove` 是世界给战场的两个出声钩子。开关 `gridmarch.sfx`。
 - 存档键 `gridmarch.save`（单槽，带 `gid`）。`askConfirm(标题, 说明, 确定字, 回调)` 复用结束回合的确认框。
 
+## 12. 1.30–1.38 新增模块
+- `src/game/water-fx.js`：水面。`createWaterFx(water)` 在地图生成完旧水面网格后：量岸线 → 光栅化成距离图（RGBA8）→ 河格连成图算流向图（RGBA16F）→ 把海 / 浅滩 / 断崖和河面几何换成「每个水格一个四边形」→ 给材质注入现代水色着色器（`WATER_GLSL`：`wModern`）→ 给沙滩加湿沙。返回 `fx`：`u`（`uTime / uAct / uStyle / uSdf / uFlow / uBox`）、`on / riverOn / vis`、`boxes / riverBoxes`、`stats`。`world.js` 只剩 `wfx` / `flow` / `flowTick` / `waterTick` / `setWaterStyle`。
+- `src/game/static-merge.js`：`mergeStaticGroup(group, {castShadow, name})`，把组里「建好后不动」的普通网格按材质合并（目前只用于道路）。
+- `src/art/units/infantry/infantry-lod.js`：`setUnitLod(unit, kind, level)`，kind = `'at' | 'basic'`；低等级几何来自 `createAntiTankBaseline / createInfantryBaseline({detail})`，按「父关节名 / 网格名 / 金属度」配对，缓存在模块内。`infantry-actors.js` 的 `setInfantryLod(level)` 对全体步兵（含空闲池）切换，新造的单位先按 0 级加进批再切。`world.setUnitLod / unitLod`。
+- `src/battle/main.js`：`pickLod()`（6 / 8 / 10 格 + 滞后）、性能仪表盘（`pm` / `rs` / `panelRender` / `panelTick`；`shadowMap.render` 被包了一层量阴影）、阴影按需更新（`shadowNeed` / `lastCamSig`）、菜单项 `水面风格` `单位细节`。
+- `src/art/terrain/terrain-buildings.js`：`door` 标记（总部大门不亮）、附楼小房子的窗户矩形（`userData.windows`）。
+- 测试：`tools/smoke-lod.py` `smoke-hud.py` `smoke-shadow.py`；`smoke-bldfx.py` 扩充（窗灯一组 / 水面几何减面 / 距离图 / 流向图 / 待机开关 / 风格开关）。`smoke-fps.py` 自 1.29 起失效（菜单点击目标已变），未修。
+- 文档：`docs/backups/1.34-units-art/`（步兵模型改动前备份 + 还原说明）、`docs/ref/场景光影与环境效果方案建议.md`（光影方案原文）。
+

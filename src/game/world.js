@@ -16,6 +16,7 @@ import {createDesertRegion, createSwampRegion} from '../art/terrain/desert-swamp
 import {desertSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {createMountain, setMountainHeight, setMountainOccupied, getMountainStandPoint} from '../art/terrain/mountain/terrain-mountain-performance.js';
 import {createWaterFx, WATER_GLSL} from './water-fx.js';
+import {mergeStaticGroup} from './static-merge.js';
 
 // 方寸战线（Gridmarch）· 单位 × 地形 测试场景（无 DOM，可在 Node 里做结构检查）
 export const S = 1.8 / 4.21;          // 备忘录里的统一缩放：步兵高 4.21 → 1.8
@@ -202,6 +203,10 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const SUN_OFF = [-8, 16, 9];
   // 阴影范围只有 ±18，大地图要让太阳跟着相机目标走；坐标取整到 1 个世界单位，避免阴影边缘随平移闪烁
   function setShadowRadius(r) { Object.assign(sun.shadow.camera, {left: -r, right: r, top: r, bottom: -r, far: 55 + (r - 18)}); sun.shadow.camera.updateProjectionMatrix(); }
+  // 1.37 阴影相机贴合视野：半径 = 画面在地面上的外接圆 + 4 个单位余量（高物体的影子往右上方偏、目标点又按整数取整），按 2 一档取整，变了才更新投影；
+  // 原来固定 ±33（视距 11 格的需要）——7 格时画面外接圆只有约 17，阴影那一遍白白画了 2 倍多的单位 / 地形。返回 true = 半径变了（阴影贴图要重画）
+  let shadowR = 33;
+  function fitShadow(halfW, halfH, pitchDeg) { const r = Math.max(12, Math.ceil((Math.hypot(halfW, halfH / Math.sin(pitchDeg * Math.PI / 180)) + 4) / 2) * 2); if (r === shadowR) return false; shadowR = r; setShadowRadius(r); return true; }
   function sunFollow(x, z) { const sx = Math.round(x), sz = Math.round(z); sun.target.position.set(sx, 0, sz); sun.position.set(sx + SUN_OFF[0], SUN_OFF[1], sz + SUN_OFF[2]); sun.target.updateMatrixWorld(); }
 
   const state = {infPose: 'idle', infGait: 'run', treeK: .86, mtnK: 1, unitK: 1, artK: ART_K, artElev: ART_ELEV, annexPush: true, rings: false, units: true, cull: true, idle: false, badges: false, selected: null, clsK: {...CLS_DEFAULT}, treeMode: 1, sizeMode: 0, floorTint: false, terrBadges: false, camA: 0, pitchDeg: 55, hpK: 1, hpTuck: .4, capStyle: 'bar', viewQuarter: 0, bldFollow: true, sandbox: true};
@@ -222,6 +227,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const roads = new THREE.Group(); roads.name = 'roads';
   for (const p of roadPieces([...ROAD_NET, ...bridgeCellsOf(mapPreset)]).filter(p => !bridgeInfo.has(p.cx + ',' + p.cz))) {   // 桥格参与相邻道路的连接判断，但自己的路面由桥模型负责
      const r = ROAD_MAKE[p.kind](); r.position.set(p.cx * 2, 0, p.cz * 2); r.rotation.y = p.k * Math.PI / 2; roads.add(r); }
+  const roadMerge = roads.children.length ? mergeStaticGroup(roads, {castShadow: false, name: 'roads_merged'}) : null;   // 1.38 道路合成一个网格（原来每格一个，种子 1 有 52 个）；道路是贴地的薄片，不投影（还是接收阴影）
   scene.add(roads);
 
   // 山：不再做相邻格自动融合。每格从 8 个面（A 单峰 / B 双峰 × 4 朝向）里随机挑一个，尽量与已摆好的左、上邻格不同；
@@ -1349,7 +1355,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
 
   const api = {
-    scene, units, trees, state, mountain, water, sunFollow, setShadowRadius, preset: mapPreset, get ground() { return ground; }, rings, groundY, baseY, surfaceY, mireDepth, MIRE,
+    scene, units, trees, state, mountain, water, roadMerge, sunFollow, setShadowRadius, fitShadow, shadowRadius: () => shadowR, preset: mapPreset, get ground() { return ground; }, rings, groundY, baseY, surfaceY, mireDepth, MIRE,
     // 测试用：假定所有站在沼泽格上的单位已经停留了 n 个回合（引擎接入后由引擎按单位维护 mireTurns）
     setMireTurns(n) { for (const u of units) u.mireTurns = SWAMP_SET.has(u.cell.join(',')) ? n : 0; return this.apply(state.camA); },
     setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, closeDoors, loadInto, unloadFrom, setThreat, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
