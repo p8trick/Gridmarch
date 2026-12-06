@@ -42,7 +42,7 @@ export function cactus(b,x,z,scale=1,angle=0){
  tube(b,[at(-.06,.37),at(-.245,.37),at(-.33,.44),at(-.33,.72),at(-.33,.78)],[.08,.087,.087,.086,.035].map(v=>v*scale),COLORS.cactusDark,7);
  tube(b,[at(.07,.56),at(.23,.56),at(.30,.63),at(.30,.89),at(.30,.95)],[.075,.082,.082,.08,.032].map(v=>v*scale),COLORS.cactusLight,7);
 }
-export function reedClump(b,x,z,scale=1,seed=1,baseY=0,{heightFactor=1,widthFactor=1,bladeCount=18,phase=0}={}){
+export function reedClump(b,x,z,scale=1,seed=1,baseY=0,{heightFactor=1,widthFactor=1,bladeCount=18,phase=0,sectionIdx=[0,1,2,3,4]}={}){   // sectionIdx（1.40）：只用哪几段（随机数照旧每段都取，所以留下的段和原样一致）
  const random=rng(seed),count=bladeCount;
  for(let i=0;i<count;i++){
   const angle=phase+i*2.39996+random()*.5,h=(.68+random()*.54)*scale*heightFactor,lean=(.13+random()*.40)*scale*widthFactor,rootR=random()*.14*scale*widthFactor;
@@ -52,9 +52,10 @@ export function reedClump(b,x,z,scale=1,seed=1,baseY=0,{heightFactor=1,widthFact
    const t=sections[j],bend=lean*t*t,cx=root[0]+dir[0]*bend,cz=root[1]+dir[1]*bend,cy=baseY+h*t*(1-.17*t),w=widths[j];
    rings.push([[cx+side[0]*w,cy,cz+side[1]*w],[cx-dir[0]*.018*scale,cy+.013*scale,cz-dir[1]*.018*scale],[cx-side[0]*w,cy,cz-side[1]*w],[cx+dir[0]*.004*scale,cy-.005*scale,cz+dir[1]*.004*scale]]);
   }
-  for(let j=0;j<rings.length-1;j++)for(let k=0;k<4;k++){
+  const used=sectionIdx.map(j=>rings[j]);
+  for(let j=0;j<used.length-1;j++)for(let k=0;k<4;k++){
    const c=k===0?COLORS.reedLight:k===1?COLORS.reed:k===2?COLORS.reedDark:COLORS.reed;
-   b.quad(rings[j][(k+1)%4],rings[j][k],rings[j+1][k],rings[j+1][(k+1)%4],c,.93+(i%3)*.035);
+   b.quad(used[j][(k+1)%4],used[j][k],used[j+1][k],used[j+1][(k+1)%4],c,.93+(i%3)*.035);
   }
  }
 }

@@ -27,7 +27,7 @@ export function optimizeForest(source,{batchSpan=3}={}){
  }
  const root=new T.Group();root.name=source.name;for(const b of batches.values())root.add(makeBatch(b));root.userData={...source.userData,version:FOREST_SPEC.version,edition:'performance',batchSpan,referenceStats:forestStats(source)};root.userData.stats=forestStats(root);disposeForest(source);return root;
 }
-export function createTreePine(variant=0,seed=1){return optimizeForest(original.createTreePine(variant,seed));}
-export function createTreeBroad(variant=0,seed=1){return optimizeForest(original.createTreeBroad(variant,seed));}
-export function createForestRegion(records=[],options={}){return optimizeForest(original.createForestRegion(records),options);}
+export function createTreePine(variant=0,seed=1,detail=0){return optimizeForest(original.createTreePine(variant,seed,detail));}
+export function createTreeBroad(variant=0,seed=1,detail=0){return optimizeForest(original.createTreeBroad(variant,seed,detail));}
+export function createForestRegion(records=[],options={}){return optimizeForest(original.createForestRegion(records,options.detail??0),options);}
 export const PARTS={tree_pine:{...original.PARTS.tree_pine,create:createTreePine},tree_broad:{...original.PARTS.tree_broad,create:createTreeBroad}};

@@ -260,7 +260,9 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const SAND = {variant: 'varied', heightScale: .6};
   const marshProp = ([cx, cz]) => { const t = hash2(cx * 3.7 + cz * 1.9, 5.3); return t < .55 ? 'standard' : t < .8 ? 'reeds' : 'deadwood'; };
   const sand = DESERT.length ? createDesertRegion(DESERT, {...SAND, seed: dSeed}) : null;
-  const marsh = SWAMP.length ? createSwampRegion(SWAMP, {variant: 'standard', seed: dSeed, propVariant: marshProp}) : null;
+  const marshBuild = L => createSwampRegion(SWAMP, {variant: 'standard', seed: dSeed, propVariant: marshProp, detail: L});
+  const marshLv = [SWAMP.length ? marshBuild(0) : null, null, null];   // 1.40 沼泽细节档：0 档开局建好，1 / 2 档第一次用到时再建，之后缓存（只是换哪一份挂在场景里）
+  let marsh = marshLv[0];
   if (sand) { sand.name = 'desert'; scene.add(sand); }
   if (marsh) { marsh.name = 'swamp'; scene.add(marsh); }
   const sandH = DESERT.length ? desertSampler(DESERT, {...SAND, seed: dSeed}).sample : null;
@@ -1309,10 +1311,17 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // 树林合批（树林包性能版）：树静止时把"不透明、没被隐藏"的树按 3×3 地块分块合成少量 Mesh；
   // 有树在挤开缓动、或树被隐藏 / 变半透明时，签名变化就重建；缓动期间回到逐棵实时。半透明的树始终逐棵显示（材质不同，不进合批）。
   const forest = {region: null, sig: ''};
+  // 1.40 森林 / 沼泽细节档（0 原样 / 1 约 -29% 面 / 2 约 -48% ~ -57% 面）：森林区域整片重建（只在缩放跨档时发生一次），沼泽换挂另一份缓存好的模型
+  let vegLod = 0;
+  const setVegLod = L => {
+    L = Math.max(0, Math.min(2, L | 0)); if (L === vegLod) return; vegLod = L;
+    if (marshLv[0]) { if (marsh) scene.remove(marsh); marsh = marshLv[L] || (marshLv[L] = marshBuild(L)); marsh.name = 'swamp'; scene.add(marsh); }
+    if (forest.region) { if (forest.region.visible) rebuildForest(); else forest.sig = ''; }   // 树在缓动中（区域被藏起）就留给缓动结束时按新档重建
+  };
   function rebuildForest() {
     if (forest.region) { scene.remove(forest.region); disposeForest(forest.region); }
     const records = trees.filter(t => !t.hidden && !t.faded).map(t => ({kind: t.kind, variant: t.v, seed: t.sd, position: [t.cx, 0, t.cz], yaw: t.yaw}));
-    forest.region = createForestRegion(records, {batchSpan: 3}); scene.add(forest.region);
+    forest.region = createForestRegion(records, {batchSpan: 3, detail: vegLod}); scene.add(forest.region);
   }
   function refreshTrees(camAngle, dt = 1) {
     const dx = Math.sin(camAngle), dz = Math.cos(camAngle), mode = state.treeMode;
@@ -1364,7 +1373,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, closeDoors, loadInto, unloadFrom, setThreat, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
-    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, setWaterStyle, wfx, setUnitLod: setInfantryLod, unitLod: infantryLod, setMountainLod: setMtnLod, mountainLod: () => mtnLod, setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
+    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, setWaterStyle, wfx, setUnitLod: setInfantryLod, unitLod: infantryLod, setMountainLod: setMtnLod, mountainLod: () => mtnLod, setVegLod, vegLod: () => vegLod, setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
     beforeRender() { syncInfantryBatches(); },   // 渲染前：把反坦克兵占位的世界变换同步给批量绘制
     apply(camAngle) { state.camA = camAngle; state.viewQuarter = (((Math.round((camAngle - .08 * Math.PI) / (Math.PI / 2))) % 4) + 4) % 4; if (state.sandbox !== lastSand || state.mtnK !== lastMtnK || state.floorTint !== lastTint) rebuildBoard(); syncMountains(); applyUnits(); rings.visible = state.rings && state.units; return refreshTrees(camAngle); },
     stats() {
