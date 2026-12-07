@@ -16,6 +16,7 @@ import {createDesertRegion, createSwampRegion} from '../art/terrain/desert-swamp
 import {desertSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {createMountain, setMountainHeight, setMountainOccupied, setMountainLod, getMountainStandPoint} from '../art/terrain/mountain/terrain-mountain-performance.js';
 import {createWaterFx, WATER_GLSL} from './water-fx.js';
+import {collectGear, setGearLevel} from './vehicle-lod.js';
 import {mergeStaticGroup} from './static-merge.js';
 
 // 方寸战线（Gridmarch）· 单位 × 地形 测试场景（无 DOM，可在 Node 里做结构检查）
@@ -447,6 +448,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const vehProxyGeo = new THREE.BoxGeometry(1, 1, 1);
   const applyVehShadow = u => {
     if (!u.proxy) return; const far = vehLod >= 1;
+    if (u.gear) setGearLevel(u.gear, vehLod);   // 1.43 行走部分（车轮 / 履带板 / 负重轮）远景简化：1 档 6 格网、2 档 4 格网（见 vehicle-lod.js）
     u.proxy.visible = far;
     for (const m of u.shadowMeshes) m.castShadow = !far;
   };
@@ -458,12 +460,12 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     const holder = new THREE.Group(); holder.add(model); holder.rotation.y = spec.face; holder.name = spec.name;
     model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     unitsGroup.add(holder);
-    let proxy = null, shadowMeshes = null;
-    if (!actors) {   // 车辆：建替身（方盒取模型包围盒的 95% 长宽、70% 高，贴着车底）
-      shadowMeshes = []; model.traverse(o => { if (o.isMesh) shadowMeshes.push(o); });
+    let proxy = null, shadowMeshes = null, gear = null;
+    if (!actors) {   // 车辆：建替身（方盒取模型包围盒的 85% 长宽、60% 高，贴着车底）
+      shadowMeshes = []; model.traverse(o => { if (o.isMesh) shadowMeshes.push(o); }); gear = collectGear(model);
       const ctr = lbox.getCenter(new THREE.Vector3());
       proxy = new THREE.Mesh(vehProxyGeo, vehProxyMat); proxy.name = 'veh_shadow_proxy';
-      proxy.scale.set(msz.x * .95, msz.y * .7, msz.z * .95); proxy.position.set(ctr.x, lbox.min.y + msz.y * .35, ctr.z);
+      proxy.scale.set(msz.x * .85, msz.y * .6, msz.z * .85); proxy.position.set(ctr.x, lbox.min.y + msz.y * .3, ctr.z);   // 1.43：从 95% / 70% 缩到 85% / 60%（9 格下方盒影偏大偏黑）
       proxy.castShadow = true; proxy.receiveShadow = false; proxy.visible = false; proxy.raycast = () => {};   // 不参与点选
       holder.add(proxy);
     }
@@ -472,7 +474,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     const grayMats = actors ? null : patchGrayTree(model);   // 0.78：已行动变灰——坦克 / 火炮材质是每个单位自己的，直接改 uniform；步兵走批量绘制的实例颜色（见 art/gray.js）
     const label = BADGE[spec.k === 'tank' || spec.type === 'at' || spec.type === 'mlrs' ? spec.type : spec.k];
     const badge = makeBadge(label, spec.team); if (badge) { badge.visible = false; scene.add(badge); }
-    const unit = {spec, holder, model, ring, badge, actors, grayMats, proxy, shadowMeshes, grayK: 0, grayT: 0, msz, lbox, fw: 1, fl: 1, tbadge: null, phase: idx * 1.7, baseY: 0, baseScale: 1, cell: [...spec.c], yaw: spec.face, path: null, dist: 0, curY: 0, topOff: 1.5, x: spec.c[0] * 2, z: spec.c[1] * 2, tris: triCount(model)};
+    const unit = {spec, holder, model, ring, badge, actors, grayMats, proxy, shadowMeshes, gear, grayK: 0, grayT: 0, msz, lbox, fw: 1, fl: 1, tbadge: null, phase: idx * 1.7, baseY: 0, baseScale: 1, cell: [...spec.c], yaw: spec.face, path: null, dist: 0, curY: 0, topOff: 1.5, x: spec.c[0] * 2, z: spec.c[1] * 2, tris: triCount(model)};
     applyVehShadow(unit); return unit;
   };
   const units = UNITS.map(makeUnit);
