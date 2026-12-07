@@ -441,16 +441,13 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // 单位
   const unitsGroup = new THREE.Group(); scene.add(unitsGroup);
   const rings = new THREE.Group(); rings.visible = false; scene.add(rings);
-  // 1.42 车辆远景阴影替身：车辆（非步兵）模型有 20~88 个网格、2~4.7 万个三角形，每辆在阴影那一遍里再画一次。
-  // 远视距（vehLod ≥ 1）时，真模型不再投影，改由一个只写阴影、不写颜色 / 深度的方盒（12 个三角形）代投；近处（vehLod 0）完全是原样。
+  // 1.44 车辆远景阴影（取代 1.42 的方盒替身）：远视距（vehLod ≥ 1）时车轮 / 履带板 / 负重轮不再投影（它们本来就藏在车身下面，
+  // 占一辆车一半以上的三角形），车身 / 炮塔 / 炮管仍用真模型投影——影子形状和近处一致，没有额外网格、不多一次绘制调用。
   let vehLod = 0;
-  const vehProxyMat = new THREE.MeshBasicMaterial({colorWrite: false, depthWrite: false});
-  const vehProxyGeo = new THREE.BoxGeometry(1, 1, 1);
   const applyVehShadow = u => {
-    if (!u.proxy) return; const far = vehLod >= 1;
-    if (u.gear) setGearLevel(u.gear, vehLod);   // 1.43 行走部分（车轮 / 履带板 / 负重轮）远景简化：1 档 6 格网、2 档 4 格网（见 vehicle-lod.js）
-    u.proxy.visible = far;
-    for (const m of u.shadowMeshes) m.castShadow = !far;
+    if (!u.gear) return; const far = vehLod >= 1;
+    setGearLevel(u.gear, vehLod);   // 1.43 行走部分（车轮 / 履带板 / 负重轮）远景简化：1 档 6 格网、2 档 4 格网（见 vehicle-lod.js）
+    for (const g of u.gear) g.mesh.castShadow = !far;
   };
   const makeUnit = (spec, idx) => {   // 0.55：从 map 回调拆成函数，生产时也能在运行时加单位（api.addUnit）
     const actors = spec.k === 'inf' ? [createInfantryActor(spec.team, spec.type)].map(a => { a.phase = (idx * .31) % 1; return a; }) : null;
@@ -460,21 +457,13 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     const holder = new THREE.Group(); holder.add(model); holder.rotation.y = spec.face; holder.name = spec.name;
     model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     unitsGroup.add(holder);
-    let proxy = null, shadowMeshes = null, gear = null;
-    if (!actors) {   // 车辆：建替身（方盒取模型包围盒的 85% 长宽、60% 高，贴着车底）
-      shadowMeshes = []; model.traverse(o => { if (o.isMesh) shadowMeshes.push(o); }); gear = collectGear(model);
-      const ctr = lbox.getCenter(new THREE.Vector3());
-      proxy = new THREE.Mesh(vehProxyGeo, vehProxyMat); proxy.name = 'veh_shadow_proxy';
-      proxy.scale.set(msz.x * .85, msz.y * .6, msz.z * .85); proxy.position.set(ctr.x, lbox.min.y + msz.y * .3, ctr.z);   // 1.43：从 95% / 70% 缩到 85% / 60%（9 格下方盒影偏大偏黑）
-      proxy.castShadow = true; proxy.receiveShadow = false; proxy.visible = false; proxy.raycast = () => {};   // 不参与点选
-      holder.add(proxy);
-    }
+    const gear = actors ? null : collectGear(model);   // 车辆（非步兵）才有行走部分
     const ring = new THREE.Mesh(new THREE.RingGeometry(STAND_R - .02, STAND_R + .02, 48), new THREE.MeshBasicMaterial({color: 0xffeed0, side: THREE.DoubleSide}));
     ring.rotation.x = -Math.PI / 2; rings.add(ring);
     const grayMats = actors ? null : patchGrayTree(model);   // 0.78：已行动变灰——坦克 / 火炮材质是每个单位自己的，直接改 uniform；步兵走批量绘制的实例颜色（见 art/gray.js）
     const label = BADGE[spec.k === 'tank' || spec.type === 'at' || spec.type === 'mlrs' ? spec.type : spec.k];
     const badge = makeBadge(label, spec.team); if (badge) { badge.visible = false; scene.add(badge); }
-    const unit = {spec, holder, model, ring, badge, actors, grayMats, proxy, shadowMeshes, gear, grayK: 0, grayT: 0, msz, lbox, fw: 1, fl: 1, tbadge: null, phase: idx * 1.7, baseY: 0, baseScale: 1, cell: [...spec.c], yaw: spec.face, path: null, dist: 0, curY: 0, topOff: 1.5, x: spec.c[0] * 2, z: spec.c[1] * 2, tris: triCount(model)};
+    const unit = {spec, holder, model, ring, badge, actors, grayMats, gear, grayK: 0, grayT: 0, msz, lbox, fw: 1, fl: 1, tbadge: null, phase: idx * 1.7, baseY: 0, baseScale: 1, cell: [...spec.c], yaw: spec.face, path: null, dist: 0, curY: 0, topOff: 1.5, x: spec.c[0] * 2, z: spec.c[1] * 2, tris: triCount(model)};
     applyVehShadow(unit); return unit;
   };
   const units = UNITS.map(makeUnit);

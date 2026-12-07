@@ -1,4 +1,4 @@
-# 车辆远景阴影替身冒烟（1.42 起）：远视距时车辆真模型不投影、由方盒替身代投；近处原样；中途新放的车也按当前档；阴影那遍大幅变轻
+# 车辆远景阴影冒烟（1.42 起，1.44 改）：远视距时车辆行走部分（车轮 / 履带）不投影、车身炮塔照常；近处原样；中途新放的车也按当前档；阴影那遍明显变轻
 from playwright.sync_api import sync_playwright
 import json
 SP = '''(n)=>{const B=window.battle,w=B.world,g=B.game,cam=B.cam.cam,T=B.THREE,v=new T.Vector3(),cand=[];
@@ -7,7 +7,8 @@ SP = '''(n)=>{const B=window.battle,w=B.world,g=B.game,cam=B.cam.cam,T=B.THREE,v
  for(let i=0;i<n;i++){const c=cand[i+(window.__off||0)];w.addUnit({...M[i%4],id:id++,team:i%2?'red':'blue',c:B.toWorld([c.x,c.y]),face:0,name:'v'+i})}window.__off=(window.__off||0)+n;return n}'''
 MEASURE = '''()=>{const B=window.battle,r=B.renderer,sm=r.shadowMap,sc=B.world.scene,cm=B.cam.cam,ar=r.info.autoReset,au=sm.autoUpdate;r.info.autoReset=false;sm.autoUpdate=false;
  sm.needsUpdate=false;r.info.reset();r.render(sc,cm);const m=r.info.render.triangles,mc=r.info.render.calls;sm.needsUpdate=true;r.info.reset();r.render(sc,cm);const t=r.info.render.triangles,tc=r.info.render.calls;r.info.autoReset=ar;sm.autoUpdate=au;return {main:m,shadow:t-m,shadowCalls:tc-mc}}'''
-FLAGS = '''()=>{let proxies=0,vis=0,castMeshes=0;const w=window.battle.world;w.scene.traverse(o=>{if(o.name==='veh_shadow_proxy'){proxies++;if(o.visible)vis++;let u=o.parent;u.traverse(m=>{if(m.isMesh&&m!==o&&m.castShadow)castMeshes++})}});return {proxies,vis,castMeshes,vlod:w.vehicleLod(),ulod:w.unitLod()}}'''
+FLAGS = '''()=>{let gearOn=0,gearOff=0,bodyOn=0,bodyOff=0,proxies=0;const w=window.battle.world,G=/wheel|roll|track|pads|links|tire|tyre|road/i;w.scene.traverse(o=>{if(o.name==='veh_shadow_proxy')proxies++;
+ if(o.isMesh&&o.parent){let u=o,isV=false;for(let a=o;a;a=a.parent){if(/^v\d+$|^PROBE|^u\d/.test(a.name)){isV=true;break}}if(!isV)return;if(G.test(o.name)){o.castShadow?gearOn++:gearOff++}else{o.castShadow?bodyOn++:bodyOff++}}});return {gearOn,gearOff,bodyOn,bodyOff,proxies,vlod:w.vehicleLod(),ulod:w.unitLod()}}'''
 with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
     pg = b.new_page(viewport={'width':874,'height':402}); errs = []
@@ -15,20 +16,19 @@ with sync_playwright() as p:
     pg.goto('http://localhost:8099/index.html?go=battle&seed=1&idle=0'); pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000); pg.wait_for_timeout(1000)
     ev = lambda js, a=None: pg.evaluate(js, a)
     r = {}
-    r['near_flags_empty'] = ev(FLAGS)                                   # 开局没有车辆：没有替身
-    ev(SP, 8); pg.wait_for_timeout(800); r['near'] = ev(FLAGS); r['near_m'] = ev(MEASURE)   # 近处（7 格）：替身藏着、真模型投影
+    ev(SP, 8); pg.wait_for_timeout(800); r['near'] = ev(FLAGS); r['near_m'] = ev(MEASURE)   # 近处（7 格）：全部投影
     pg.mouse.move(437, 200); pg.mouse.wheel(0, 1500); pg.wait_for_timeout(1500)
-    r['far'] = ev(FLAGS); r['far_m'] = ev(MEASURE)                       # 远处：替身显示、真模型不投影
+    r['far'] = ev(FLAGS); r['far_m'] = ev(MEASURE)                       # 远处：行走部分不投影，车身 / 炮塔 / 炮管照常
     ev(SP, 4); pg.wait_for_timeout(800); r['far_new'] = ev(FLAGS)         # 远处新放的 4 辆：直接按远档建好
     ev('()=>{window.battle.world.setVehicleLod(0);window.battle.mark()}'); pg.wait_for_timeout(500); r['back0'] = ev(FLAGS); r['back0_m'] = ev(MEASURE)
     ev('()=>{window.battle.world.setVehicleLod(1);window.battle.mark()}'); pg.wait_for_timeout(500); r['again1_m'] = ev(MEASURE)
     print(json.dumps(r, ensure_ascii=False))
-    assert r['near_flags_empty']['proxies'] == 0
-    assert r['near']['proxies'] == 8 and r['near']['vis'] == 0 and r['near']['castMeshes'] > 100 and r['near']['vlod'] == 0, ('近处', r['near'])
-    assert r['far']['vis'] == 8 and r['far']['castMeshes'] == 0 and r['far']['vlod'] >= 1, ('远处', r['far'])
-    assert r['far_new']['proxies'] == 12 and r['far_new']['vis'] == 12 and r['far_new']['castMeshes'] == 0, ('远处新放', r['far_new'])
-    assert r['back0']['vis'] == 0 and r['back0']['castMeshes'] > 200, ('切回 0 档', r['back0'])
-    assert r['again1_m']['shadow'] < r['back0_m']['shadow'] * .4 and r['again1_m']['shadowCalls'] < r['back0_m']['shadowCalls'] * .5, ('阴影降幅', r['again1_m'], r['back0_m'])
-    assert r['again1_m']['main'] <= r['back0_m']['main'] + 12 * 12 + 50, ('画面那遍只该多替身的 12 面 / 辆', r['again1_m'], r['back0_m'])
+    n, f, nw, b0 = r['near'], r['far'], r['far_new'], r['back0']
+    assert n['gearOff'] == 0 and n['bodyOff'] == 0 and n['gearOn'] > 50 and n['vlod'] == 0 and n['proxies'] == 0, ('近处应全部投影', n)
+    assert f['gearOn'] == 0 and f['gearOff'] == n['gearOn'] and f['bodyOff'] == 0 and f['bodyOn'] == n['bodyOn'] and f['vlod'] >= 1, ('远处：行走部分不投影、车身照常', n, f)
+    assert nw['gearOn'] == 0 and nw['bodyOff'] == 0 and nw['gearOff'] > f['gearOff'], ('远处新放的车直接按远档建好', f, nw)
+    assert b0['gearOff'] == 0 and b0['bodyOff'] == 0, ('切回 0 档恢复', b0)
+    assert r['again1_m']['shadow'] < r['back0_m']['shadow'] * .75 and r['again1_m']['shadowCalls'] < r['back0_m']['shadowCalls'] * .75, ('阴影降幅', r['again1_m'], r['back0_m'])
+    assert r['again1_m']['main'] <= r['back0_m']['main'], ('画面那遍不应变多', r['again1_m'], r['back0_m'])
     assert not errs, errs
     print('车辆阴影替身冒烟测试通过 errors:', errs); b.close()
