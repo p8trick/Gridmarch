@@ -8,6 +8,7 @@
 //  · 沙滩（terrain_surface）的浅滩格顶点带 aBeach，低于潮位的部分变深（湿沙），潮位约 12 秒涨落。
 //  · uStyle：1 现代·平滑，2 现代·卡通（默认）；uAct 只管湿沙（待机动画关时不涨落）。时间 uTime 由 world.js 的 waterTick / flowTick 喂（约 20 / 30 帧/秒）。
 import * as THREE from 'three';
+import {injectCloud} from './cloud-fx.js';
 
 const MAXD = 3.0, RES = 5, BUCKET = 3.0;   // 距离图：每世界单位 5 像素，最远 3 个单位
 const bkey = (ix, iz) => (ix + 512) * 1024 + (iz + 512);
@@ -187,6 +188,7 @@ export function createWaterFx(water) {
       Object.assign(sh.uniforms, u);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + vert.decl).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vert.main);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uAct;\n' + WATER_GLSL + '\n' + frag.decl).replace('#include <color_fragment>', '#include <color_fragment>\n' + frag.main);
+      injectCloud(sh, key.includes('beach') ? 1 : .6);   // 1.45 云影：水面只响应六成（亮度起伏、不要一块块黑），沙滩和地面一样
     };
     mat.customProgramCacheKey = () => key;
     return mat;
