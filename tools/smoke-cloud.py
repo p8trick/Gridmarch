@@ -1,10 +1,11 @@
-# 云影冒烟（1.45 起）：着色器无报错；强度只在主画面那一次 render 里 > 0（转台 / 详细面板用同一套材质，必须为 0）；关掉后无云影；开 / 关的画面亮度确实不同；待机动画开着时时钟会走
+# 云影天气冒烟（1.45 起，1.46 重写）：着色器无报错；强度只在主画面那一次 render 里 > 0；测试档必现且明显；关 / 晴不额外重画；自然档按种子给出指定天气；
+# 菜单三档循环（自然 → 测试 → 关）；与「待机动画」无关（idle=0 时带 &weather= 照样走）
 from playwright.sync_api import sync_playwright
 from PIL import Image
 import json
-URL = 'http://localhost:8099/index.html?go=battle&seed=1&units=1'
+URL = 'http://localhost:8099/index.html?go=battle&seed=1&units=1&idle=0'
 def luma(path):
-    im = Image.open(path).convert('L').crop((60, 60, 820, 380)); px = list(im.getdata()); return sum(px) / len(px)
+    im = Image.open(path).convert('L').crop((60, 60, 820, 380)); px = list(im.get_flattened_data()) if hasattr(im, 'get_flattened_data') else list(im.getdata()); return sum(px) / len(px)
 with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
     errs = []
@@ -13,31 +14,46 @@ with sync_playwright() as p:
         pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.on('console', lambda m: errs.append(m.text[:200]) if (m.type == 'error' or 'Shader' in m.text or 'WebGLProgram' in m.text) else None)
         pg.goto(URL + q); pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000); pg.wait_for_timeout(1500)
-        return pg
+        pg.mouse.move(437, 200)
+        for _ in range(12):
+            if pg.evaluate('()=>window.battle.cam.cells') >= 8.6: break
+            pg.mouse.wheel(0, 150); pg.wait_for_timeout(400)
+        pg.wait_for_timeout(1000); return pg
+    HOOK = '''()=>{const B=window.battle,r=B.renderer,o=r.render.bind(r);window.__amt=[];r.render=function(s,c){window.__amt.push(+B.world.cloudAmt().toFixed(4));return o(s,c)}}'''
+    ADV = '()=>{const w=window.battle.world;for(let t=0;t<=90;t+=.5)w.cloudTick(t);window.battle.mark()}'
     r = {}
-    # 1) idle=0（时钟停在 0）：开 / 关的亮度对比；并记录每次 renderer.render 时的强度
-    on = page('&idle=0')
-    on.evaluate('''()=>{const B=window.battle,r=B.renderer,o=r.render.bind(r);window.__amt=[];r.render=function(s,c){window.__amt.push(+B.world.cloudAmt().toFixed(4));return o(s,c)}}''')
-    on.evaluate('()=>window.battle.mark()'); on.wait_for_timeout(1200)
-    r['amt_calls'] = on.evaluate('()=>window.__amt'); r['amt_after'] = on.evaluate('()=>window.battle.world.cloudAmt()')
-    on.screenshot(path='/tmp/sc_on.png')
-    r['tick_on'] = on.evaluate('()=>window.battle.world.cloudTick(10)')   # idle=0 → 不要求重画
-    on.evaluate('()=>{window.battle.world.setCloud(false);window.battle.mark()}'); on.wait_for_timeout(1200)
-    r['off_calls'] = on.evaluate('()=>window.__amt.slice(-1)'); r['tick_off'] = on.evaluate('()=>window.battle.world.cloudTick(10)')
-    on.screenshot(path='/tmp/sc_off_toggle.png'); on.close()
-    off = page('&idle=0&cloud=0'); off.evaluate('()=>window.battle.mark()'); off.wait_for_timeout(1200); off.screenshot(path='/tmp/sc_off.png'); off.close()
-    r['luma'] = [round(luma(f'/tmp/sc_{n}.png'), 2) for n in ('on', 'off_toggle', 'off')]
-    # 2) 待机动画开着：时钟会走
-    pg = page(''); t0 = pg.evaluate('()=>window.battle.world.cloudTime()'); pg.wait_for_timeout(3500); t1 = pg.evaluate('()=>window.battle.world.cloudTime()'); r['clock'] = [round(t0, 2), round(t1, 2)]; pg.close()
+    # 1) 测试档
+    pg = page('&weather=test'); pg.evaluate(HOOK); pg.evaluate(ADV); pg.wait_for_timeout(3500)
+    r['test_info'] = pg.evaluate('()=>window.battle.world.cloudInfo()'); r['test_amts'] = pg.evaluate('()=>window.__amt'); r['test_after'] = pg.evaluate('()=>window.battle.world.cloudAmt()')
+    pg.screenshot(path='/tmp/sc_test.png'); pg.close()
+    # 2) 关
+    pg = page('&weather=off'); pg.evaluate(HOOK); pg.wait_for_timeout(3000); r['off_amts'] = pg.evaluate('()=>window.__amt'); pg.evaluate('()=>window.battle.mark()'); pg.wait_for_timeout(1200); pg.screenshot(path='/tmp/sc_off.png'); pg.close()
+    # 3) 晴（强制）：master 0，不额外重画
+    pg = page('&weather=clear&wseed=11'); pg.evaluate(HOOK); pg.evaluate(ADV); pg.wait_for_timeout(3000)
+    r['clear_info'] = pg.evaluate('()=>window.battle.world.cloudInfo()'); r['clear_amts'] = pg.evaluate('()=>window.__amt'); pg.close()
+    # 4) 自然档·阴（强制种类）：天气 / 亮度
+    pg = page('&weather=overcast&wseed=11'); pg.evaluate(ADV); pg.wait_for_timeout(1500); r['ov_info'] = pg.evaluate('()=>window.battle.world.cloudInfo()'); pg.screenshot(path='/tmp/sc_ov.png')
+    # 5) 菜单三档循环：自然 → 测试 → 关 → 自然
+    seq = []
+    for _ in range(4):
+        seq.append(pg.evaluate('()=>[document.getElementById("pCloudSt").textContent, window.battle.world.cloudInfo().mode, localStorage.getItem("gridmarch.cloud")]'))
+        pg.evaluate('()=>document.querySelector("[data-act=cloud]").click()'); pg.wait_for_timeout(300)
+    r['menu'] = seq; pg.close()
+    r['luma'] = {n: round(luma(f'/tmp/sc_{n}.png'), 2) for n in ('test', 'off', 'ov')}
     print(json.dumps(r, ensure_ascii=False))
-    A = r['amt_calls']
-    assert A and max(A) > 0.05 and A[-1] > 0.05, ('主画面 render 时强度应 > 0', A[-5:])
-    assert r['amt_after'] == 0, ('主画面画完后强度应回到 0（转台 / 详细面板才不会有云影）', r['amt_after'])
-    assert r['off_calls'] == [0] and r['tick_off'] is False, ('关掉后强度 0、时钟不要求重画', r['off_calls'], r['tick_off'])
-    on_l, off_t, off_q = r['luma']
-    assert on_l < off_q - 0.8 and on_l < off_t - 0.8, ('开着云影时画面应明显更暗（至少 0.8 / 255）', r['luma'])
-    assert abs(off_t - off_q) < 0.5, ('运行中关掉 ≈ 启动时就关掉', r['luma'])
-    assert on_l > off_q * 0.8, ('云影不能把画面压得太暗', r['luma'])
-    assert r['clock'][1] > r['clock'][0] + 0.5, ('待机动画开着时云影时钟应该在走', r['clock'])
+    T = r['test_amts']
+    assert r['test_info']['mode'] == 'test' and r['test_info']['cov'] == .5 and r['test_info']['master'] == 1, ('测试档', r['test_info'])
+    assert T and max(T) > .3 and T[-1] > .3, ('测试档主画面 render 时强度应 > 0', T[-5:])
+    assert len(T) >= 3, ('测试档应持续重画（与待机动画无关）', len(T))
+    assert r['test_after'] == 0, ('主画面画完后强度应回到 0（转台 / 详细面板才不会有云影）', r['test_after'])
+    assert all(a == 0 for a in r['off_amts']) and len(r['off_amts']) <= 5 and len(r['off_amts']) < len(T), ('关档强度 0、不该有云影带来的额外重画（缩放缓动 / 悬停本来就有几次）', r['off_amts'], len(T))
+    assert r['clear_info']['master'] == 0 and all(a == 0 for a in r['clear_amts']) and len(r['clear_amts']) <= 5 and len(r['clear_amts']) < len(T), ('晴天不该重画、强度 0', r['clear_info'], r['clear_amts'], len(T))
+    assert r['ov_info']['kind'] == 'overcast' and r['ov_info']['mode'] == 'natural', ('阴', r['ov_info'])
+    L = r['luma']
+    assert L['test'] < L['off'] * .965, ('测试档应明显更暗（至少 3.5%）', L)
+    assert L['ov'] < L['off'] * .975, ('阴天应更暗（至少 2.5%）', L)
+    assert L['test'] > L['off'] * .70, ('云影不能把画面压得太暗', L)
+    m = r['menu']
+    assert [x[1] for x in m] == ['natural', 'test', 'off', 'natural'] and [x[2] for x in m][1:] == ['2', '0', '1'], ('菜单应按 自然 → 测试 → 关 → 自然 循环', m)
     assert not errs, errs
-    print('云影冒烟测试通过 errors:', errs); b.close()
+    print('云影天气冒烟测试通过 errors:', errs); b.close()

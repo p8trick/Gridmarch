@@ -64,8 +64,8 @@ export async function mountBattle(host, stage, opts = {}) {
     <li class="pnote" data-i18n="menu.tuckNote">角标左边压进模型的量（占角标宽度）：0% = 角标整块在模型右下角外面，数值越大越贴向模型。点一下换下一档</li>
     <li><button class="item" data-act="idle"><span class="txt"><span class="main" data-i18n="menu.idleAnim">待机动画</span><span class="pst" id="pIdleSt">开</span></span></button></li>
     <li class="pnote" data-i18n="menu.idleNote">单位原地呼吸、偶尔转头，炮塔缓扫，车辆排气冒烟；约 15 帧/秒，会多耗一些电。已行动的单位静止，移动 / 战斗时暂停</li>
-    <li><button class="item" data-act="cloud"><span class="txt"><span class="main" data-i18n="menu.cloud">云影</span><span class="pst" id="pCloudSt">开</span></span></button></li>
-    <li class="pnote" data-i18n="menu.cloudNote">地面、建筑、树、单位上缓慢飘过的云的影子（只有影子，看不到云）。跟「待机动画」一起走；约 9 帧/秒重画，会多耗一点电。关掉后不再有云影</li>
+    <li><button class="item" data-act="cloud"><span class="txt"><span class="main" data-i18n="menu.cloud">云影天气</span><span class="pst" id="pCloudSt"></span></span></button></li>
+    <li class="pnote" data-i18n="menu.cloudNote">地面、建筑、树、单位上飘过的云影，每局随机天气（晴 / 少云 / 多云 / 阴）、风向和云的厚薄，云缝里偶尔有光束。自然 = 随机天气；测试 = 云影必现、较深较快，用来确认功能；关 = 没有云影、不额外重画。只有影子，看不到云；有云时约 9 帧/秒重画，会多耗一点电</li>
     <li><button class="item" data-act="wstyle"><span class="txt"><span class="main" data-i18n="menu.wstyle">水面风格</span><span class="pst" id="pWStyleSt">卡通</span></span></button></li>
     <li class="pnote" data-i18n="menu.wstyleNote">平滑：柔和渐变；卡通：分层色阶、硬边白沫。整片水面实时流动，河更浅、流向更强。海 / 河在镜头里时约 20~30 帧/秒重画，每个像素算得比较多，更耗电</li>
     <li><button class="item" data-act="ulod"><span class="txt"><span class="main" data-i18n="menu.ulod">单位细节</span><span class="pst" id="pULodSt">自动</span></span></button></li>
@@ -711,7 +711,7 @@ function panelRender(real, cpuMs, rsPerSec) {
   const row = (k, v, cls) => `<div class="fr${cls ? ' ' + cls : ''}"><span>${tr(k)}</span><b>${v}</b></div>`;
   fpsPanel.innerHTML = row('hud.real', Math.round(real) + ' fps') + row('hud.cont', fpsLast === null ? '--' : Math.round(fpsLast) + ' fps') + row('hud.cpu', cpuMs ? cpuMs.toFixed(1) + ' ms' : '--')
     + row('hud.tri', fmt(pm.tri + pm.shT)) + row('hud.triSplit', fmt(pm.tri) + ' / ' + fmt(pm.shT), 'sub') + row('hud.calls', fmt(pm.calls + pm.shC) + ' (' + fmt(pm.calls) + ' / ' + fmt(pm.shC) + ')')
-    + row('hud.shU', Math.round(rsPerSec.shU || 0) + ' / s') + row('hud.shLast', fmt(pm.shLast), 'sub') + row('hud.src', src, 'src') + row('hud.lod', tr('hud.lodN', {n: ulodLevel}) + ' · ' + cam.cells.toFixed(1) + ' ' + tr('hud.cells'), 'sub') + `<div class="fn">${tr('hud.note')}</div>`;
+    + row('hud.shU', Math.round(rsPerSec.shU || 0) + ' / s') + row('hud.shLast', fmt(pm.shLast), 'sub') + row('hud.src', src, 'src') + row('hud.lod', tr('hud.lodN', {n: ulodLevel}) + ' · ' + cam.cells.toFixed(1) + ' ' + tr('hud.cells'), 'sub') + row('hud.cloud', cloudText(), 'sub') + `<div class="fn">${tr('hud.note')}</div>`;
 }
 function panelSet(open) { fpsPanelOpen = open && fpsOn; fpsPanel.hidden = !fpsPanelOpen; fpsEl.classList.toggle('open', fpsPanelOpen); if (fpsPanelOpen) { pm.renders = 0; pm.cpu = 0; pm.since = performance.now(); for (const k in rs) rs[k] = 0; panelRender(0, 0, rs); } }
 fpsEl.onclick = () => panelSet(!fpsPanelOpen); fpsPanel.onclick = () => panelSet(false);
@@ -755,10 +755,13 @@ let wstyle = 2; try { const v = localStorage.getItem(WSTYLE_KEY); if (v === '1' 
 function wstyleRender() { $('pWStyleSt').textContent = tr(wstyle === 1 ? 'menu.wsSmooth' : 'menu.wsCel'); $('pWStyleSt').classList.toggle('on', true); world.setWaterStyle(wstyle); mark(); }
 function idleRender() { $('pIdleSt').textContent = tr(idleOn ? 'menu.on' : 'menu.off'); $('pIdleSt').classList.toggle('on', idleOn); world.setIdle(idleOn); mark(); }
 idleRender();
-const CLOUD_KEY = 'gridmarch.cloud';   // 1.45 云影开关（默认开）
-let cloudOn = true; try { cloudOn = localStorage.getItem(CLOUD_KEY) !== '0'; } catch (e) {}
-function cloudRender() { $('pCloudSt').textContent = tr(cloudOn ? 'menu.on' : 'menu.off'); $('pCloudSt').classList.toggle('on', cloudOn); world.setCloud(cloudOn); mark(); }
+const CLOUD_KEY = 'gridmarch.cloud';   // 1.46 云影天气三档：'0' 关 / '1' 自然（默认）/ '2' 测试；和「待机动画」无关
+let cloudMode = 'natural'; try { const v = localStorage.getItem(CLOUD_KEY); cloudMode = v === '0' ? 'off' : v === '2' ? 'test' : 'natural'; } catch (e) {}
+{ const qw = /[?&]weather=(\w+)/.exec(location.search); if (qw) cloudMode = qw[1] === 'test' ? 'test' : qw[1] === 'off' ? 'off' : 'natural'; else if (/[?&]idle=0\b/.test(location.search)) cloudMode = 'off'; }   // URL 强制：&weather=test|off|clear|few|broken|overcast；没带 weather 的旧冒烟（带 &idle=0）关云影，免得画面一直重画   // 冒烟测试用：旧测试都带 &idle=0，不希望云影让画面一直重画（要测云影就带 &weather=...）
+const cloudCode = {off: '0', natural: '1', test: '2'}, cloudLabel = {off: 'menu.off', natural: 'menu.cloudNat', test: 'menu.cloudTest'};
+function cloudRender() { $('pCloudSt').textContent = tr(cloudLabel[cloudMode]); $('pCloudSt').classList.toggle('on', cloudMode !== 'off'); world.setCloud(cloudMode); mark(); }
 cloudRender();
+function cloudText() { const w = world.cloudInfo(); return w.mode === 'off' ? tr('menu.off') : w.mode === 'test' ? tr('cloud.k.test') : tr('cloud.k.' + w.kind) + ' · ' + Math.round(w.cov * 100) + '%'; }
 wstyleRender();
 ulodRender();
 // 血量角标左移（0.75；0.76 改成 0 / 25 / 40 / 50%，默认 40%——再大就贴到脚上了）：轮换，存 localStorage gridmarch.hpTuck；视距超过 9 格时角标按 视距/9 放大，屏幕上保持 9 格时的大小
@@ -783,7 +786,7 @@ pause.addEventListener('click', e => {
   else if (a === 'surrender') { pause.hidden = true; askConfirm(tr('confirm.surrender.title'), tr('confirm.surrender.body'), tr('confirm.surrender.ok'), () => { clearSave(); unmountBattle(); if (opts.onExit) opts.onExit(); }); }
   else if (a === 'ulod') { ulodMode = ulodMode === 'auto' ? '0' : ulodMode === '0' ? 'low' : 'auto'; try { localStorage.setItem(ULOD_KEY, ulodMode); } catch (e) {} ulodRender(); }
   else if (a === 'wstyle') { wstyle = wstyle === 1 ? 2 : 1; try { localStorage.setItem(WSTYLE_KEY, String(wstyle)); } catch (e) {} wstyleRender(); }
-  else if (a === 'cloud') { cloudOn = !cloudOn; try { localStorage.setItem(CLOUD_KEY, cloudOn ? '1' : '0'); } catch (e) {} cloudRender(); }
+  else if (a === 'cloud') { cloudMode = cloudMode === 'natural' ? 'test' : cloudMode === 'test' ? 'off' : 'natural'; try { localStorage.setItem(CLOUD_KEY, cloudCode[cloudMode]); } catch (e) {} cloudRender(); }   // 自然 → 测试 → 关 → 自然
   else if (a === 'idle') { idleOn = !idleOn; try { localStorage.setItem(IDLE_KEY, idleOn ? '1' : '0'); } catch (e) {} idleRender(); }
   else if (a === 'canim') { combatOn = !combatOn; try { localStorage.setItem(CANIM_KEY, combatOn ? '1' : '0'); } catch (e) {} canimRender(); }
   else if (a === 'hptuck') { tuckPct = TUCKS[(TUCKS.indexOf(tuckPct) + 1) % TUCKS.length]; try { localStorage.setItem(TUCK_KEY, String(tuckPct)); } catch (e) {} tuckRender(); }
@@ -848,7 +851,7 @@ function loop(now) {
   if (idleOn && now - lastIdle > 66 && !document.hidden && !world.busy() && !document.querySelector('#battle .pmask:not([hidden])')) { world.animate(now / 1000); lastIdle = now; cursorOnly = cursorOnly || !dirty; dirty = true; rs.idle++; if (world.units.length && now - lastShadowIdle > 190) { shadowNeed = true; lastShadowIdle = now; } }   // 1.26 待机动画：约 15 帧/秒（不计入帧率）   // 待机动画是单位的小动作：影子每秒只跟着更新约 5 次
   if (idleOn && now - lastFlow > 30 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.flowTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastFlow = now; rs.flow++; }   // 1.30 河流流动：河在镜头里时约 30 帧/秒（同光圈，不计入帧率；跟「待机动画」开关）
   if (idleOn && now - lastWater > 48 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.waterTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastWater = now; rs.water++; }   // 1.31 海 / 浅滩 / 断崖水面动画：水在镜头里约 20 帧/秒（同光圈，不计入帧率；跟「待机动画」开关）
-  if (idleOn && cloudOn && now - lastCloud > 110 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.cloudTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastCloud = now; rs.cloud++; }   // 1.45 云影：约 9 帧/秒（只重画主画面，不重画阴影；跟「待机动画」开关，关掉时云影停在原处）
+  if (cloudMode !== 'off' && now - lastCloud > 110 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.cloudTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastCloud = now; rs.cloud++; }   // 1.45 云影：约 9 帧/秒（只重画主画面，不重画阴影；跟「待机动画」开关，关掉时云影停在原处）
   if (world.pulseRange(now / 1000) && now - lastPul > 30) { cursorOnly = cursorOnly || !dirty; dirty = true; lastPul = now; rs.pulse++; }   // 蓝格呼吸：有蓝格时约 30 帧/秒（同光圈，不计入帧率）
   { const busy = ars.isOpen || detail.isOpen || intel.isOpen || !$('pause').hidden; if (wasBusy && !busy) hud(); wasBusy = busy; }   // 兵工厂 / 详细面板 / 暂停菜单刚关上：补查一次「是不是无事可做」
   if (ars.isOpen) { dirty = true; shadowNeed = true; }   // 兵工厂转台每帧都要重画（先画战场，再把转台画进右侧留空区）

@@ -8,6 +8,7 @@ const r3 = run('check-coast-blob47.mjs'); process.stdout.write(r3.stdout); if (r
 const r4 = run('check-rules.mjs'); process.stdout.write(r4.stdout + r4.stderr); if (r4.status) bad++;   // 规则引擎测试（0.33）
 const r5 = run('check-engine-map.mjs'); process.stdout.write(r5.stdout + r5.stderr); if (r5.status) bad++;   // 关卡 → 引擎适配器（0.40）
 const r6 = run('check-i18n.mjs'); process.stdout.write(r6.stdout + r6.stderr); if (r6.status) bad++;   // 语言包自检（1.02）
+const r7 = run('check-weather.mjs'); process.stdout.write(r7.stdout.replace(/.*toNonIndexed.*\n/g, '') + r7.stderr); if (r7.status) bad++;   // 云影天气导演自检（1.46）
 const names = run('list-presets.mjs').stdout.split('\n').filter(l => /^[\w-]+$/.test(l));
 for (const k of names) {
   const r = run('check-water-seams.mjs', [k]); const rows = r.stdout.split('\n').filter(l => /边\d/.test(l));
