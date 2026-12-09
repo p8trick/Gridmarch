@@ -4,8 +4,8 @@ from playwright.sync_api import sync_playwright
 from PIL import Image
 import json
 URL = 'http://localhost:8099/index.html?go=battle&seed=1&units=1&idle=0'
-def luma(path):
-    im = Image.open(path).convert('L').crop((60, 60, 820, 380)); px = list(im.get_flattened_data()) if hasattr(im, 'get_flattened_data') else list(im.getdata()); return sum(px) / len(px)
+def luma(path):   # 取亮度中位数（比平均更能反映「大片云影」；1.46 的平均亮度只低 4% 时真机上完全看不出来）
+    im = Image.open(path).convert('L').crop((60, 60, 820, 380)); px = sorted(im.get_flattened_data() if hasattr(im, 'get_flattened_data') else im.getdata()); return px[len(px) // 2]
 with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
     errs = []
@@ -50,9 +50,9 @@ with sync_playwright() as p:
     assert r['clear_info']['master'] == 0 and all(a == 0 for a in r['clear_amts']) and len(r['clear_amts']) <= 5 and len(r['clear_amts']) < len(T), ('晴天不该重画、强度 0', r['clear_info'], r['clear_amts'], len(T))
     assert r['ov_info']['kind'] == 'overcast' and r['ov_info']['mode'] == 'natural', ('阴', r['ov_info'])
     L = r['luma']
-    assert L['test'] < L['off'] * .965, ('测试档应明显更暗（至少 3.5%）', L)
-    assert L['ov'] < L['off'] * .975, ('阴天应更暗（至少 2.5%）', L)
-    assert L['test'] > L['off'] * .70, ('云影不能把画面压得太暗', L)
+    assert L['test'] < L['off'] * .88, ('测试档亮度中位数应比关掉低至少 12%', L)
+    assert L['ov'] < L['off'] * .86, ('阴天亮度中位数应比关掉低至少 14%', L)
+    assert L['test'] > L['off'] * .55, ('云影不能把画面压得太暗', L)
     m = r['menu']
     assert [x[1] for x in m] == ['natural', 'test', 'off', 'natural'] and [x[2] for x in m][1:] == ['2', '0', '1'], ('菜单应按 自然 → 测试 → 关 → 自然 循环', m)
     assert not errs, errs

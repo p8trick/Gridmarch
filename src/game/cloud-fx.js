@@ -1,8 +1,8 @@
 // 云影与战场天气（1.45 起；1.46 重做为随机天气）：只有影子，看不到云。
-//  · 渲染：一张 128×128 程序噪声图（RGBA8，R / G 两层不同尺度、可平铺），着色器按世界坐标采样两次，只调制「太阳直射」那一部分
-//    （reflectedLight.directDiffuse / directSpecular），半球光不动；注入所有受光材质（Standard / Lambert / Phong 的 lights_fragment_end 之后）。
+//  · 渲染：一张 128×128 程序噪声图（RGBA8，R / G 两层不同尺度、可平铺），着色器按世界坐标采样两次，对**最终颜色**做「压暗 + 偏冷」调色
+//    （1.45 只压暗太阳直射，半球光不动，真机上几乎看不出，所以 1.47 改成调最终颜色）；注入所有受光材质（Standard / Lambert / Phong），插在 colorspace_fragment 之前。
 //    不受光的（范围格 / 光圈 / 角标）天然不受影响。世界坐标由 vViewPosition 与主相机 matrixWorld 还原，镜头动云影钉在地上。
-//  · 光束：宽尺度云层「很密」但细尺度云层「有缺口」的地方，太阳直射不被压暗反而略增（暖色），像云缝里漏下的光束。
+//  · 光束：宽尺度云层「很密」但细尺度云层「有缺口」的地方，不被压暗、略偏暖，和周围的云影一对比就像云缝里漏下的光束。
 //  · 天气导演（weather）：每局开战随机一种天气（晴 / 少云 / 多云 / 阴），再随机风向、风速、云厚；之后所有参数都是时间的平滑函数
 //    （覆盖率几分钟一个起伏、风向小幅摆动、风速轻微起伏），所以不会突变；云只会顺着风向漂，两层云速度和方向略有差别。
 //    覆盖率经「分位数」换算成阈值，所以「覆盖 40%」就是画面里约 40% 的地方在云影里，不依赖噪声图的具体分布。
@@ -64,19 +64,26 @@ vec2 cloudShade(vec3 wp){
   float d = a * .6 + b * .4;
   float thr = uCloudB.x, soft = uCloudB.y;
   float sh = smoothstep(thr, thr + soft, d);
-  float depth = mix(.45, 1.0, smoothstep(thr + soft * .5, thr + soft + .16, d));   // 云心比云边厚
+  float depth = mix(.80, 1.0, smoothstep(thr + soft * .5, thr + soft + .10, d));   // 云心比云边略厚（1.45 是 0.45→1，云影区域大部分只有一半深）
   float broad = smoothstep(thr - .10, thr + .12, a);                               // 宽尺度云层密的地方
   return vec2(sh * depth, broad * (1.0 - sh));                                     // (影子, 光束：密云区里的缺口)
 }`;
-const USE = `if (uCloudA.x > 0.0) { vec3 cwp = (uCloudCam * vec4(-vViewPosition, 1.0)).xyz; vec2 cs = cloudShade(cwp); float cs_s = uCloudA.x * uCloudA.y * uCloudK * cs.x; float cs_b = uCloudA.x * uCloudB.z * uCloudK * cs.y; vec3 cs_m = (1.0 - cs_s) * (1.0 + cs_b * vec3(1.0, .86, .62)); reflectedLight.directDiffuse *= cs_m; reflectedLight.directSpecular *= cs_m; }`;
+const USE = `if (uCloudA.x > 0.0) {
+  vec3 cwp = (uCloudCam * vec4(-vViewPosition, 1.0)).xyz; vec2 cs = cloudShade(cwp);
+  float cs_s = clamp(uCloudA.x * uCloudA.y * uCloudK * cs.x, 0.0, 0.92);   // 云影深度（0~0.92）
+  float cs_b = min(1.0, uCloudA.x * uCloudB.z * uCloudK * cs.y * 4.0);       // 云缝里的暖意
+  vec3 cs_g = (1.0 - cs_s * 0.95) * mix(vec3(1.0), vec3(.80, .89, 1.12), min(1.0, cs_s * 1.7));   // 压暗并偏冷（蓝灰）
+  cs_g *= mix(vec3(1.0), vec3(1.07, 1.02, .86), cs_b);                        // 光束处偏暖
+  gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(1.0)) * cs_g;                 // 先夹到 1：画面上看得到的颜色再压暗，所以一定看得出
+}`;
 
 export function injectCloud(shader, k = 1) {
   const f = shader.fragmentShader;
-  if (!f.includes('#include <lights_fragment_end>') || f.includes('uCloudTex')) return;   // 不受光的材质 / 已经注入过
+  if (!f.includes('#include <lights_fragment_end>') || !f.includes('#include <colorspace_fragment>') || f.includes('uCloudTex')) return;   // 不受光的材质 / 已经注入过
   CU.uCloudTex.value = fields().tex;
   for (const n of ['uCloudTex', 'uCloudCam', 'uCloudA', 'uCloudB', 'uCloudW', 'uCloudO']) shader.uniforms[n] = CU[n];
   shader.uniforms.uCloudK = {value: k};
-  shader.fragmentShader = f.replace('#include <common>', '#include <common>\n' + DECL).replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + USE);
+  shader.fragmentShader = f.replace('#include <common>', '#include <common>\n' + DECL).replace('#include <colorspace_fragment>', USE + '\n#include <colorspace_fragment>');   // 1.47：对最终颜色调色（插在颜色空间转换之前）
 }
 let installed = false;
 // 必须在任何材质第一次编译之前调用（world.js 顶层）：给所有没有自己 onBeforeCompile 的材质一个默认注入；自己覆盖了的（水面）手动 injectCloud，链着 prev 的（变灰）会自动带上
@@ -87,9 +94,9 @@ export function installCloud() {
 
 // ───────── 天气导演 ─────────
 const KINDS = [   // 名称、概率、覆盖率基准范围、云影深度范围、光束强度
-  {id: 'clear', p: .20, cov: [-.07, .03], depth: [.30, .40], beam: 0, amp: .6},   // 基准为负：大部分时间 0，偶尔飘过一点薄云
-  {id: 'few', p: .30, cov: [.14, .28], depth: [.35, .48], beam: .08},
-  {id: 'broken', p: .30, cov: [.36, .52], depth: [.42, .56], beam: .16},
+  {id: 'clear', p: .20, cov: [-.07, .03], depth: [.30, .38], beam: 0, amp: .6},   // 基准为负：大部分时间 0，偶尔飘过一点薄云
+  {id: 'few', p: .30, cov: [.14, .28], depth: [.34, .44], beam: .08},
+  {id: 'broken', p: .30, cov: [.36, .52], depth: [.44, .56], beam: .16},
   {id: 'overcast', p: .20, cov: [.58, .74], depth: [.52, .64], beam: .20},
 ];
 const TAU = Math.PI * 2, smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -122,7 +129,7 @@ export const weather = {
     if (!this.params) this.reseed();
     const P = this.params, dt = this.lastT === null ? 0 : Math.max(0, Math.min(.5, tSec - this.lastT)); this.lastT = tSec;
     let cov, depth, beam, speed, wind;
-    if (this.mode === 'test') { cov = .50; depth = .60; beam = .22; speed = .55; wind = .45; }   // 测试：覆盖约一半地图、很深、较快、风向固定
+    if (this.mode === 'test') { cov = .50; depth = .72; beam = .22; speed = .55; wind = .45; }   // 测试：覆盖约一半地图、很深、较快、风向固定
     else {
       cov = Math.max(0, Math.min(.85, P.covBase + P.amp * (.10 * Math.sin(TAU * tSec / P.T1 + P.ph[0]) + .05 * Math.sin(TAU * tSec / P.T2 + P.ph[1]))));   // 覆盖率几分钟一个起伏
       depth = P.depthBase * (.92 + .08 * Math.sin(TAU * tSec / P.T3 + P.ph[2]));
@@ -135,7 +142,7 @@ export const weather = {
     const F = fields(), windB = wind + (P.windB || .2);
     const spd = speed * 2, sA = spd, sB = spd * .78;                         // 世界单位 / 秒（1 格 = 2 个单位）；B 层慢一点
     this.offA[0] += sA * dt * SCALE_A; this.offB[0] += sB * dt * SCALE_B;     // 偏移沿各自旋转后的 x 轴（= 风向）积分
-    CU.uCloudA.value.y = this.depth; CU.uCloudB.value.set(F.thrFor(cov), .12 + .04 * (1 - cov), beam, 0);
+    CU.uCloudA.value.y = this.depth; CU.uCloudB.value.set(F.thrFor(cov), .07 + .03 * (1 - cov), beam, 0);   // 边缘软度 0.07~0.10（1.45 是 0.12~0.16，云影边缘太糊）
     CU.uCloudW.value.set(Math.cos(wind), Math.sin(wind), Math.cos(windB), Math.sin(windB)); CU.uCloudO.value.set(this.offA[0], this.offA[1], this.offB[0], this.offB[1]);
     return this.master > 0.004;
   },
