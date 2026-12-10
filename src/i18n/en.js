@@ -70,7 +70,7 @@ export default {
   "menu.cloud": "Cloud Weather",
   "menu.cloudNat": "Natural",
   "menu.cloudTest": "Test",
-  "menu.cloudNote": "Cloud shadows drifting over terrain, buildings, trees and units. Each battle rolls its own weather (clear / few / broken / overcast), wind direction and cloud thickness, with occasional sun shafts through gaps. Natural = random weather; Test = shadows always present, deeper and faster, to confirm it works; Off = no shadows and no extra redraws. Shadows only, no clouds shown; redraws ~9 fps while there are clouds, uses a little more battery",
+  "menu.cloudNote": "Cloud shadows drifting over terrain, buildings, trees and units. Each battle rolls its own weather (clear / few / broken / overcast), wind direction and cloud thickness, with occasional sun shafts through gaps. Natural = random weather; Test = shadows always present, deeper and faster, to confirm it works; Off = no shadows and no extra redraws. Shadows only, no clouds shown; redraws ~30 fps while there are clouds (main view only), uses a little more battery",
   "hud.cloud": "Cloud weather",
   "cloud.k.clear": "Clear",
   "cloud.k.few": "Few clouds",

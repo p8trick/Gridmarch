@@ -18,6 +18,7 @@ import {createMountain, setMountainHeight, setMountainOccupied, setMountainLod, 
 import {createWaterFx, WATER_GLSL} from './water-fx.js';
 import {collectGear, setGearLevel} from './vehicle-lod.js';
 import {installCloud, CU as CLOUD_U, weather} from './cloud-fx.js';
+import {LightShafts} from './light-shafts.js';
 installCloud();   // 1.45 云影：必须在任何材质第一次编译之前（见 cloud-fx.js）
 import {mergeStaticGroup} from './static-merge.js';
 
@@ -1296,13 +1297,15 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // cloudBegin / cloudEnd 只包住主画面那一次 render——兵工厂转台 / 详细面板用同一套材质画别的相机，强度必须为 0
   weather.reseed();
   const setCloud = mode => weather.setMode(mode);
-  const cloudTick = t => weather.tick(t);
-  const cloudBegin = camera => {
-    if (!weather.active) return; camera.updateMatrixWorld(); CLOUD_U.uCloudCam.value.copy(camera.matrixWorld);
-    const kd = Math.max(0, Math.min(1, (dimK - .72) / .28));   // 显示移动 / 攻击范围时整个场景已经压暗到 0.72，云影同步减弱，免得叠加变太脏
-    CLOUD_U.uCloudA.value.x = weather.master * (.35 + .65 * kd);
+  const shafts = new LightShafts(scene, sun.position.clone().normalize(), {bounds: () => { const o = scene.getObjectByName('board_sandbox') || scene.getObjectByName('board_flat'); if (!o) return null; o.updateMatrixWorld(true); return new THREE.Box3().setFromObject(o); }});   // 1.48 云缝光束（见 light-shafts.js）
+  const cloudTick = t => { const r = weather.tick(t); const s = shafts.update(t); return r || s; };
+  const cloudBegin = (camera, cells = 10) => {
+    camera.updateMatrixWorld();
+    const kd = Math.max(0, Math.min(1, (dimK - .72) / .28));   // 显示移动 / 攻击范围时整个场景已经压暗到 0.72，云影 / 光束同步减弱，免得叠加变太脏
+    if (weather.active) { CLOUD_U.uCloudCam.value.copy(camera.matrixWorld); CLOUD_U.uCloudA.value.x = weather.master * (.35 + .65 * kd); }
+    shafts.begin(camera, cells, .35 + .65 * kd);
   };
-  const cloudEnd = () => { CLOUD_U.uCloudA.value.x = 0; };
+  const cloudEnd = () => { CLOUD_U.uCloudA.value.x = 0; shafts.end(); };
   function setWaterStyle(i) { wfx.u.uStyle.value = i; }   // 1 现代·平滑 2 现代·卡通（河和海一起）
 
   // 单位级视锥剔除 + 网格级视锥剔除开关
@@ -1398,7 +1401,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, closeDoors, loadInto, unloadFrom, setThreat, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
-    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, setWaterStyle, wfx, setUnitLod: setInfantryLod, unitLod: infantryLod, setMountainLod: setMtnLod, mountainLod: () => mtnLod, setVegLod, vegLod: () => vegLod, setVehicleLod: setVehLod, vehicleLod: () => vehLod, setCloud, cloudTick, cloudBegin, cloudEnd, cloudAmt: () => CLOUD_U.uCloudA.value.x, cloudInfo: () => weather.info(), setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
+    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, setWaterStyle, wfx, setUnitLod: setInfantryLod, unitLod: infantryLod, setMountainLod: setMtnLod, mountainLod: () => mtnLod, setVegLod, vegLod: () => vegLod, setVehicleLod: setVehLod, vehicleLod: () => vehLod, setCloud, cloudTick, cloudBegin, cloudEnd, cloudAmt: () => CLOUD_U.uCloudA.value.x, cloudInfo: () => weather.info(), shaftInfo: () => shafts.info(), setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
     beforeRender() { syncInfantryBatches(); },   // 渲染前：把反坦克兵占位的世界变换同步给批量绘制
     apply(camAngle) { state.camA = camAngle; state.viewQuarter = (((Math.round((camAngle - .08 * Math.PI) / (Math.PI / 2))) % 4) + 4) % 4; if (state.sandbox !== lastSand || state.mtnK !== lastMtnK || state.floorTint !== lastTint) rebuildBoard(); syncMountains(); applyUnits(); rings.visible = state.rings && state.units; return refreshTrees(camAngle); },
     stats() {

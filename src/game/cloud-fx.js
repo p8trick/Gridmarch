@@ -41,7 +41,7 @@ function fields() {
   const R = rng(99), qs_ = new Float32Array(4096);
   for (let i = 0; i < qs_.length; i++) qs_[i] = .6 * A[Math.floor(R() * SIZE * SIZE)] + .4 * B[Math.floor(R() * SIZE * SIZE)];
   qs_.sort();
-  FIELDS = {tex, thrFor: c => qs_[Math.max(0, Math.min(qs_.length - 1, Math.floor((1 - c) * (qs_.length - 1))))]};
+  FIELDS = {tex, A, B, thrFor: c => qs_[Math.max(0, Math.min(qs_.length - 1, Math.floor((1 - c) * (qs_.length - 1))))]};
   return FIELDS;
 }
 
@@ -92,6 +92,21 @@ export function installCloud() {
   THREE.Material.prototype.onBeforeCompile = function (shader) { injectCloud(shader, this.userData && this.userData.cloudK != null ? this.userData.cloudK : 1); };
 }
 
+// 在世界坐标 (x, z) 处的云影 / 光束（和着色器 cloudShade 同公式，CPU 版；光束位置选取用）
+function sampleField(arr, u, v) {
+  const x = u * SIZE - .5, y = v * SIZE - .5, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, w = i => ((i % SIZE) + SIZE) % SIZE;
+  const a = arr[w(y0) * SIZE + w(x0)], b = arr[w(y0) * SIZE + w(x0 + 1)], c = arr[w(y0 + 1) * SIZE + w(x0)], d = arr[w(y0 + 1) * SIZE + w(x0 + 1)];
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export function cloudAt(x, z) {
+  const F = fields(), W = CU.uCloudW.value, O = CU.uCloudO.value, A = CU.uCloudA.value, B = CU.uCloudB.value;
+  const a = sampleField(F.A, (x * W.x + z * W.y) * A.z - O.x, (-x * W.y + z * W.x) * A.z - O.y);
+  const b = sampleField(F.B, (x * W.z + z * W.w) * (A.w * .62) - O.z + .37, (-x * W.w + z * W.z) * A.w - O.w + .61);
+  const d = a * .6 + b * .4, thr = B.x, soft = B.y, sh = sstep(thr, thr + soft, d), depth = .8 + .2 * sstep(thr + soft * .5, thr + soft + .10, d), broad = sstep(thr - .10, thr + .12, a);
+  return {shade: sh * depth, beam: broad * (1 - sh)};
+}
+
 // ───────── 天气导演 ─────────
 const KINDS = [   // 名称、概率、覆盖率基准范围、云影深度范围、光束强度
   {id: 'clear', p: .20, cov: [-.07, .03], depth: [.30, .38], beam: 0, amp: .6},   // 基准为负：大部分时间 0，偶尔飘过一点薄云
@@ -116,7 +131,7 @@ export const weather = {
     this.params = {
       kind: kind.id, covBase: lerp(kind.cov, R()), amp: kind.amp || 1, depthBase: lerp(kind.depth, R()), beamBase: kind.beam,
       wind: R() * TAU, windB: (R() < .5 ? -1 : 1) * (.18 + R() * .22),     // 风向（云漂去的方向）；B 层与 A 层夹角 10°~23°，一左一右随机
-      speedBase: .16 + R() * .26,                                           // 格 / 秒（A 层）
+      speedBase: .10 + R() * .16,                                           // 格 / 秒（A 层；1.48 放慢：0.16~0.42 → 0.10~0.26）
       T1: 170 + R() * 130, T2: 60 + R() * 50, T3: 120 + R() * 120, T4: 90 + R() * 100, ph: [R() * TAU, R() * TAU, R() * TAU, R() * TAU],
     };
     this.kind = kind.id;
@@ -129,7 +144,7 @@ export const weather = {
     if (!this.params) this.reseed();
     const P = this.params, dt = this.lastT === null ? 0 : Math.max(0, Math.min(.5, tSec - this.lastT)); this.lastT = tSec;
     let cov, depth, beam, speed, wind;
-    if (this.mode === 'test') { cov = .50; depth = .72; beam = .22; speed = .55; wind = .45; }   // 测试：覆盖约一半地图、很深、较快、风向固定
+    if (this.mode === 'test') { cov = .50; depth = .72; beam = .22; speed = .40; wind = .45; }   // 测试：覆盖约一半地图、很深、较快、风向固定
     else {
       cov = Math.max(0, Math.min(.85, P.covBase + P.amp * (.10 * Math.sin(TAU * tSec / P.T1 + P.ph[0]) + .05 * Math.sin(TAU * tSec / P.T2 + P.ph[1]))));   // 覆盖率几分钟一个起伏
       depth = P.depthBase * (.92 + .08 * Math.sin(TAU * tSec / P.T3 + P.ph[2]));
@@ -137,7 +152,7 @@ export const weather = {
       speed = P.speedBase * (1 + .22 * Math.sin(TAU * tSec / P.T3 + P.ph[3]));
       wind = P.wind + .20 * Math.sin(TAU * tSec / P.T4 + P.ph[2]);          // 风向小幅摆动 ±11°
     }
-    this.cov = cov; this.depth = depth * CLOUD_GAIN; this.speed = speed;
+    this.cov = cov; this.depth = depth * CLOUD_GAIN; this.speed = speed; this.beam = beam; this.windNow = wind;
     this.master = smooth(.012, .06, cov);                                    // 几乎没云时平滑淡出，彻底没云（< 1.2%）就不用重画
     const F = fields(), windB = wind + (P.windB || .2);
     const spd = speed * 2, sA = spd, sB = spd * .78;                         // 世界单位 / 秒（1 格 = 2 个单位）；B 层慢一点
@@ -146,5 +161,5 @@ export const weather = {
     CU.uCloudW.value.set(Math.cos(wind), Math.sin(wind), Math.cos(windB), Math.sin(windB)); CU.uCloudO.value.set(this.offA[0], this.offA[1], this.offB[0], this.offB[1]);
     return this.master > 0.004;
   },
-  info() { return {mode: this.mode, kind: this.mode === 'test' ? 'test' : this.kind, cov: this.cov, depth: this.depth, speed: this.speed, master: this.master, seed: this.seed}; },
+  info() { return {mode: this.mode, kind: this.mode === 'test' ? 'test' : this.kind, cov: this.cov, depth: this.depth, speed: this.speed, master: this.master, seed: this.seed, beam: this.beam || 0, wind: this.windNow || 0}; },
 };
