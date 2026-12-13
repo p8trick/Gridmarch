@@ -182,7 +182,7 @@ const detail = createDetail({THREE, renderer, host, stage, game, toEngine,
 const intel = createIntel({host, game, onOpen: () => cursor.hide(), onClose: () => { if (picked) showCursor(picked); mark(); }});   // 0.93 战场情报：长按「找未行动单位」键打开
 
 let shadowNeed = true, lastShadowIdle = 0, lastCamSig = '';   // 1.37 阴影贴图按需更新：只有相机 / 单位 / 建筑等「会改变影子」的变化才重画阴影，水 / 河 / 蓝格 / 光圈这些只有颜色在变的重画不重画阴影
-let dirty = true, lastQuarter = -1, lastCur = 0, lastIdle = 0, lastFlow = 0, lastWater = 0, lastCloud = 0, lastTree = 0;
+let dirty = true, lastQuarter = -1, lastCur = 0, lastIdle = 0, lastFlow = 0, lastWater = 0, lastCloud = 0, lastSwamp = 0;
 const mark = () => { dirty = true; shadowNeed = true; };   // 其他地方调 mark() 一律保守地连阴影一起重画
 function applyView() {   // 视角象限变化时才重排建筑朝向 / 附楼（旋转动画里只在过 45° 的那一刻发生一次）
   if (cam.quarter !== lastQuarter) { lastQuarter = cam.quarter; world.apply(cam.camA); }
@@ -859,7 +859,7 @@ function loop(now) {
   if (idleOn && now - lastIdle > 66 && !document.hidden && !world.busy() && !document.querySelector('#battle .pmask:not([hidden])')) { world.animate(now / 1000); lastIdle = now; cursorOnly = cursorOnly || !dirty; dirty = true; rs.idle++; if (world.units.length && now - lastShadowIdle > 190) { shadowNeed = true; lastShadowIdle = now; } }   // 1.26 待机动画：约 15 帧/秒（不计入帧率）   // 待机动画是单位的小动作：影子每秒只跟着更新约 5 次
   if (idleOn && now - lastFlow > 30 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.flowTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastFlow = now; rs.flow++; }   // 1.30 河流流动：河在镜头里时约 30 帧/秒（同光圈，不计入帧率；跟「待机动画」开关）
   if (idleOn && now - lastWater > 48 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.waterTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastWater = now; rs.water++; }   // 1.31 海 / 浅滩 / 断崖水面动画：水在镜头里约 20 帧/秒（同光圈，不计入帧率；跟「待机动画」开关）
-  if (idleOn && now - lastTree > 40 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.treeTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastTree = now; }   // 1.54 树随风摆
+  if (idleOn && now - lastSwamp > 40 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.swampTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastSwamp = now; }   // 1.56 沼泽冒泡
   if (cloudMode !== 'off' && now - lastCloud > 33 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.cloudTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastCloud = now; rs.cloud++; }   // 1.45 云影 / 1.48 光束：约 30 帧/秒（1.45~1.47 是 9 帧/秒，云影一格一格跳像幻灯片；只重画主画面，不重画阴影；和「待机动画」无关）
   if (world.pulseRange(now / 1000) && now - lastPul > 30) { cursorOnly = cursorOnly || !dirty; dirty = true; lastPul = now; rs.pulse++; }   // 蓝格呼吸：有蓝格时约 30 帧/秒（同光圈，不计入帧率）
   { const busy = ars.isOpen || detail.isOpen || intel.isOpen || !$('pause').hidden; if (wasBusy && !busy) hud(); wasBusy = busy; }   // 兵工厂 / 详细面板 / 暂停菜单刚关上：补查一次「是不是无事可做」

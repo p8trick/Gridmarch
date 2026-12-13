@@ -21,7 +21,7 @@ import {installCloud, CU as CLOUD_U, weather} from './cloud-fx.js';
 installCloud();   // 1.45 云影：必须在任何材质第一次编译之前（见 cloud-fx.js）
 import {mergeStaticGroup} from './static-merge.js';
 import {createContactFx} from './contact-fx.js';
-import {createSwayMaterial, swayTick} from './tree-sway.js';
+import {createSwampBubbles} from './swamp-bubbles.js';
 
 // 方寸战线（Gridmarch）· 单位 × 地形 测试场景（无 DOM，可在 Node 里做结构检查）
 export const S = 1.8 / 4.21;          // 备忘录里的统一缩放：步兵高 4.21 → 1.8
@@ -375,12 +375,10 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     return groundY(cx, cz);
   };
   const trees = [], rand = rng(11);
-  const treeMat = createSwayMaterial(MAT_TERRAIN);   // 1.54 树随风摆（见 tree-sway.js）
-  const useTreeMat = o => o.traverse(m => { if (m.isMesh) m.material = treeMat; });
   const addTree = (x, z) => {
     const v = Math.floor(rand() * 3), sd = Math.floor(rand() * 9999);
     const pine = rand() < .6, t = (pine ? createTreePine : createTreeBroad)(v, sd), yaw = rand() * 6.28;
-    t.position.set(x, 0, z); t.rotation.y = yaw; useTreeMat(t); scene.add(t);
+    t.position.set(x, 0, z); t.rotation.y = yaw; scene.add(t);
     trees.push({obj: t, x, z, cx: x, cz: z, hcx: Math.round(x / 2), hcz: Math.round(z / 2), faded: false, hidden: false, kind: pine ? 'pine' : 'broad', v, sd, yaw});
   };
   for (let x = MAP.x[0] * 2 - 1 + .4; x < MAP.x[1] * 2 + 1; x += .85) for (let z = MAP.z[0] * 2 - 1 + .4; z < MAP.z[1] * 2 + 1; z += .85) {
@@ -1295,8 +1293,9 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // 由 main.js 约 30 帧/秒调用：河在镜头里且待机动画开着才返回 true（= 这一帧要重画）；没有河 / 河在屏幕外时仍然按需渲染
   function flowTick(t) { if (!flow.on || !state.idle || !flow.vis) return false; wfx.u.uTime.value = t; return true; }
   // waterTick 由 main.js 约 20 帧/秒调用：海在镜头里且待机动画开着才返回 true
-  // 1.54 main.js 约 25 帧/秒调用：待机动画开着才摆
-  function treeTick(t) { if (!state.idle) return false; swayTick(t, weather.windNow); return true; }
+  // 1.56 沼泽冒泡：main.js 约 25 帧/秒调用，待机动画开着才动
+  const bubbles = createSwampBubbles({scene, cells: SWAMP, seed: dSeed});
+  function swampTick(t) { if (!state.idle) { bubbles.hide(); return false; } return bubbles.tick(t); }
   function waterTick(t) { wfx.u.uTime.value = t; return wfx.on && state.idle && wfx.vis; }
   // 1.45 云影 / 1.46 随机天气（见 cloud-fx.js）：每局开战随机一种天气；cloudTick 推进云的时钟并返回「是否需要重画」（和「待机动画」开关无关，有自己的三档：关 / 自然 / 测试）；
   // cloudBegin / cloudEnd 只包住主画面那一次 render——兵工厂转台 / 详细面板用同一套材质画别的相机，强度必须为 0
@@ -1342,7 +1341,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const fadeMat = MAT_TERRAIN.clone(); fadeMat.transparent = true; fadeMat.opacity = .3; fadeMat.depthWrite = false;
   function setTreeMat(t, fade) {
     if (t.faded === fade) return; t.faded = fade;
-    t.obj.traverse(m => { if (m.isMesh) m.material = fade ? fadeMat : treeMat; });
+    t.obj.traverse(m => { if (m.isMesh) m.material = fade ? fadeMat : MAT_TERRAIN; });
   }
   // 树林合批（树林包性能版）：树静止时把"不透明、没被隐藏"的树按 3×3 地块分块合成少量 Mesh；
   // 有树在挤开缓动、或树被隐藏 / 变半透明时，签名变化就重建；缓动期间回到逐棵实时。半透明的树始终逐棵显示（材质不同，不进合批）。
@@ -1357,7 +1356,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   function rebuildForest() {
     if (forest.region) { scene.remove(forest.region); disposeForest(forest.region); }
     const records = trees.filter(t => !t.hidden && !t.faded).map(t => ({kind: t.kind, variant: t.v, seed: t.sd, position: [t.cx, 0, t.cz], yaw: t.yaw}));
-    forest.region = createForestRegion(records, {batchSpan: 3, detail: vegLod}); useTreeMat(forest.region); scene.add(forest.region);
+    forest.region = createForestRegion(records, {batchSpan: 3, detail: vegLod}); scene.add(forest.region);
   }
   function refreshTrees(camAngle, dt = 1) {
     const dx = Math.sin(camAngle), dz = Math.cos(camAngle), mode = state.treeMode;
@@ -1409,7 +1408,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, closeDoors, loadInto, unloadFrom, setThreat, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
-    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, treeTick, setWaterStyle, setFx, fxInfo: () => contact.info(), wfx, setUnitLod: setInfantryLod, unitLod: infantryLod, setMountainLod: setMtnLod, mountainLod: () => mtnLod, setVegLod, vegLod: () => vegLod, setVehicleLod: setVehLod, vehicleLod: () => vehLod, setCloud, cloudTick, cloudBegin, cloudEnd, cloudAmt: () => CLOUD_U.uCloudA.value.x, cloudInfo: () => weather.info(), setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
+    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, swampTick, setWaterStyle, setFx, fxInfo: () => contact.info(), wfx, setUnitLod: setInfantryLod, unitLod: infantryLod, setMountainLod: setMtnLod, mountainLod: () => mtnLod, setVegLod, vegLod: () => vegLod, setVehicleLod: setVehLod, vehicleLod: () => vehLod, setCloud, cloudTick, cloudBegin, cloudEnd, cloudAmt: () => CLOUD_U.uCloudA.value.x, cloudInfo: () => weather.info(), setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
     beforeRender() { syncInfantryBatches(); },   // 渲染前：把反坦克兵占位的世界变换同步给批量绘制
     apply(camAngle) { state.camA = camAngle; state.viewQuarter = (((Math.round((camAngle - .08 * Math.PI) / (Math.PI / 2))) % 4) + 4) % 4; if (state.sandbox !== lastSand || state.mtnK !== lastMtnK || state.floorTint !== lastTint) rebuildBoard(); syncMountains(); applyUnits(); rings.visible = state.rings && state.units; return refreshTrees(camAngle); },
     stats() {
