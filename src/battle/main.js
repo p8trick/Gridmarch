@@ -65,7 +65,7 @@ export async function mountBattle(host, stage, opts = {}) {
     <li><button class="item" data-act="idle"><span class="txt"><span class="main" data-i18n="menu.idleAnim">待机动画</span><span class="pst" id="pIdleSt">开</span></span></button></li>
     <li class="pnote" data-i18n="menu.idleNote">单位原地呼吸、偶尔转头，炮塔缓扫，车辆排气冒烟；约 15 帧/秒，会多耗一些电。已行动的单位静止，移动 / 战斗时暂停</li>
     <li><button class="item" data-act="cloud"><span class="txt"><span class="main" data-i18n="menu.cloud">云影天气</span><span class="pst" id="pCloudSt"></span></span></button></li>
-    <li class="pnote" data-i18n="menu.cloudNote">地面、建筑、树、单位上飘过的云影，每局随机天气（晴 / 少云 / 多云 / 阴）、风向和云的厚薄，云缝里偶尔有光束。自然 = 随机天气；测试 = 云影必现、较深较快，用来确认功能；关 = 没有云影、不额外重画。只有影子，看不到云；有云时约 9 帧/秒重画，会多耗一点电</li>
+    <li class="pnote" data-i18n="menu.cloudNote">地面、建筑、树、单位上飘过的云影，每局随机天气（晴 / 少云 / 多云 / 阴）、风向和云的厚薄。自然 = 随机天气；测试 = 云影必现、较深较快，用来确认功能；关 = 没有云影、不额外重画。只有影子，看不到云；有云时约 9 帧/秒重画，会多耗一点电</li>
     <li><button class="item" data-act="wstyle"><span class="txt"><span class="main" data-i18n="menu.wstyle">水面风格</span><span class="pst" id="pWStyleSt">卡通</span></span></button></li>
     <li class="pnote" data-i18n="menu.wstyleNote">平滑：柔和渐变；卡通：分层色阶、硬边白沫。整片水面实时流动，河更浅、流向更强。海 / 河在镜头里时约 20~30 帧/秒重画，每个像素算得比较多，更耗电</li>
     <li><button class="item" data-act="ulod"><span class="txt"><span class="main" data-i18n="menu.ulod">单位细节</span><span class="pst" id="pULodSt">自动</span></span></button></li>
