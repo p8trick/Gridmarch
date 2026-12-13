@@ -67,20 +67,36 @@ float cloudShade(vec3 wp){
   float depth = mix(.80, 1.0, smoothstep(thr + soft * .5, thr + soft + .10, d));   // 云心比云边略厚（1.45 是 0.45→1，云影区域大部分只有一半深）
   return sh * depth;
 }`;
-const USE = `if (uCloudA.x > 0.0) {
-  vec3 cwp = (uCloudCam * vec4(-vViewPosition, 1.0)).xyz; float cs = cloudShade(cwp);
-  float cs_s = clamp(uCloudA.x * uCloudA.y * uCloudK * cs, 0.0, 0.92);   // 云影深度（0~0.92）
-  vec3 cs_g = (1.0 - cs_s * 0.95) * mix(vec3(1.0), vec3(.80, .89, 1.12), min(1.0, cs_s * 1.7));   // 压暗并偏冷（蓝灰）
-  gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(1.0)) * cs_g;                 // 先夹到 1：画面上看得到的颜色再压暗，所以一定看得出
+// 1.51：云影分两步。① 光照阶段：云挡的是太阳直射，和物体投影取「并集」（min），所以厚云下单位 / 建筑自身的影子被云影吞掉，不再叠出第二层；
+// ② 出颜色前：再整体压暗偏冷一点（只靠 ① 的话，过曝的亮面看不出变化）。1.47–1.50 只有整体等比例压暗，影子和周围地面的反差原样保留。
+const SHADE = `float gmCloudS = 0.0, gmCloudOcc = 0.0; vec3 gmSun = vec3(0.0);
+if (uCloudA.x > 0.0) {
+  float cs = cloudShade((uCloudCam * vec4(-vViewPosition, 1.0)).xyz);
+  gmCloudS = clamp(uCloudA.x * uCloudA.y * uCloudK * cs, 0.0, 0.92);       // 云影深度（0~0.92）
+  gmCloudOcc = clamp(gmCloudS * 1.6, 0.0, 1.0);                            // 挡掉的直射比例：云心 = 全挡，影子完全消失
 }`;
+const TONE = `if (gmCloudS > 0.0) {
+  vec3 cs_g = (1.0 - gmCloudS * TONE_K) * mix(vec3(1.0), vec3(.80, .89, 1.12), min(1.0, gmCloudS * 1.7));   // 压暗并偏冷（蓝灰）
+  gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(1.0)) * cs_g;
+}`;
+const TONE_K = .50;
+// three 的光照片段里只有一盏平行光（太阳）：记下它投影前的颜色，投影之后再和云的遮挡取 min
+function sunChunk() {
+  const c = THREE.ShaderChunk.lights_fragment_begin, info = 'getDirectionalLightInfo( directionalLight, directLight );';
+  const i = c.indexOf(info), j = c.indexOf('RE_Direct( directLight', i);
+  if (i < 0 || j < 0) throw new Error('cloud-fx：three 的光照片段变了');
+  return c.slice(0, i + info.length) + '\n gmSun = directLight.color;' + c.slice(i + info.length, j) + 'directLight.color = min( directLight.color, gmSun * ( 1.0 - gmCloudOcc ) );\n  ' + c.slice(j);
+}
 
 export function injectCloud(shader, k = 1) {
   const f = shader.fragmentShader;
-  if (!f.includes('#include <lights_fragment_end>') || !f.includes('#include <colorspace_fragment>') || f.includes('uCloudTex')) return;   // 不受光的材质 / 已经注入过
+  if (!f.includes('#include <lights_fragment_begin>') || !f.includes('#include <colorspace_fragment>') || f.includes('uCloudTex')) return;   // 不受光的材质 / 已经注入过
   CU.uCloudTex.value = fields().tex;
   for (const n of ['uCloudTex', 'uCloudCam', 'uCloudA', 'uCloudB', 'uCloudW', 'uCloudO']) shader.uniforms[n] = CU[n];
   shader.uniforms.uCloudK = {value: k};
-  shader.fragmentShader = f.replace('#include <common>', '#include <common>\n' + DECL).replace('#include <colorspace_fragment>', USE + '\n#include <colorspace_fragment>');   // 1.47：对最终颜色调色（插在颜色空间转换之前）
+  shader.fragmentShader = f.replace('#include <common>', '#include <common>\n' + DECL)
+    .replace('#include <lights_fragment_begin>', SHADE + '\n' + sunChunk())
+    .replace('#include <colorspace_fragment>', TONE.replace('TONE_K', TONE_K.toFixed(2)) + '\n#include <colorspace_fragment>');
 }
 let installed = false;
 // 必须在任何材质第一次编译之前调用（world.js 顶层）：给所有没有自己 onBeforeCompile 的材质一个默认注入；自己覆盖了的（水面）手动 injectCloud，链着 prev 的（变灰）会自动带上
