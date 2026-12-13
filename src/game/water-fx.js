@@ -68,13 +68,25 @@ vec3 wModernS(vec2 p, float t, vec2 sd, float river, float s, float n){
   float foam = clamp(rim + band * .85, 0., 1.); if (cel > .5) foam = step(.5, foam);
   return mix(c, foamC, foam * .92);
 }
-// 1.58 海面阳光反射（只用于海 / 浅滩 / 断崖水面）：大块缓慢漂移的光区 + 光区里的横向短波光。返回亮度
+// 1.59 海面阳光闪光（只用于海 / 浅滩 / 断崖水面）：又小又硬的星芒，各自快速亮灭、原地不漂。返回 0~1 的覆盖度。
+// 1.58 的大片柔光 + 慢速短纹叠在蓝上发紫发白，真机评价像肥皂泡，别加回来。
 float wGlint(vec2 p, float t, float d){
-  vec2 right = normalize(vec2(viewMatrix[0][0], viewMatrix[2][0])), q = vec2(dot(p, right), dot(p, vec2(-right.y, right.x)));   // 波光始终在屏幕上水平（斜着会像雨丝）
-  float area = smoothstep(.40, .75, wNoise(p * .28 + vec2(t * .035, -t * .024)));
-  float a = wNoise(q * vec2(2.4, 8.5) + vec2(t * .34, -t * .23)), b = wNoise(q * vec2(3.1, 10.5) - vec2(t * .29, -t * .19) + 13.1);
-  float dash = smoothstep(.44, .60, a * b);                                  // 两层错开相乘：此起彼伏地亮灭，不整体平移
-  return (area * .08 + dash * (.06 + .56 * area)) * smoothstep(.2, .75, d);   // 贴岸白沫处不加
+  vec2 right = normalize(vec2(viewMatrix[0][0], viewMatrix[2][0])), q = vec2(dot(p, right), dot(p, vec2(-right.y, right.x)));   // 星芒始终横平竖直
+  float area = smoothstep(.42, .72, wNoise(p * .30 + vec2(t * .03, -t * .02)));   // 阳光照到的那几片水面最密
+  float g = 0.0;
+  for (int k = 0; k < 2; k++) {                                                    // 两层错开的格子，避免排成行列
+    vec2 gq = q / .34 + float(k) * vec2(.5, .37), id = floor(gq) + float(k) * 71.0, f = fract(gq) - .5;
+    float h = wHash(id), h2 = wHash(id + 19.3);
+    if (h > .05 + .62 * area) continue;
+    float tw = pow(max(sin(t * (2.2 + 2.6 * h2) + h2 * 40.0 + h * 17.0), 0.0), 10.0);   // 短促一闪
+    vec2 o = (f - (vec2(h2, wHash(id + 5.7)) - .5) * .28) * .34;                   // 世界单位下相对星芒中心
+    float sz = (.55 + .45 * wHash(id + 3.1)) * (.55 + .45 * tw);
+    float core = smoothstep(.052 * sz, .022 * sz, length(o));
+    float rayH = smoothstep(.017, .005, abs(o.y)) * smoothstep(.15 * sz, .0, abs(o.x));
+    float rayV = smoothstep(.017, .005, abs(o.x)) * smoothstep(.105 * sz, .0, abs(o.y));
+    g = max(g, max(core, max(rayH, rayV)) * smoothstep(.04, .45, tw));
+  }
+  return g * smoothstep(.2, .6, d);   // 贴岸白沫处不加
 }
 vec3 wModern(vec2 p, float t, vec2 sd, float river, float s, float n){ return pow(clamp(wModernS(p, t, sd, river, s, n), 0., 1.), vec3(2.2)); }`;
 
@@ -200,7 +212,7 @@ export function createWaterFx(water) {
       if (key.includes('sea')) {   // 1.58 反光加在云影之后：云下熄灭
         const cloud = sh.fragmentShader.includes('gmCloudS') ? '(1.0 - clamp(gmCloudS * 4.0, 0.0, 1.0))' : '1.0';
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uGlintK; float gmGlint = 0.0;')
-          .replace('#include <colorspace_fragment>', 'gl_FragColor.rgb += vec3(1.0, 0.9, 0.66) * gmGlint * uGlintK * ' + cloud + ';\n#include <colorspace_fragment>');
+          .replace('#include <colorspace_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0, 0.97, 0.82), gmGlint * uGlintK * ' + cloud + ');\n#include <colorspace_fragment>');
       }
     };
     mat.customProgramCacheKey = () => key;
