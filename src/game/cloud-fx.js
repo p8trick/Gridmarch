@@ -52,9 +52,11 @@ export const CU = {
   uCloudTex: {value: null}, uCloudCam: {value: new THREE.Matrix4()},
   uCloudA: {value: new THREE.Vector4(0, 0, SCALE_A, SCALE_B)}, uCloudB: {value: new THREE.Vector4(.6, .14, 0, 0)},
   uCloudW: {value: new THREE.Vector4(1, 0, 1, 0)}, uCloudO: {value: new THREE.Vector4(0, 0, 0, 0)},
+  uAoTex: {value: null}, uAoBox: {value: new THREE.Vector4(0, 0, 1, 1)}, uAoK: {value: 0},   // 1.52 接触阴影（contact-fx.js 提供贴图）
 };
 
 const DECL = `uniform sampler2D uCloudTex; uniform mat4 uCloudCam; uniform vec4 uCloudA, uCloudB, uCloudW, uCloudO; uniform float uCloudK;
+uniform sampler2D uAoTex; uniform vec4 uAoBox; uniform float uAoK;
 float cloudShade(vec3 wp){
   vec2 p = wp.xz;
   vec2 pa = vec2(p.x * uCloudW.x + p.y * uCloudW.y, -p.x * uCloudW.y + p.y * uCloudW.x) * uCloudA.z - uCloudO.xy;
@@ -80,6 +82,12 @@ const TONE = `if (gmCloudS > 0.0) {
   gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(1.0)) * cs_g;
 }`;
 const TONE_K = .50;
+// 1.52 接触阴影：按世界 xz 采样地面暗影贴图，离地越高越淡（地面和墙脚 / 树干底部压暗，屋顶树冠不受影响）
+const AO = `if (uAoK > 0.0) {
+  vec3 awp = (uCloudCam * vec4(-vViewPosition, 1.0)).xyz;
+  float ao = texture2D(uAoTex, (awp.xz - uAoBox.xy) * uAoBox.zw).r * (1.0 - smoothstep(0.03, 0.5, awp.y)) * uAoK;
+  if (ao > 0.002) gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(1.0)) * mix(vec3(1.0), vec3(.34, .39, .50), ao);
+}`;
 // three 的光照片段里只有一盏平行光（太阳）：记下它投影前的颜色，投影之后再和云的遮挡取 min
 function sunChunk() {
   const c = THREE.ShaderChunk.lights_fragment_begin, info = 'getDirectionalLightInfo( directionalLight, directLight );';
@@ -92,11 +100,11 @@ export function injectCloud(shader, k = 1) {
   const f = shader.fragmentShader;
   if (!f.includes('#include <lights_fragment_begin>') || !f.includes('#include <colorspace_fragment>') || f.includes('uCloudTex')) return;   // 不受光的材质 / 已经注入过
   CU.uCloudTex.value = fields().tex;
-  for (const n of ['uCloudTex', 'uCloudCam', 'uCloudA', 'uCloudB', 'uCloudW', 'uCloudO']) shader.uniforms[n] = CU[n];
+  for (const n of ['uCloudTex', 'uCloudCam', 'uCloudA', 'uCloudB', 'uCloudW', 'uCloudO', 'uAoTex', 'uAoBox', 'uAoK']) shader.uniforms[n] = CU[n];
   shader.uniforms.uCloudK = {value: k};
   shader.fragmentShader = f.replace('#include <common>', '#include <common>\n' + DECL)
     .replace('#include <lights_fragment_begin>', SHADE + '\n' + sunChunk())
-    .replace('#include <colorspace_fragment>', TONE.replace('TONE_K', TONE_K.toFixed(2)) + '\n#include <colorspace_fragment>');
+    .replace('#include <colorspace_fragment>', TONE.replace('TONE_K', TONE_K.toFixed(2)) + '\n' + AO + '\n#include <colorspace_fragment>');
 }
 let installed = false;
 // 必须在任何材质第一次编译之前调用（world.js 顶层）：给所有没有自己 onBeforeCompile 的材质一个默认注入；自己覆盖了的（水面）手动 injectCloud，链着 prev 的（变灰）会自动带上
