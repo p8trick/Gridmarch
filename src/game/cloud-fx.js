@@ -53,10 +53,12 @@ export const CU = {
   uCloudA: {value: new THREE.Vector4(0, 0, SCALE_A, SCALE_B)}, uCloudB: {value: new THREE.Vector4(.6, .14, 0, 0)},
   uCloudW: {value: new THREE.Vector4(1, 0, 1, 0)}, uCloudO: {value: new THREE.Vector4(0, 0, 0, 0)},
   uAoTex: {value: null}, uAoBox: {value: new THREE.Vector4(0, 0, 1, 1)}, uAoK: {value: 0},   // 1.52 接触阴影（contact-fx.js 提供贴图）
+  uGrade: {value: 0},   // 1.53 轻微调色（只在主画面置 1）
 };
 
 const DECL = `uniform sampler2D uCloudTex; uniform mat4 uCloudCam; uniform vec4 uCloudA, uCloudB, uCloudW, uCloudO; uniform float uCloudK;
 uniform sampler2D uAoTex; uniform vec4 uAoBox; uniform float uAoK;
+uniform float uGrade;
 float cloudShade(vec3 wp){
   vec2 p = wp.xz;
   vec2 pa = vec2(p.x * uCloudW.x + p.y * uCloudW.y, -p.x * uCloudW.y + p.y * uCloudW.x) * uCloudA.z - uCloudO.xy;
@@ -82,6 +84,12 @@ const TONE = `if (gmCloudS > 0.0) {
   gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(1.0)) * cs_g;
 }`;
 const TONE_K = .50;
+// 1.53 轻微调色：线性空间里加一点对比（支点 .30）和饱和，幅度很小
+const GRADE = `if (uGrade > 0.0) {
+  vec3 gc = min(gl_FragColor.rgb, vec3(1.0));
+  gc = pow(gc / 0.30, vec3(1.035)) * 0.30;
+  gl_FragColor.rgb = clamp(mix(vec3(dot(gc, vec3(.2126, .7152, .0722))), gc, 1.02), 0.0, 1.0);
+}`;
 // 1.52 接触阴影：按世界 xz 采样地面暗影贴图，离地越高越淡（地面和墙脚 / 树干底部压暗，屋顶树冠不受影响）
 const AO = `if (uAoK > 0.0) {
   vec3 awp = (uCloudCam * vec4(-vViewPosition, 1.0)).xyz;
@@ -100,11 +108,11 @@ export function injectCloud(shader, k = 1) {
   const f = shader.fragmentShader;
   if (!f.includes('#include <lights_fragment_begin>') || !f.includes('#include <colorspace_fragment>') || f.includes('uCloudTex')) return;   // 不受光的材质 / 已经注入过
   CU.uCloudTex.value = fields().tex;
-  for (const n of ['uCloudTex', 'uCloudCam', 'uCloudA', 'uCloudB', 'uCloudW', 'uCloudO', 'uAoTex', 'uAoBox', 'uAoK']) shader.uniforms[n] = CU[n];
+  for (const n of ['uCloudTex', 'uCloudCam', 'uCloudA', 'uCloudB', 'uCloudW', 'uCloudO', 'uAoTex', 'uAoBox', 'uAoK', 'uGrade']) shader.uniforms[n] = CU[n];
   shader.uniforms.uCloudK = {value: k};
   shader.fragmentShader = f.replace('#include <common>', '#include <common>\n' + DECL)
     .replace('#include <lights_fragment_begin>', SHADE + '\n' + sunChunk())
-    .replace('#include <colorspace_fragment>', TONE.replace('TONE_K', TONE_K.toFixed(2)) + '\n' + AO + '\n#include <colorspace_fragment>');
+    .replace('#include <colorspace_fragment>', TONE.replace('TONE_K', TONE_K.toFixed(2)) + '\n' + AO + '\n' + GRADE + '\n#include <colorspace_fragment>');
 }
 let installed = false;
 // 必须在任何材质第一次编译之前调用（world.js 顶层）：给所有没有自己 onBeforeCompile 的材质一个默认注入；自己覆盖了的（水面）手动 injectCloud，链着 prev 的（变灰）会自动带上

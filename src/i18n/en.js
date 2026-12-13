@@ -72,6 +72,8 @@ export default {
   "menu.cloudTest": "Test",
   "menu.fx": "Enhanced light",
   "menu.fxNote": "Contact shadows under buildings, trees, mountains and units, plus warmer sunlight and cooler shade. Off = the previous look",
+  "menu.grade": "Vignette & grade",
+  "menu.gradeNote": "Slightly darker screen edges and a touch more contrast and colour on the map. Off = no vignette or grading",
   "menu.cloudNote": "Cloud shadows drifting over terrain, buildings, trees and units. Each battle rolls its own weather (clear / few / broken / overcast), wind direction and cloud thickness. Natural = random weather; Test = shadows always present, deeper and faster, to confirm it works; Off = no shadows and no extra redraws. Shadows only, no clouds shown; redraws ~30 fps while there are clouds (main view only), uses a little more battery",
   "hud.cloud": "Cloud weather",
   "cloud.k.clear": "Clear",

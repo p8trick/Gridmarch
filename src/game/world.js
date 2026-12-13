@@ -1302,13 +1302,14 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const contact = createContactFx({scene, map: MAP, buildings, trees, hills, units, sun, hemi,
     noBlob: u => { const [cx, cz] = u.cell, k = cx + ',' + cz, t = water.typeAt(cx, cz); return !u.path && !bridgeInfo.has(k) && (hills.has(k) || SWAMP_SET.has(k) || t === 'river' || t === 'sea' || isCoast(cx, cz)); }});
   const setFx = on => contact.setOn(on);
+  let gradeOn = true; const setGrade = on => { gradeOn = !!on; };
   const cloudBegin = camera => {
     camera.updateMatrixWorld();
     const kd = Math.max(0, Math.min(1, (dimK - .72) / .28));   // 显示移动 / 攻击范围时整个场景已经压暗到 0.72，云影同步减弱，免得叠加变太脏
-    CLOUD_U.uCloudCam.value.copy(camera.matrixWorld); contact.begin(.4 + .6 * kd);
+    CLOUD_U.uCloudCam.value.copy(camera.matrixWorld); contact.begin(.4 + .6 * kd); CLOUD_U.uGrade.value = gradeOn ? 1 : 0;
     if (weather.active) { CLOUD_U.uCloudA.value.x = weather.master * (.35 + .65 * kd); }
   };
-  const cloudEnd = () => { CLOUD_U.uCloudA.value.x = 0; contact.end(); };
+  const cloudEnd = () => { CLOUD_U.uCloudA.value.x = 0; contact.end(); CLOUD_U.uGrade.value = 0; };
   function setWaterStyle(i) { wfx.u.uStyle.value = i; }   // 1 现代·平滑 2 现代·卡通（河和海一起）
 
   // 单位级视锥剔除 + 网格级视锥剔除开关
@@ -1404,7 +1405,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, closeDoors, loadInto, unloadFrom, setThreat, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
-    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, setWaterStyle, setFx, fxInfo: () => contact.info(), wfx, setUnitLod: setInfantryLod, unitLod: infantryLod, setMountainLod: setMtnLod, mountainLod: () => mtnLod, setVegLod, vegLod: () => vegLod, setVehicleLod: setVehLod, vehicleLod: () => vehLod, setCloud, cloudTick, cloudBegin, cloudEnd, cloudAmt: () => CLOUD_U.uCloudA.value.x, cloudInfo: () => weather.info(), setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
+    TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, setWaterStyle, setFx, setGrade, fxInfo: () => contact.info(), wfx, setUnitLod: setInfantryLod, unitLod: infantryLod, setMountainLod: setMtnLod, mountainLod: () => mtnLod, setVegLod, vegLod: () => vegLod, setVehicleLod: setVehLod, vehicleLod: () => vehLod, setCloud, cloudTick, cloudBegin, cloudEnd, cloudAmt: () => CLOUD_U.uCloudA.value.x, cloudInfo: () => weather.info(), setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
     beforeRender() { syncInfantryBatches(); },   // 渲染前：把反坦克兵占位的世界变换同步给批量绘制
     apply(camAngle) { state.camA = camAngle; state.viewQuarter = (((Math.round((camAngle - .08 * Math.PI) / (Math.PI / 2))) % 4) + 4) % 4; if (state.sandbox !== lastSand || state.mtnK !== lastMtnK || state.floorTint !== lastTint) rebuildBoard(); syncMountains(); applyUnits(); rings.visible = state.rings && state.units; return refreshTrees(camAngle); },
     stats() {

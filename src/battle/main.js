@@ -66,6 +66,8 @@ export async function mountBattle(host, stage, opts = {}) {
     <li class="pnote" data-i18n="menu.idleNote">单位原地呼吸、偶尔转头，炮塔缓扫，车辆排气冒烟；约 15 帧/秒，会多耗一些电。已行动的单位静止，移动 / 战斗时暂停</li>
     <li><button class="item" data-act="fx"><span class="txt"><span class="main" data-i18n="menu.fx">光影增强</span><span class="pst" id="pFxSt">开</span></span></button></li>
     <li class="pnote" data-i18n="menu.fxNote">建筑、树、山脚和单位脚下的接触阴影，加上偏暖的阳光与偏蓝的暗部。关掉就是原来的画面</li>
+    <li><button class="item" data-act="grade"><span class="txt"><span class="main" data-i18n="menu.grade">暗角调色</span><span class="pst" id="pGradeSt">开</span></span></button></li>
+    <li class="pnote" data-i18n="menu.gradeNote">画面四周略压暗，地图颜色稍微更浓一点。关掉就是不加暗角和调色</li>
     <li><button class="item" data-act="cloud"><span class="txt"><span class="main" data-i18n="menu.cloud">云影天气</span><span class="pst" id="pCloudSt"></span></span></button></li>
     <li class="pnote" data-i18n="menu.cloudNote">地面、建筑、树、单位上飘过的云影，每局随机天气（晴 / 少云 / 多云 / 阴）、风向和云的厚薄。自然 = 随机天气；测试 = 云影必现、较深较快，用来确认功能；关 = 没有云影、不额外重画。只有影子，看不到云；有云时约 9 帧/秒重画，会多耗一点电</li>
     <li><button class="item" data-act="wstyle"><span class="txt"><span class="main" data-i18n="menu.wstyle">水面风格</span><span class="pst" id="pWStyleSt">卡通</span></span></button></li>
@@ -129,6 +131,7 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadow
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 host.prepend(renderer.domElement);
 const cv = renderer.domElement;
+const vig = document.createElement('div'); vig.className = 'gm-vig'; cv.after(vig);   // 1.53 暗角：压在画布上、界面下
 
 // ── 相机：棋盘外缘 = 平移范围；开局看蓝方基地一侧 ──
 const bounds = {x0: preset.x[0] * 2 - 1, x1: preset.x[1] * 2 + 1, z0: preset.z[0] * 2 - 1, z1: preset.z[1] * 2 + 1};
@@ -768,6 +771,11 @@ let fxOn = true; try { fxOn = localStorage.getItem(FX_KEY) !== '0'; } catch (e) 
 if (/[?&]fx=0\b/.test(location.search)) fxOn = false;
 function fxRender() { $('pFxSt').textContent = tr(fxOn ? 'menu.on' : 'menu.off'); $('pFxSt').classList.toggle('on', fxOn); world.setFx(fxOn); mark(); }
 fxRender();
+const GRADE_KEY = 'gridmarch.grade';   // 1.53 暗角调色，默认开
+let gradeOn = true; try { gradeOn = localStorage.getItem(GRADE_KEY) !== '0'; } catch (e) {}
+if (/[?&]grade=0\b/.test(location.search)) gradeOn = false;
+function gradeRender() { $('pGradeSt').textContent = tr(gradeOn ? 'menu.on' : 'menu.off'); $('pGradeSt').classList.toggle('on', gradeOn); vig.hidden = !gradeOn; world.setGrade(gradeOn); mark(); }
+gradeRender();
 function cloudText() { const w = world.cloudInfo(); return w.mode === 'off' ? tr('menu.off') : w.mode === 'test' ? tr('cloud.k.test') : tr('cloud.k.' + w.kind) + ' · ' + Math.round(w.cov * 100) + '%'; }
 wstyleRender();
 ulodRender();
@@ -795,6 +803,7 @@ pause.addEventListener('click', e => {
   else if (a === 'wstyle') { wstyle = wstyle === 1 ? 2 : 1; try { localStorage.setItem(WSTYLE_KEY, String(wstyle)); } catch (e) {} wstyleRender(); }
   else if (a === 'cloud') { cloudMode = cloudMode === 'natural' ? 'test' : cloudMode === 'test' ? 'off' : 'natural'; try { localStorage.setItem(CLOUD_KEY, cloudCode[cloudMode]); } catch (e) {} cloudRender(); }   // 自然 → 测试 → 关 → 自然
   else if (a === 'fx') { fxOn = !fxOn; try { localStorage.setItem(FX_KEY, fxOn ? '1' : '0'); } catch (e) {} fxRender(); }
+  else if (a === 'grade') { gradeOn = !gradeOn; try { localStorage.setItem(GRADE_KEY, gradeOn ? '1' : '0'); } catch (e) {} gradeRender(); }
   else if (a === 'idle') { idleOn = !idleOn; try { localStorage.setItem(IDLE_KEY, idleOn ? '1' : '0'); } catch (e) {} idleRender(); }
   else if (a === 'canim') { combatOn = !combatOn; try { localStorage.setItem(CANIM_KEY, combatOn ? '1' : '0'); } catch (e) {} canimRender(); }
   else if (a === 'hptuck') { tuckPct = TUCKS[(TUCKS.indexOf(tuckPct) + 1) % TUCKS.length]; try { localStorage.setItem(TUCK_KEY, String(tuckPct)); } catch (e) {} tuckRender(); }
