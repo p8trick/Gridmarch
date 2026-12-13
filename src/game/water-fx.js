@@ -68,12 +68,20 @@ vec3 wModernS(vec2 p, float t, vec2 sd, float river, float s, float n){
   float foam = clamp(rim + band * .85, 0., 1.); if (cel > .5) foam = step(.5, foam);
   return mix(c, foamC, foam * .92);
 }
+// 1.58 海面阳光反射（只用于海 / 浅滩 / 断崖水面）：大块缓慢漂移的光区 + 光区里的横向短波光。返回亮度
+float wGlint(vec2 p, float t, float d){
+  vec2 right = normalize(vec2(viewMatrix[0][0], viewMatrix[2][0])), q = vec2(dot(p, right), dot(p, vec2(-right.y, right.x)));   // 波光始终在屏幕上水平（斜着会像雨丝）
+  float area = smoothstep(.40, .75, wNoise(p * .28 + vec2(t * .035, -t * .024)));
+  float a = wNoise(q * vec2(2.4, 8.5) + vec2(t * .34, -t * .23)), b = wNoise(q * vec2(3.1, 10.5) - vec2(t * .29, -t * .19) + 13.1);
+  float dash = smoothstep(.44, .60, a * b);                                  // 两层错开相乘：此起彼伏地亮灭，不整体平移
+  return (area * .08 + dash * (.06 + .56 * area)) * smoothstep(.2, .75, d);   // 贴岸白沫处不加
+}
 vec3 wModern(vec2 p, float t, vec2 sd, float river, float s, float n){ return pow(clamp(wModernS(p, t, sd, river, s, n), 0., 1.), vec3(2.2)); }`;
 
 export function createWaterFx(water) {
   const px = (data, w, h, fmt, type) => { const t = new THREE.DataTexture(data, w, h, fmt, type); t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = false; t.needsUpdate = true; return t; };
   const dummy = px(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
-  const u = {uTime: {value: 0}, uAct: {value: 0}, uStyle: {value: 2}, uSdf: {value: dummy}, uFlow: {value: dummy}, uBox: {value: new THREE.Vector4(0, 0, 1, 1)}};
+  const u = {uTime: {value: 0}, uAct: {value: 0}, uStyle: {value: 2}, uGlintK: {value: 1}, uSdf: {value: dummy}, uFlow: {value: dummy}, uBox: {value: new THREE.Vector4(0, 0, 1, 1)}};
   const fx = {on: false, vis: true, boxes: [], riverOn: false, riverBoxes: [], mats: [], stats: null, u, glsl: WATER_GLSL};
   let wm = null, tm = null, rm = null;
   water.group.traverse(o => { if (!o.isMesh) return; if (o.name === 'water') wm = o; else if (o.name === 'terrain_surface') tm = o; else if (o.name === 'river_surface') rm = o; });
@@ -189,6 +197,11 @@ export function createWaterFx(water) {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + vert.decl).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vert.main);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uAct;\n' + WATER_GLSL + '\n' + frag.decl).replace('#include <color_fragment>', '#include <color_fragment>\n' + frag.main);
       injectCloud(sh, key.includes('beach') ? 1 : .6);   // 1.45 云影：水面只响应六成（亮度起伏、不要一块块黑），沙滩和地面一样
+      if (key.includes('sea')) {   // 1.58 反光加在云影之后：云下熄灭
+        const cloud = sh.fragmentShader.includes('gmCloudS') ? '(1.0 - clamp(gmCloudS * 4.0, 0.0, 1.0))' : '1.0';
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uGlintK; float gmGlint = 0.0;')
+          .replace('#include <colorspace_fragment>', 'gl_FragColor.rgb += vec3(1.0, 0.9, 0.66) * gmGlint * uGlintK * ' + cloud + ';\n#include <colorspace_fragment>');
+      }
     };
     mat.customProgramCacheKey = () => key;
     return mat;
@@ -207,7 +220,7 @@ export function createWaterFx(water) {
     const wmat = wm.material.clone(); wmat.polygonOffset = true; wmat.polygonOffsetFactor = 1; wmat.polygonOffsetUnits = 1;   // 沙滩 / 崖壁和水面共面处让沙滩赢
     patch(wmat, 'waterfx3-sea',
       {decl: 'varying vec3 vWP;', main: 'vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;'},
-      {decl: 'varying vec3 vWP;', main: '{ vec2 p = vWP.xz; diffuseColor.rgb = wModern(p, uTime, wSdf(p), 0., 0., 0.); }'});
+      {decl: 'varying vec3 vWP;', main: '{ vec2 p = vWP.xz; vec2 sd = wSdf(p); diffuseColor.rgb = wModern(p, uTime, sd, 0., 0., 0.); gmGlint = wGlint(p, uTime, sd.x); }'});
     wm.material = wmat; fx.mats.push(wmat); fx.boxes.push(bbox(g)); fx.on = true;
   }
 

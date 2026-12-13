@@ -1305,7 +1305,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // 1.52 光影增强（接触阴影 + 冷暖光，见 contact-fx.js），和云影一样只包住主画面
   const contact = createContactFx({scene, map: MAP, buildings, trees, hills, units, sun, hemi,
     noBlob: u => { const [cx, cz] = u.cell, k = cx + ',' + cz, t = water.typeAt(cx, cz); return !u.path && !bridgeInfo.has(k) && (hills.has(k) || SWAMP_SET.has(k) || t === 'river' || t === 'sea' || isCoast(cx, cz)); }});
-  const setFx = on => contact.setOn(on);
+  const setFx = on => { contact.setOn(on); wfx.u.uGlintK.value = on ? 1 : 0; };
   const cloudBegin = camera => {
     camera.updateMatrixWorld();
     const kd = Math.max(0, Math.min(1, (dimK - .72) / .28));   // 显示移动 / 攻击范围时整个场景已经压暗到 0.72，云影同步减弱，免得叠加变太脏
