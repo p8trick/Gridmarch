@@ -101,10 +101,17 @@ float wShards(vec2 p, float t, float d){
     float h = wHash(id), clock = t * (.45 + .35 * wHash(id + 19.3)) + h * 7.0, cyc = floor(clock), a = fract(clock) / .55;
     vec2 sid = id + mod(cyc, 61.0) * vec2(17.3, 5.9);
     if (a >= 1.0 || wHash(sid) > .16 + .80 * area) continue;
-    vec2 j = (vec2(wHash(sid + 2.1), wHash(sid + 8.4)) - .5) * vec2(.14, .10), o = f - j;
+    vec2 j = (vec2(wHash(sid + 2.1), wHash(sid + 8.4)) - .5) * vec2(.10, .04), o = f - j;
     float life = smoothstep(0., .18, a) * smoothstep(1., .72, a), type = wHash(sid + 3.3), v = wHash(sid + 5.7), s = 0.0;
     if (type < .70) {
-      o.y -= o.x * (wHash(sid + 6.6) - .5) * .30;                                  // 轻微倾斜
+      if (length(o) > .21) continue;
+      vec2 w0 = (floor(gq) + .5 - float(k) * vec2(.5, .47)) * C + j, m = right * w0.x + up * w0.y;
+      float hm = wHeight(m, t);
+      vec2 gr = vec2(wHeight(m + right * .12, t) - hm, wHeight(m + up * .12, t) - hm);   // 浪面坡向（屏幕坐标）
+      float crest = atan(-gr.x, gr.y); crest -= 3.14159265 * floor(crest / 3.14159265 + .5);   // 等高线走向，折到 ±90°
+      float ang = clamp(crest * .7 + (wHash(sid + 6.6) - .5) * .9, -.70, .70), ca = cos(ang), sa = sin(ang);
+      o = vec2(ca * o.x + sa * o.y, ca * o.y - sa * o.x);
+      o.y += (wHash(sid + 11.2) - .5) * 1.8 * o.x * o.x;                                 // 弯一点
       float len = (.070 + .100 * v) * (.45 + .55 * smoothstep(0., .5, a));
       s = wSeg(o, len, max(.016 + .012 * wHash(sid + 7.7), aa), aa);
       float gap = len * max(a - .55, 0.) * 1.5;                                    // 后半段从中间断成两截
