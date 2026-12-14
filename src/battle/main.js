@@ -69,6 +69,8 @@ export async function mountBattle(host, stage, opts = {}) {
     <li><button class="item" data-act="glint"><span class="txt"><span class="main" data-i18n="menu.glint">海面反光</span><span class="pst" id="pGlintSt">碎光</span></span></button></li>
     <li><button class="item" data-act="cloud"><span class="txt"><span class="main" data-i18n="menu.cloud">云影天气</span><span class="pst" id="pCloudSt"></span></span></button></li>
     <li class="pnote" data-i18n="menu.cloudNote">地面、建筑、树、单位上飘过的云影，每局随机天气（晴 / 少云 / 多云 / 阴）、风向和云的厚薄。自然 = 随机天气；测试 = 云影必现、较深较快，用来确认功能；关 = 没有云影、不额外重画。只有影子，看不到云；有云时约 9 帧/秒重画，会多耗一点电</li>
+    <li><button class="item" data-act="precip"><span class="txt"><span class="main" data-i18n="menu.precip">雨雪画面</span><span class="pst" id="pPrecipSt">关</span></span></button></li>
+    <li class="pnote" data-i18n="menu.precipNote">雨丝和水花 / 飘雪。目前只是画面，不影响规则；开着时约 30 帧/秒重画，会多耗一些电</li>
     <li><button class="item" data-act="wstyle"><span class="txt"><span class="main" data-i18n="menu.wstyle">水面风格</span><span class="pst" id="pWStyleSt">卡通</span></span></button></li>
     <li class="pnote" data-i18n="menu.wstyleNote">平滑：柔和渐变；卡通：分层色阶、硬边白沫。整片水面实时流动，河更浅、流向更强。海 / 河在镜头里时约 20~30 帧/秒重画，每个像素算得比较多，更耗电</li>
     <li><button class="item" data-act="ulod"><span class="txt"><span class="main" data-i18n="menu.ulod">单位细节</span><span class="pst" id="pULodSt">自动</span></span></button></li>
@@ -771,6 +773,11 @@ function fxRender() { $('pFxSt').textContent = tr(fxOn ? 'menu.on' : 'menu.off')
 let glintStar = false; try { glintStar = localStorage.getItem('gridmarch.glint') === 'star'; } catch (e) {}
 function glintRender() { $('pGlintSt').textContent = tr(glintStar ? 'menu.glintStar' : 'menu.glintShard'); world.setGlint(glintStar); mark(); }
 fxRender(); glintRender();
+let precipMode = 'off'; try { const v = localStorage.getItem('gridmarch.precip'); if (v === 'rain' || v === 'snow') precipMode = v; } catch (e) {}
+{ const q = /[?&]precip=(rain|snow|off)/.exec(location.search); if (q) precipMode = q[1]; }
+let lastPrecip = 0;
+function precipRender() { $('pPrecipSt').textContent = tr({off: 'menu.off', rain: 'menu.rain', snow: 'menu.snow'}[precipMode]); $('pPrecipSt').classList.toggle('on', precipMode !== 'off'); world.setPrecip(precipMode); mark(); }
+precipRender();
 function cloudText() { const w = world.cloudInfo(); return w.mode === 'off' ? tr('menu.off') : w.mode === 'test' ? tr('cloud.k.test') : tr('cloud.k.' + w.kind) + ' · ' + Math.round(w.cov * 100) + '%'; }
 wstyleRender();
 ulodRender();
@@ -797,6 +804,7 @@ pause.addEventListener('click', e => {
   else if (a === 'ulod') { ulodMode = ulodMode === 'auto' ? '0' : ulodMode === '0' ? 'low' : 'auto'; try { localStorage.setItem(ULOD_KEY, ulodMode); } catch (e) {} ulodRender(); }
   else if (a === 'wstyle') { wstyle = wstyle === 1 ? 2 : 1; try { localStorage.setItem(WSTYLE_KEY, String(wstyle)); } catch (e) {} wstyleRender(); }
   else if (a === 'cloud') { cloudMode = cloudMode === 'natural' ? 'test' : cloudMode === 'test' ? 'off' : 'natural'; try { localStorage.setItem(CLOUD_KEY, cloudCode[cloudMode]); } catch (e) {} cloudRender(); }   // 自然 → 测试 → 关 → 自然
+  else if (a === 'precip') { precipMode = {off: 'rain', rain: 'snow', snow: 'off'}[precipMode]; try { localStorage.setItem('gridmarch.precip', precipMode); } catch (e) {} precipRender(); }
   else if (a === 'glint') { glintStar = !glintStar; try { localStorage.setItem('gridmarch.glint', glintStar ? 'star' : 'shard'); } catch (e) {} glintRender(); }
   else if (a === 'fx') { fxOn = !fxOn; try { localStorage.setItem(FX_KEY, fxOn ? '1' : '0'); } catch (e) {} fxRender(); }
   else if (a === 'idle') { idleOn = !idleOn; try { localStorage.setItem(IDLE_KEY, idleOn ? '1' : '0'); } catch (e) {} idleRender(); }
@@ -865,6 +873,7 @@ function loop(now) {
   if (idleOn && now - lastWater > 48 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.waterTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastWater = now; rs.water++; }   // 1.31 海 / 浅滩 / 断崖水面动画：水在镜头里约 20 帧/秒（同光圈，不计入帧率；跟「待机动画」开关）
   if (idleOn && now - lastSwamp > 40 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.swampTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastSwamp = now; }   // 1.56 沼泽冒泡
   if (cloudMode !== 'off' && now - lastCloud > 33 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.cloudTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastCloud = now; rs.cloud++; }   // 1.45 云影 / 1.48 光束：约 30 帧/秒（1.45~1.47 是 9 帧/秒，云影一格一格跳像幻灯片；只重画主画面，不重画阴影；和「待机动画」无关）
+  if (precipMode !== 'off' && now - lastPrecip > 30 && !document.hidden && !document.querySelector('#battle .pmask:not([hidden])') && world.precipTick(now / 1000)) { cursorOnly = cursorOnly || !dirty; dirty = true; lastPrecip = now; }   // 1.62 雨雪
   if (world.pulseRange(now / 1000) && now - lastPul > 30) { cursorOnly = cursorOnly || !dirty; dirty = true; lastPul = now; rs.pulse++; }   // 蓝格呼吸：有蓝格时约 30 帧/秒（同光圈，不计入帧率）
   { const busy = ars.isOpen || detail.isOpen || intel.isOpen || !$('pause').hidden; if (wasBusy && !busy) hud(); wasBusy = busy; }   // 兵工厂 / 详细面板 / 暂停菜单刚关上：补查一次「是不是无事可做」
   if (ars.isOpen) { dirty = true; shadowNeed = true; }   // 兵工厂转台每帧都要重画（先画战场，再把转台画进右侧留空区）
@@ -873,7 +882,7 @@ function loop(now) {
     dirty = false; cam.place(); if (world.fitShadow((cam.cam.right - cam.cam.left) / 2, (cam.cam.top - cam.cam.bottom) / 2, CAMERA.PITCH)) shadowNeed = true; world.sunFollow(cam.target.x, cam.target.z); world.cull(cam.cam); world.beforeRender();
     { const sig = cam.target.x.toFixed(3) + ',' + cam.target.z.toFixed(3) + ',' + cam.cells.toFixed(3) + ',' + cam.camA.toFixed(4); if (sig !== lastCamSig) { lastCamSig = sig; shadowNeed = true; } }   // 镜头位置 / 视距 / 朝向变了就重画阴影（不依赖各条输入路径都记得调 mark）
     if (shadowNeed) { renderer.shadowMap.needsUpdate = true; shadowNeed = false; pm.shU++; }
-    { const t1 = performance.now(); pm.shTri = 0; pm.shCalls = 0; world.cloudBegin(cam.cam, cam.cells); renderer.render(world.scene, cam.cam); world.cloudEnd(); pm.cpu += performance.now() - t1; pm.renders++; pm.tri = renderer.info.render.triangles; pm.calls = renderer.info.render.calls; pm.shT = pm.shTri; pm.shC = pm.shCalls; if (pm.shT) pm.shLast = pm.shT; } frames++;   // 1.36 仪表盘：量这一遍 render 的 CPU 耗时、GPU 三角形和绘制调用（紧跟着读，后面兵工厂 / 详细面板的预览会再 render）
+    { const t1 = performance.now(); pm.shTri = 0; pm.shCalls = 0; world.cloudBegin(cam.cam, cam.cells); world.precipBegin(cam.cam, renderer); renderer.render(world.scene, cam.cam); world.precipEnd(); world.cloudEnd(); pm.cpu += performance.now() - t1; pm.renders++; pm.tri = renderer.info.render.triangles; pm.calls = renderer.info.render.calls; pm.shT = pm.shTri; pm.shC = pm.shCalls; if (pm.shT) pm.shLast = pm.shT; } frames++;   // 1.36 仪表盘：量这一遍 render 的 CPU 耗时、GPU 三角形和绘制调用（紧跟着读，后面兵工厂 / 详细面板的预览会再 render）
     barPlace(); if (fcEls.length) fcPlace();   // 0.68：浮条每次出帧都跟着单位走（拖镜头时 cam.update 不一定报变化）；0.73：伤害预估同理
     if (cursorOnly) fpsChain = false; else { if (fpsChain) { fpsSum += now - fpsPrev; fpsN++; } fpsPrev = now; fpsChain = true; }   // 0.66 帧率采样：连续两个 rAF 都出帧才算一个样本（再慢也算，不会漏掉卡顿）
     renderer.shadowMap.autoUpdate = true;   // 兵工厂转台 / 详细面板的展示窗有自己的场景和光，每次渲染都要自己更新阴影
