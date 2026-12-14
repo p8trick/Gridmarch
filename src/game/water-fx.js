@@ -253,6 +253,7 @@ export function createWaterFx(water) {
       Object.assign(sh.uniforms, u);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + vert.decl).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vert.main);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uAct;\n' + WATER_GLSL + '\n' + frag.decl).replace('#include <color_fragment>', '#include <color_fragment>\n' + frag.main);
+      if (!key.includes('beach')) sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ngmWater = 1.0;');
       injectCloud(sh, key.includes('beach') ? 1 : .6);   // 1.45 云影：水面只响应六成（亮度起伏、不要一块块黑），沙滩和地面一样
       if (key.includes('sea')) {   // 1.58 反光加在云影之后：云下熄灭
         const cloud = sh.fragmentShader.includes('gmCloudS') ? '(1.0 - clamp(gmCloudS * 4.0, 0.0, 1.0))' : '1.0';

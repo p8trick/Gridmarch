@@ -1308,15 +1308,28 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     noBlob: u => { const [cx, cz] = u.cell, k = cx + ',' + cz, t = water.typeAt(cx, cz); return !u.path && !bridgeInfo.has(k) && (hills.has(k) || SWAMP_SET.has(k) || t === 'river' || t === 'sea' || isCoast(cx, cz)); }});
   const precip = createPrecip({scene});
   let fxGlint = true, wet = false; const glintK = () => { wfx.u.uGlintK.value = fxGlint && !wet ? 1 : 0; };   // 雨雪天没有太阳，海面不反光
-  const setPrecip = mode => { precip.setMode(mode); wet = mode !== 'off'; glintK(); }, precipTick = t => precip.tick(t);
-  const precipBegin = (camera, renderer) => precip.begin(camera, sun.target.position, renderer), precipEnd = () => precip.end();
+  const setPrecip = mode => { precip.setMode(mode); precipMode = mode; wet = mode !== 'off'; glintK(); }, precipTick = t => { CLOUD_U.uWet.value.y = t % 3600; return precip.tick(t); };
+  // 雨天换一套阴天光照：太阳很弱且偏冷（影子只剩淡淡一层），天光接管；只包住主画面，画完还原
+  const RAIN = {sun: new THREE.Color(0xc4d2e6), sky: new THREE.Color(0xb9c8da), ground: new THREE.Color(0x4f5a60)};
+  let precipMode = 'off', lit = null;
+  const precipBegin = (camera, renderer) => {
+    precip.begin(camera, sun.target.position, renderer);
+    if (precipMode !== 'rain') return;
+    lit = [sun.intensity, hemi.intensity, sun.color.clone(), hemi.color.clone(), hemi.groundColor.clone()];
+    sun.intensity *= .38; hemi.intensity *= 1.65; sun.color.copy(RAIN.sun); hemi.color.copy(RAIN.sky); hemi.groundColor.copy(RAIN.ground);
+    CLOUD_U.uWet.value.x = 1;
+  }, precipEnd = () => {
+    precip.end(); CLOUD_U.uWet.value.x = 0;
+    if (!lit) return;
+    sun.intensity = lit[0]; hemi.intensity = lit[1]; sun.color.copy(lit[2]); hemi.color.copy(lit[3]); hemi.groundColor.copy(lit[4]); lit = null;
+  };
   const setGlint = star => { wfx.u.uGlintStar.value = star ? 1 : 0; };
   const setFx = on => { contact.setOn(on); fxGlint = on; glintK(); };
   const cloudBegin = camera => {
     camera.updateMatrixWorld();
     const kd = Math.max(0, Math.min(1, (dimK - .72) / .28));   // 显示移动 / 攻击范围时整个场景已经压暗到 0.72，云影同步减弱，免得叠加变太脏
     CLOUD_U.uCloudCam.value.copy(camera.matrixWorld); contact.begin(.4 + .6 * kd);
-    if (weather.active) { CLOUD_U.uCloudA.value.x = weather.master * (.35 + .65 * kd); }
+    if (weather.active && !wet) { CLOUD_U.uCloudA.value.x = weather.master * (.35 + .65 * kd); }
   };
   const cloudEnd = () => { CLOUD_U.uCloudA.value.x = 0; contact.end(); };
   function setWaterStyle(i) { wfx.u.uStyle.value = i; }   // 1 现代·平滑 2 现代·卡通（河和海一起）

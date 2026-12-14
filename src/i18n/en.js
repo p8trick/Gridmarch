@@ -77,7 +77,7 @@ export default {
   "menu.precip": "Rain / snow",
   "menu.rain": "Rain",
   "menu.snow": "Snow",
-  "menu.precipNote": "Rain streaks with splashes, or falling snow. Visual only for now, no rule changes. Redraws at about 30 fps while on, using more battery",
+  "menu.precipNote": "Rain streaks with splashes, or falling snow. Visual only for now, no rule changes. No cloud shadows while on; rain adds overcast light and puddles. Redraws at about 30 fps while on, using more battery",
   "menu.fxNote": "Contact shadows under buildings, trees, mountains and units, plus warmer sunlight and cooler shade, and sun reflections on the sea. Off = the previous look",
   "menu.cloudNote": "Cloud shadows drifting over terrain, buildings, trees and units. Each battle rolls its own weather (clear / few / broken / overcast), wind direction and cloud thickness. Natural = random weather; Test = shadows always present, deeper and faster, to confirm it works; Off = no shadows and no extra redraws. Shadows only, no clouds shown; redraws ~30 fps while there are clouds (main view only), uses a little more battery",
   "hud.cloud": "Cloud weather",

@@ -56,7 +56,7 @@ export function createPrecip({scene}) {
   tint.frustumCulled = false; tint.renderOrder = 999; tint.visible = false; tint.raycast = () => {}; scene.add(tint);
   let kind = 0;
   return {
-    setMode(mode) { kind = mode === 'rain' ? 1 : mode === 'snow' ? 2 : 0; U.uKind.value = kind; drops.geometry.instanceCount = kind === 2 ? 4200 : 2200; tint.material.uniforms.uCol.value.set(...(kind === 2 ? [.82, .87, .95, .10] : [.10, .17, .30, .20])); },
+    setMode(mode) { kind = mode === 'rain' ? 1 : mode === 'snow' ? 2 : 0; U.uKind.value = kind; drops.geometry.instanceCount = kind === 2 ? 4200 : 2200; tint.material.uniforms.uCol.value.set(...(kind === 2 ? [.82, .87, .95, .10] : [.10, .17, .30, .10])); },
     tick(t) { U.uT.value = t % 3600; return kind > 0; },
     begin(camera, center, renderer) { if (!kind) return; U.uC.value.copy(center); renderer.getDrawingBufferSize(U.uRes.value); drops.visible = tint.visible = true; splash.visible = kind === 1; },
     end() { drops.visible = tint.visible = splash.visible = false; },

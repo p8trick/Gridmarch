@@ -52,11 +52,19 @@ export const CU = {
   uCloudTex: {value: null}, uCloudCam: {value: new THREE.Matrix4()},
   uCloudA: {value: new THREE.Vector4(0, 0, SCALE_A, SCALE_B)}, uCloudB: {value: new THREE.Vector4(.6, .14, 0, 0)},
   uCloudW: {value: new THREE.Vector4(1, 0, 1, 0)}, uCloudO: {value: new THREE.Vector4(0, 0, 0, 0)},
-  uAoTex: {value: null}, uAoBox: {value: new THREE.Vector4(0, 0, 1, 1)}, uAoK: {value: 0},   // 1.52 接触阴影（contact-fx.js 提供贴图）
+  uAoTex: {value: null}, uAoBox: {value: new THREE.Vector4(0, 0, 1, 1)}, uAoK: {value: 0}, uWet: {value: new THREE.Vector2(0, 0)},   // 1.63 雨天湿地面（x = 强度，y = 时间）
+  // 1.52 接触阴影（contact-fx.js 提供贴图）
 };
 
 const DECL = `uniform sampler2D uCloudTex; uniform mat4 uCloudCam; uniform vec4 uCloudA, uCloudB, uCloudW, uCloudO; uniform float uCloudK;
 uniform sampler2D uAoTex; uniform vec4 uAoBox; uniform float uAoK;
+uniform vec2 uWet; float gmWater = 0.0;
+float gmH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float gmRings(vec2 p, float cell, float t){
+  vec2 g = p / cell, id = floor(g); float h = gmH(id), ph = fract(t * (1.1 + .6 * h) + h * 7.0);
+  vec2 o = fract(g) - .5 - (vec2(gmH(id + 3.1), gmH(id + 7.7)) - .5) * .3;
+  return smoothstep(.055, .0, abs(length(o) - .32 * ph)) * (1.0 - ph) * step(h, .6);
+}
 
 float cloudShade(vec3 wp){
   vec2 p = wp.xz;
@@ -89,6 +97,28 @@ const AO = `if (uAoK > 0.0) {
   float ao = texture2D(uAoTex, (awp.xz - uAoBox.xy) * uAoBox.zw).r * (1.0 - smoothstep(0.03, 0.5, awp.y)) * uAoK;
   if (ao > 0.002) gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(1.0)) * mix(vec3(1.0), vec3(.34, .39, .50), ao);
 }`;
+// 1.63 雨天：整体湿暗偏冷；平地有积水（映灰蓝天光 + 雨点涟漪）；水面转灰、布满涟漪
+const WET = `if (uWet.x > 0.0) {
+  vec3 wp = (uCloudCam * vec4(-vViewPosition, 1.0)).xyz;
+  vec3 col = min(gl_FragColor.rgb, vec3(1.0));
+  float lum = dot(col, vec3(.2126, .7152, .0722));
+  if (gmWater > .5) {
+    col = mix(col, vec3(lum) * vec3(.78, .92, 1.08), .55) * .80;
+    col += vec3(.11, .15, .19) * max(gmRings(wp.xz, .55, uWet.y), gmRings(wp.xz + 13.37, .72, uWet.y * .9));
+  } else {
+    float up = smoothstep(.75, .95, normalize((uCloudCam * vec4(normal, 0.0)).xyz).y);
+    col = mix(vec3(lum), col, .92) * mix(.95, .86, up) * vec3(.93, .97, 1.04);          // 湿了：变暗，颜色更沉
+    float low = up * (1.0 - smoothstep(.07, .22, wp.y));
+    if (low > 0.0) {
+      float n = texture2D(uCloudTex, wp.xz / 9.0).r * .7 + texture2D(uCloudTex, wp.xz / 3.7 + .31).g * .3;
+      float pud = smoothstep(.665, .70, n) * low, edge = smoothstep(.63, .665, n) * low;
+      col *= 1.0 - .18 * edge;                                                          // 积水外圈的湿泥
+      col = mix(col, col * .60 + vec3(.040, .062, .095), pud);                          // 水面映着阴天
+      col += vec3(.14, .18, .23) * gmRings(wp.xz, .36, uWet.y) * pud;
+    }
+  }
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, col, uWet.x);
+}`;
 // three 的光照片段里只有一盏平行光（太阳）：记下它投影前的颜色，投影之后再和云的遮挡取 min
 function sunChunk() {
   const c = THREE.ShaderChunk.lights_fragment_begin, info = 'getDirectionalLightInfo( directionalLight, directLight );';
@@ -101,11 +131,11 @@ export function injectCloud(shader, k = 1) {
   const f = shader.fragmentShader;
   if (!f.includes('#include <lights_fragment_begin>') || !f.includes('#include <colorspace_fragment>') || f.includes('uCloudTex')) return;   // 不受光的材质 / 已经注入过
   CU.uCloudTex.value = fields().tex;
-  for (const n of ['uCloudTex', 'uCloudCam', 'uCloudA', 'uCloudB', 'uCloudW', 'uCloudO', 'uAoTex', 'uAoBox', 'uAoK']) shader.uniforms[n] = CU[n];
+  for (const n of ['uCloudTex', 'uCloudCam', 'uCloudA', 'uCloudB', 'uCloudW', 'uCloudO', 'uAoTex', 'uAoBox', 'uAoK', 'uWet']) shader.uniforms[n] = CU[n];
   shader.uniforms.uCloudK = {value: k};
   shader.fragmentShader = f.replace('#include <common>', '#include <common>\n' + DECL)
     .replace('#include <lights_fragment_begin>', SHADE + '\n' + sunChunk())
-    .replace('#include <colorspace_fragment>', TONE.replace('TONE_K', TONE_K.toFixed(2)) + '\n' + AO + '\n#include <colorspace_fragment>');
+    .replace('#include <colorspace_fragment>', TONE.replace('TONE_K', TONE_K.toFixed(2)) + '\n' + AO + '\n' + WET + '\n#include <colorspace_fragment>');
 }
 let installed = false;
 // 必须在任何材质第一次编译之前调用（world.js 顶层）：给所有没有自己 onBeforeCompile 的材质一个默认注入；自己覆盖了的（水面）手动 injectCloud，链着 prev 的（变灰）会自动带上
