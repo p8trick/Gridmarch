@@ -70,7 +70,7 @@ vec3 wModernS(vec2 p, float t, vec2 sd, float river, float s, float n){
 }
 // 1.59 海面阳光闪光（只用于海 / 浅滩 / 断崖水面）：又小又硬的星芒，各自快速亮灭、原地不漂。返回 0~1 的覆盖度。
 // 1.58 的大片柔光 + 慢速短纹叠在蓝上发紫发白，真机评价像肥皂泡，别加回来。
-float wGlint(vec2 p, float t, float d){
+float wStar(vec2 p, float t, float d){
   vec2 right = normalize(vec2(viewMatrix[0][0], viewMatrix[2][0])), q = vec2(dot(p, right), dot(p, vec2(-right.y, right.x)));   // 星芒始终横平竖直
   float area = smoothstep(.42, .72, wNoise(p * .30 + vec2(t * .03, -t * .02)));   // 阳光照到的那几片水面最密
   float g = 0.0;
@@ -88,12 +88,50 @@ float wGlint(vec2 p, float t, float d){
   }
   return g * smoothstep(.2, .6, d);   // 贴岸白沫处不加
 }
+// 1.60 碎光：横向短亮线(约 70%)、碎点簇(25%)、少量星芒(5%)；只在浪峰朝阳面出现；每一轮换位置，短线先拉长再从中间断开。
+float wSeg(vec2 o, float len, float th, float aa){ float k = clamp(abs(o.x) / max(len, .001), 0., 1.), h = th * (1. - .65 * k * k); return smoothstep(h + aa, h - aa, abs(o.y)) * step(abs(o.x), len); }
+float wDot(vec2 o, float r, float aa){ return smoothstep(r + aa, r - aa, length(o)); }
+float wShards(vec2 p, float t, float d){
+  vec2 right = normalize(vec2(viewMatrix[0][0], viewMatrix[2][0])), up = vec2(-right.y, right.x), q = vec2(dot(p, right), dot(p, up));
+  vec2 sun = normalize(vec2(-.5, -.4)), C = vec2(.50, .30);
+  float area = smoothstep(.40, .70, wNoise(p * .30 + vec2(t * .03, -t * .02)));
+  float aa = clamp(fwidth(q.y) * .7, .003, .012), g = 0.0;
+  for (int k = 0; k < 2; k++) {
+    vec2 gq = q / C + float(k) * vec2(.5, .47), id = floor(gq) + float(k) * 71.0, f = (fract(gq) - .5) * C;
+    float h = wHash(id), clock = t * (.45 + .35 * wHash(id + 19.3)) + h * 7.0, cyc = floor(clock), a = fract(clock) / .55;
+    vec2 sid = id + mod(cyc, 61.0) * vec2(17.3, 5.9);
+    if (a >= 1.0 || wHash(sid) > .16 + .80 * area) continue;
+    vec2 j = (vec2(wHash(sid + 2.1), wHash(sid + 8.4)) - .5) * vec2(.14, .10), o = f - j;
+    float life = smoothstep(0., .18, a) * smoothstep(1., .72, a), type = wHash(sid + 3.3), v = wHash(sid + 5.7), s = 0.0;
+    if (type < .70) {
+      o.y -= o.x * (wHash(sid + 6.6) - .5) * .30;                                  // 轻微倾斜
+      float len = (.070 + .100 * v) * (.45 + .55 * smoothstep(0., .5, a));
+      s = wSeg(o, len, max(.016 + .012 * wHash(sid + 7.7), aa), aa);
+      float gap = len * max(a - .55, 0.) * 1.5;                                    // 后半段从中间断成两截
+      s *= smoothstep(gap - aa, gap + aa, abs(o.x - (v - .5) * len * .5));
+    } else if (type < .95) {
+      for (int i = 0; i < 4; i++) {
+        float fi = float(i);
+        vec2 c = (vec2(wHash(sid + fi * 4.7), wHash(sid + fi * 9.1)) - .5) * vec2(.22, .11);
+        float on = step(fi * .12, a) * step(a, .62 + fi * .12);
+        s = max(s, on * wDot(o - c, max(.017 + .017 * wHash(sid + fi), aa), aa));
+      }
+    } else {
+      s = max(wDot(o, .030, aa), max(wSeg(o, .13, .011, aa), wSeg(o.yx, .085, .011, aa)));
+    }
+    if (s * life <= g) continue;                                                   // 浪高只在画得到的像素上算
+    vec2 wc = (floor(gq) + .5 - float(k) * vec2(.5, .47)) * C + j, cp = right * wc.x + up * wc.y;
+    float h0 = wHeight(cp, t), face = h0 - wHeight(cp + sun * .18, t);
+    g = max(g, s * life * smoothstep(-.004, .016, face) * smoothstep(.40, .52, h0));
+  }
+  return g * smoothstep(.2, .6, d);
+}
 vec3 wModern(vec2 p, float t, vec2 sd, float river, float s, float n){ return pow(clamp(wModernS(p, t, sd, river, s, n), 0., 1.), vec3(2.2)); }`;
 
 export function createWaterFx(water) {
   const px = (data, w, h, fmt, type) => { const t = new THREE.DataTexture(data, w, h, fmt, type); t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = false; t.needsUpdate = true; return t; };
   const dummy = px(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
-  const u = {uTime: {value: 0}, uAct: {value: 0}, uStyle: {value: 2}, uGlintK: {value: 1}, uSdf: {value: dummy}, uFlow: {value: dummy}, uBox: {value: new THREE.Vector4(0, 0, 1, 1)}};
+  const u = {uTime: {value: 0}, uAct: {value: 0}, uStyle: {value: 2}, uGlintK: {value: 1}, uGlintStar: {value: 0}, uSdf: {value: dummy}, uFlow: {value: dummy}, uBox: {value: new THREE.Vector4(0, 0, 1, 1)}};
   const fx = {on: false, vis: true, boxes: [], riverOn: false, riverBoxes: [], mats: [], stats: null, u, glsl: WATER_GLSL};
   let wm = null, tm = null, rm = null;
   water.group.traverse(o => { if (!o.isMesh) return; if (o.name === 'water') wm = o; else if (o.name === 'terrain_surface') tm = o; else if (o.name === 'river_surface') rm = o; });
@@ -211,7 +249,7 @@ export function createWaterFx(water) {
       injectCloud(sh, key.includes('beach') ? 1 : .6);   // 1.45 云影：水面只响应六成（亮度起伏、不要一块块黑），沙滩和地面一样
       if (key.includes('sea')) {   // 1.58 反光加在云影之后：云下熄灭
         const cloud = sh.fragmentShader.includes('gmCloudS') ? '(1.0 - clamp(gmCloudS * 4.0, 0.0, 1.0))' : '1.0';
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uGlintK; float gmGlint = 0.0;')
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uGlintK; uniform float uGlintStar; float gmGlint = 0.0;')
           .replace('#include <colorspace_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0, 0.97, 0.82), gmGlint * uGlintK * ' + cloud + ');\n#include <colorspace_fragment>');
       }
     };
@@ -232,7 +270,7 @@ export function createWaterFx(water) {
     const wmat = wm.material.clone(); wmat.polygonOffset = true; wmat.polygonOffsetFactor = 1; wmat.polygonOffsetUnits = 1;   // 沙滩 / 崖壁和水面共面处让沙滩赢
     patch(wmat, 'waterfx3-sea',
       {decl: 'varying vec3 vWP;', main: 'vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;'},
-      {decl: 'varying vec3 vWP;', main: '{ vec2 p = vWP.xz; vec2 sd = wSdf(p); diffuseColor.rgb = wModern(p, uTime, sd, 0., 0., 0.); gmGlint = wGlint(p, uTime, sd.x); }'});
+      {decl: 'varying vec3 vWP;', main: '{ vec2 p = vWP.xz; vec2 sd = wSdf(p); diffuseColor.rgb = wModern(p, uTime, sd, 0., 0., 0.); gmGlint = uGlintStar > .5 ? wStar(p, uTime, sd.x) : wShards(p, uTime, sd.x); }'});
     wm.material = wmat; fx.mats.push(wmat); fx.boxes.push(bbox(g)); fx.on = true;
   }
 
