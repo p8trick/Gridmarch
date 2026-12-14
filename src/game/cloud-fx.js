@@ -61,9 +61,9 @@ uniform sampler2D uAoTex; uniform vec4 uAoBox; uniform float uAoK;
 uniform vec2 uWet; float gmWater = 0.0;
 float gmH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gmRings(vec2 p, float cell, float t){
-  vec2 g = p / cell, id = floor(g); float h = gmH(id), ph = fract(t * (1.1 + .6 * h) + h * 7.0);
+  vec2 g = p / cell, id = floor(g); float h = gmH(id), ph = fract(t * (1.8 + .9 * h) + h * 7.0);
   vec2 o = fract(g) - .5 - (vec2(gmH(id + 3.1), gmH(id + 7.7)) - .5) * .3;
-  return smoothstep(.055, .0, abs(length(o) - .32 * ph)) * (1.0 - ph) * step(h, .6);
+  return smoothstep(.045, .0, abs(length(o) - .30 * ph)) * (1.0 - ph) * (1.0 - ph) * step(h, .55);
 }
 
 float cloudShade(vec3 wp){
@@ -104,17 +104,27 @@ const WET = `if (uWet.x > 0.0) {
   float lum = dot(col, vec3(.2126, .7152, .0722));
   if (gmWater > .5) {
     col = mix(col, vec3(lum) * vec3(.78, .92, 1.08), .55) * .80;
-    col += vec3(.11, .15, .19) * max(gmRings(wp.xz, .55, uWet.y), gmRings(wp.xz + 13.37, .72, uWet.y * .9));
+    col += vec3(.10, .13, .17) * max(gmRings(wp.xz, .30, uWet.y), gmRings(wp.xz + 13.37, .41, uWet.y * .9));
   } else {
     float up = smoothstep(.75, .95, normalize((uCloudCam * vec4(normal, 0.0)).xyz).y);
     col = mix(vec3(lum), col, .92) * mix(.95, .86, up) * vec3(.93, .97, 1.04);          // 湿了：变暗，颜色更沉
     float low = up * (1.0 - smoothstep(.07, .22, wp.y));
     if (low > 0.0) {
       float n = texture2D(uCloudTex, wp.xz / 9.0).r * .7 + texture2D(uCloudTex, wp.xz / 3.7 + .31).g * .3;
-      float pud = smoothstep(.665, .70, n) * low, edge = smoothstep(.63, .665, n) * low;
+      float pud = smoothstep(.668, .678, n) * low, edge = smoothstep(.645, .668, n) * low;
+      vec2 q = wp.xz + vec2(-.10, -.08);                                                // 朝光一侧偏移再取一次：得到积水内缘的高光
+      float n2 = texture2D(uCloudTex, q / 9.0).r * .7 + texture2D(uCloudTex, q / 3.7 + .31).g * .3;
+      float rim = pud * (1.0 - smoothstep(.668, .678, n2));
       col *= 1.0 - .18 * edge;                                                          // 积水外圈的湿泥
-      col = mix(col, col * .60 + vec3(.040, .062, .095), pud);                          // 水面映着阴天
-      col += vec3(.14, .18, .23) * gmRings(wp.xz, .36, uWet.y) * pud;
+      float sky = smoothstep(.35, .75, texture2D(uCloudTex, wp.xz / 4.5 + .63).r);
+      col = mix(col, col * .45 + mix(vec3(.025, .045, .075), vec3(.065, .100, .150), sky), pud);   // 映着阴云：明暗不一
+      col += vec3(.065, .09, .12) * rim;
+      col += vec3(.12, .16, .21) * gmRings(wp.xz, .26, uWet.y) * pud;
+    }
+    if (up > 0.0 && wp.y < .4) {                                                        // 干地上的雨点：一闪即逝的小白点
+      vec2 g = wp.xz / .34, id = floor(g); float h = gmH(id), ph = fract(uWet.y * (1.6 + h) + h * 9.0), cyc = floor(uWet.y * (1.6 + h) + h * 9.0);
+      vec2 o = fract(g) - .2 - .6 * vec2(gmH(id + mod(cyc, 37.0)), gmH(id + 5.0 + mod(cyc, 41.0)));
+      col += vec3(.09, .12, .16) * smoothstep(.10, .02, length(o)) * step(ph, .16) * up;
     }
   }
   gl_FragColor.rgb = mix(gl_FragColor.rgb, col, uWet.x);
