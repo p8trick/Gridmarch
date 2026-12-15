@@ -22,7 +22,8 @@ canvas{position:fixed;left:0;top:0;width:100vw;height:100vh;display:block}
  <label>动作<select id="sClip"></select></label>
  <label>阵营<select id="sFac"><option value="blue">蓝(arctic)</option><option value="red">红(crimson)</option><option value="green">绿(jungle)</option><option value="yellow">黄(desert)</option><option value="mix" selected>蓝红混合</option></select></label>
  <label>动画帧率<select id="sFps"><option value="0">每帧</option><option value="30">30</option><option value="15" selected>15</option></select></label>
- <button id="bRifle" class="on">步枪</button><button id="bShadow" class="on">阴影</button><button id="bGray">变灰</button><button id="bView">视距 7/9/11</button>
+ <button id="bRifle" class="on">步枪</button><button id="bFix" class="on">枪姿态修正</button><button id="bHi">枪高亮</button><button id="bBright">枪提亮</button><button id="bAx">挂点轴</button><button id="bPause">暂停</button><button id="bReset">复位镜头</button>
+ <label>缩放<input id="rZ" type="range" min="0" max="100" value="60" style="width:90px"></label><label>高度<input id="rH" type="range" min="0" max="250" value="90" style="width:70px"></label><label>时间<input id="rT" type="range" min="0" max="1000" value="0" style="width:90px"></label><button id="bShadow" class="on">阴影</button><button id="bGray">变灰</button><button id="bView">视距 7/9/11</button>
 </div>
 <script type="module">
 import * as THREE from 'three';
@@ -35,9 +36,29 @@ const renderer = new THREE.WebGLRenderer({antialias: true, powerPreference: 'hig
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.setClearColor(0x1c2430);
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 200);
-let viewCells = 7;
-function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h); const vh = viewCells * 2.2, vw = vh * w / h; cam.left = -vw / 2; cam.right = vw / 2; cam.top = vh / 2; cam.bottom = -vh / 2; cam.updateProjectionMatrix(); }
-const pitch = 55 * Math.PI / 180; cam.position.set(0, Math.sin(pitch) * 40, Math.cos(pitch) * 40); cam.lookAt(0, 0, 0); resize(); addEventListener('resize', resize);
+const view = {H: 7 * 2.2, yaw: 0, pitch: 55, tx: 0, ty: .9, tz: 0};   // H：画面高度（世界单位；一格约 2.2）。越小越近，最小 0.5 可以怼脸看步枪
+function placeCam() { const p = view.pitch * Math.PI / 180, y = view.yaw * Math.PI / 180, d = 60; cam.position.set(view.tx + Math.sin(y) * Math.cos(p) * d, view.ty + Math.sin(p) * d, view.tz + Math.cos(y) * Math.cos(p) * d); cam.lookAt(view.tx, view.ty, view.tz); }
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h); const vh = view.H, vw = vh * w / h; cam.left = -vw / 2; cam.right = vw / 2; cam.top = vh / 2; cam.bottom = -vh / 2; cam.updateProjectionMatrix(); placeCam(); }
+resize(); addEventListener('resize', resize);
+// 手势：单指 / 左键拖动 = 旋转；双指拖动 / 右键 / Shift 拖动 = 平移；双指捏合 / 滚轮 = 缩放
+const ptr = new Map(); let lastPinch = 0, lastMid = null;
+const cv = renderer.domElement;
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptr.set(e.pointerId, {x: e.clientX, y: e.clientY}); lastPinch = 0; lastMid = null; });
+cv.addEventListener('pointerup', e => { ptr.delete(e.pointerId); lastPinch = 0; lastMid = null; });
+cv.addEventListener('pointercancel', e => { ptr.delete(e.pointerId); });
+const panBy = (dx, dy) => {   // 平移的是地面上的注视点：横向拖 = 沿屏幕右方，纵向拖 = 沿屏幕前后方（按俯角换算）；高度用「高度」滑杆
+  const k = view.H / innerHeight, y = view.yaw * Math.PI / 180, sp = Math.max(.25, Math.sin(view.pitch * Math.PI / 180));
+  view.tx += -dx * Math.cos(y) * k + dy * Math.sin(y) * k / sp; view.tz += dx * Math.sin(y) * k + dy * Math.cos(y) * k / sp; };
+cv.addEventListener('pointermove', e => {
+  const p = ptr.get(e.pointerId); if (!p) return;
+  if (ptr.size === 1) { const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    if (e.shiftKey || e.buttons === 2) panBy(dx, dy); else { view.yaw -= dx * .4; view.pitch = Math.max(8, Math.min(89, view.pitch + dy * .3)); } }
+  else if (ptr.size === 2) { p.x = e.clientX; p.y = e.clientY; const [a, b] = [...ptr.values()], d = Math.hypot(a.x - b.x, a.y - b.y), mid = {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2};
+    if (lastPinch) view.H = Math.max(.5, Math.min(40, view.H * lastPinch / d)); if (lastMid) panBy(mid.x - lastMid.x, mid.y - lastMid.y); lastPinch = d; lastMid = mid; }
+  resize(); syncZoom();
+});
+cv.addEventListener('wheel', e => { e.preventDefault(); view.H = Math.max(.5, Math.min(40, view.H * Math.exp(e.deltaY * .002))); resize(); syncZoom(); }, {passive: false});
+cv.addEventListener('contextmenu', e => e.preventDefault());
 scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x6a5a40, 1.1));
 const sun = new THREE.DirectionalLight(0xfff0d8, 2.2); sun.position.set(-8, 14, 6); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
 Object.assign(sun.shadow.camera, {left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 50}); scene.add(sun);
@@ -45,7 +66,7 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshSta
 const grid = new THREE.GridHelper(80, 40, 0x000000, 0x000000); grid.material.opacity = .18; grid.material.transparent = true; grid.position.y = .01; scene.add(grid);
 
 let lods, anims, rifles, mats = {}, units = [], clock = new THREE.Clock();
-const st = {n: 20, lod: 2, clip: 'idle_stand', fac: 'mix', fps: 15, rifle: true, shadow: true, gray: false};
+const st = {fix: true, hi: false, bright: false, axes: false, pause: false, n: 20, lod: 2, clip: 'idle_stand', fac: 'mix', fps: 15, rifle: true, shadow: true, gray: false};
 function facMat(fac, lod) {   // 每个（阵营 × 细节档）一份材质，所有单位共用 → 同材质的单位 GPU 状态不切换
   const k = fac + lod; if (mats[k]) return mats[k];
   const m = lods[lod].materials[0].clone(); m.map = tex[fac]; m.userData.base = new THREE.Color(0xffffff); return mats[k] = m;
@@ -53,30 +74,44 @@ function facMat(fac, lod) {   // 每个（阵营 × 细节档）一份材质，�
 const tex = {};
 async function texLoad(name) { const bmp = await createImageBitmap(await (await fetch(A + 'tex_hybrid_' + name + '.png')).blob(), {imageOrientation: 'none'}); const t = new THREE.Texture(bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; }
 
+let rifleObjs = [], axObjs = [];
 function build() {
-  for (const u of units) { u.root.removeFromParent(); u.mixer.stopAllAction(); } units = [];
+  for (const u of units) { u.root.removeFromParent(); u.mixer.stopAllAction(); } units = []; rifleObjs = []; axObjs = [];
   const n = st.n, cols = Math.min(10, Math.ceil(Math.sqrt(n * 1.6))), pitchU = 2.0;
   for (let i = 0; i < n; i++) {
     const fac = st.fac === 'mix' ? (i % 2 ? 'red' : 'blue') : st.fac, root = new THREE.Group(), body = instantiate(lods[st.lod]);
     body.scale.setScalar(HEIGHT / 1.13); root.add(body);
     body.traverse(o => { if (o.isSkinnedMesh) { o.material = facMat(fac, st.lod); o.castShadow = st.shadow; o.frustumCulled = false; } });
-    if (st.rifle) { const r = rifles[st.lod === 0 ? 0 : 1].scene.clone(true); r.traverse(o => { if (o.isMesh) { o.material = rifleMat; o.castShadow = st.shadow; } }); const sock = body.getObjectByName('WeaponSocket_R'); (sock || body).add(r); }
+    if (st.rifle) { const r = rifles[st.lod === 0 ? 0 : 1].scene.clone(true); r.traverse(o => { if (o.isMesh) { o.material = rifleMat; o.castShadow = st.shadow; } }); const sock = body.getObjectByName('WeaponSocket_R'); (sock || body).add(r); rifleObjs.push(r); const ax = new THREE.AxesHelper(.25); ax.material.depthTest = false; ax.renderOrder = 9; ax.visible = st.axes; (sock || body).add(ax); axObjs.push(ax); if (!sock) err('找不到 WeaponSocket_R'); }
     const c = i % cols, r = Math.floor(i / cols), rows = Math.ceil(n / cols);
     root.position.set((c - (cols - 1) / 2) * pitchU, 0, (r - (rows - 1) / 2) * pitchU); root.rotation.y = Math.PI * .15;
     const mixer = new THREE.AnimationMixer(body), clip = anims.find(a => a.name === st.clip); const act = mixer.clipAction(clip); act.time = (i * .37) % clip.duration; act.play();
     if (clip.name.startsWith('death')) { act.setLoop(THREE.LoopOnce); act.clampWhenFinished = true; }
-    scene.add(root); units.push({root, body, mixer, fac});
+    mixer.update(0); scene.add(root); units.push({root, body, mixer, fac});   // update(0)：立刻摆到动作的当前时间（暂停时也不会停在绑定姿势上）
   }
-  applyGray();
+  applyGray(); applyRifle(); focusCrowd();
 }
-let rifleMat;
+let rifleMat, hiMat, brightMat;
+// 步枪相对挂点的修正旋转：素材说「原点对齐挂点、不用旋转」，但直接挂上去枪是竖着的。这里用动画本身反推：
+// 在 idle_aim / fire_stand / idle_stand / walk / run 里，「持枪手 → 托枪手」的方向在挂点局部坐标里几乎不变（约 (.55,-.78,.30)），
+// 而世界朝上在挂点局部里约为 (-.14,.26,.95)——枪管（+Z）对齐前者、枪背（+Y）对齐后者，得到下面这个四元数。
+const RIFLE_FIX = [0.5472, 0.1999, 0.1864, 0.7912];
+function applyRifle() {
+  for (const r of rifleObjs) { if (st.fix) r.quaternion.set(...RIFLE_FIX); else r.quaternion.identity(); }
+  const m = st.hi ? hiMat : st.bright ? brightMat : rifleMat;
+  for (const r of rifleObjs) r.traverse(o => { if (o.isMesh) o.material = m; });
+  for (const a of axObjs) a.visible = st.axes;
+}
+function focusCrowd() { view.tx = 0; view.tz = 0; view.ty = st.n === 1 ? 1.0 : .9; $('rH').value = Math.round(view.ty * 100); }
+const zToH = z => 0.5 * Math.pow(60 / 0.5, z / 100), hToZ = h => Math.round(100 * Math.log(h / .5) / Math.log(120));   // 滑杆 0..100 ↔ 画面高度 0.5..60（对数）
+function syncZoom() { $('rZ').value = Math.max(0, Math.min(100, hToZ(view.H))); }
 function applyGray() { for (const k in mats) { const m = mats[k]; m.color.set(st.gray ? 0x8a8a8a : 0xffffff); } }
 
 let acc = 0, frames = 0, tFps = performance.now(), fps = 0, worst = 0;
 function loop() {
   requestAnimationFrame(loop); const dt = Math.min(clock.getDelta(), .1); acc += dt;
   const step = st.fps ? 1 / st.fps : 0;
-  if (!step || acc >= step) { const d = step ? acc : dt; for (const u of units) u.mixer.update(d); acc = 0; }
+  if (!st.pause && (!step || acc >= step)) { const d = step ? acc : dt; for (const u of units) u.mixer.update(d); acc = 0; }
   const t0 = performance.now(); renderer.render(scene, cam); const cpu = performance.now() - t0; worst = Math.max(worst, cpu);
   frames++; const now = performance.now();
   if (now - tFps > 500) { fps = frames * 1000 / (now - tFps); frames = 0; tFps = now; const i = renderer.info.render;
@@ -85,6 +120,9 @@ function loop() {
 async function init() {
   const [l0, l1, l2, an, r0, r1] = await Promise.all(['infantry_lod0', 'infantry_lod1', 'infantry_lod2', 'infantry_anims', 'weapon_rifle_lod0', 'weapon_rifle_lod1'].map(n => loadGlb(A + n + '.glb')));
   lods = [l0, l1, l2]; anims = an.clips; rifles = [r0, r1]; rifleMat = r0.materials[0];
+  hiMat = new THREE.MeshBasicMaterial({color: 0xff8a00});
+  brightMat = rifleMat.clone(); brightMat.emissive = new THREE.Color(0xffffff); brightMat.emissiveMap = rifleMat.map; brightMat.emissiveIntensity = 7;   // 步枪贴图最亮的颜色才 (32,39,53)，在游戏光照下几乎是黑剪影；提亮只看细节，不代表最终方案
+  syncZoom();
   for (const f of Object.keys(FAC_TEX)) tex[f] = await texLoad(FAC_TEX[f]);
   $('sClip').innerHTML = anims.map(a => `<option ${a.name === st.clip ? 'selected' : ''}>${a.name}</option>`).join('');
   window.__asset = {lods: lods.map(l => l.stats), clips: anims.map(a => [a.name, +a.duration.toFixed(2)])}; console.log(JSON.stringify(window.__asset));
@@ -99,7 +137,16 @@ $('sFps').onchange = e => { st.fps = +e.target.value; };
 $('bRifle').onclick = e => { st.rifle = !st.rifle; e.target.classList.toggle('on', st.rifle); rebuild(); };
 $('bShadow').onclick = e => { st.shadow = !st.shadow; e.target.classList.toggle('on', st.shadow); renderer.shadowMap.enabled = st.shadow; scene.traverse(o => { if (o.isMesh && o !== ground) o.castShadow = st.shadow; }); for (const k in mats) mats[k].needsUpdate = true; ground.material.needsUpdate = true; };
 $('bGray').onclick = e => { st.gray = !st.gray; e.target.classList.toggle('on', st.gray); applyGray(); };
-$('bView').onclick = () => { viewCells = viewCells === 7 ? 9 : viewCells === 9 ? 11 : 7; resize(); };
+$('bView').onclick = () => { const c = Math.round(view.H / 2.2); view.H = (c === 7 ? 9 : c === 9 ? 11 : 7) * 2.2; resize(); syncZoom(); };
+$('bFix').onclick = e => { st.fix = !st.fix; e.target.classList.toggle('on', st.fix); applyRifle(); };
+$('bHi').onclick = e => { st.hi = !st.hi; e.target.classList.toggle('on', st.hi); applyRifle(); };
+$('bBright').onclick = e => { st.bright = !st.bright; e.target.classList.toggle('on', st.bright); applyRifle(); };
+$('bAx').onclick = e => { st.axes = !st.axes; e.target.classList.toggle('on', st.axes); applyRifle(); };
+$('bPause').onclick = e => { st.pause = !st.pause; e.target.classList.toggle('on', st.pause); e.target.textContent = st.pause ? '继续' : '暂停'; };
+$('bReset').onclick = () => { Object.assign(view, {H: 7 * 2.2, yaw: 0, pitch: 55}); focusCrowd(); resize(); syncZoom(); };
+$('rH').oninput = e => { view.ty = +e.target.value / 100; resize(); };
+$('rZ').oninput = e => { view.H = zToH(+e.target.value); resize(); };
+$('rT').oninput = e => { st.pause = true; $('bPause').classList.add('on'); $('bPause').textContent = '继续'; const f = +e.target.value / 1000; for (const u of units) { const a = u.mixer._actions[0]; if (a) { a.time = f * a.getClip().duration; u.mixer.update(0); } } };
 init().catch(e => err(String(e.stack || e)));
-window.__setView = v => { viewCells = v; resize(); }; window.__st = st; window.__units = () => units; window.__rebuild = rebuild; window.__scene = scene; window.__renderer = renderer;
+window.__setView = v => { view.H = v * 2.2; resize(); }; window.__view = view; window.__applyRifle = applyRifle; window.__st = st; window.__units = () => units; window.__rebuild = rebuild; window.__scene = scene; window.__renderer = renderer;
 </script></body></html>
