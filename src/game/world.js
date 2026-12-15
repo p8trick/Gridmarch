@@ -266,7 +266,10 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const SAND = {variant: 'varied', heightScale: .6};
   const marshProp = ([cx, cz]) => { const t = hash2(cx * 3.7 + cz * 1.9, 5.3); return t < .55 ? 'standard' : t < .8 ? 'reeds' : 'deadwood'; };
   const sand = DESERT.length ? createDesertRegion(DESERT, {...SAND, seed: dSeed}) : null;
-  const marshBuild = L => createSwampRegion(SWAMP, {variant: 'standard', seed: dSeed, propVariant: marshProp, detail: L});
+  const dry = new Map();   // 沼泽和公路 / 地面可能共用材质，必须复制一份再打「不积水」标记
+  const dryMat = m => { let c = dry.get(m); if (!c) { c = m.clone(); for (const k of ['onBeforeCompile', 'customProgramCacheKey']) if (Object.prototype.hasOwnProperty.call(m, k)) c[k] = m[k]; c.userData.noPud = 1; dry.set(m, c); } return c; };
+  const marshBuild = L => { const g = createSwampRegion(SWAMP, {variant: 'standard', seed: dSeed, propVariant: marshProp, detail: L});
+    g.traverse(o => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map(dryMat) : dryMat(o.material); }); return g; };   // 1.65 沼泽本来就是水，雨天不再叠积水
   const marshLv = [SWAMP.length ? marshBuild(0) : null, null, null];   // 1.40 沼泽细节档：0 档开局建好，1 / 2 档第一次用到时再建，之后缓存（只是换哪一份挂在场景里）
   let marsh = marshLv[0];
   if (sand) { sand.name = 'desert'; scene.add(sand); }

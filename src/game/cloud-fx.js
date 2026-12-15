@@ -58,7 +58,7 @@ export const CU = {
 
 const DECL = `uniform sampler2D uCloudTex; uniform mat4 uCloudCam; uniform vec4 uCloudA, uCloudB, uCloudW, uCloudO; uniform float uCloudK;
 uniform sampler2D uAoTex; uniform vec4 uAoBox; uniform float uAoK;
-uniform vec2 uWet; float gmWater = 0.0;
+uniform vec2 uWet; uniform float uNoPud; float gmWater = 0.0;
 float gmH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gmRings(vec2 p, float cell, float t){
   vec2 g = p / cell, id = floor(g); float h = gmH(id), ph = fract(t * (1.8 + .9 * h) + h * 7.0);
@@ -108,18 +108,17 @@ const WET = `if (uWet.x > 0.0) {
   } else {
     float up = smoothstep(.75, .95, normalize((uCloudCam * vec4(normal, 0.0)).xyz).y);
     col = mix(vec3(lum), col, .92) * mix(.95, .86, up) * vec3(.93, .97, 1.04);          // 湿了：变暗，颜色更沉
-    float low = up * (1.0 - smoothstep(.07, .22, wp.y));
-    if (low > 0.0) {
-      float n = texture2D(uCloudTex, wp.xz / 9.0).r * .7 + texture2D(uCloudTex, wp.xz / 3.7 + .31).g * .3;
-      float pud = smoothstep(.668, .678, n) * low, edge = smoothstep(.645, .668, n) * low;
-      vec2 q = wp.xz + vec2(-.10, -.08);                                                // 朝光一侧偏移再取一次：得到积水内缘的高光
-      float n2 = texture2D(uCloudTex, q / 9.0).r * .7 + texture2D(uCloudTex, q / 3.7 + .31).g * .3;
-      float rim = pud * (1.0 - smoothstep(.668, .678, n2));
-      col *= 1.0 - .18 * edge;                                                          // 积水外圈的湿泥
-      float sky = smoothstep(.35, .75, texture2D(uCloudTex, wp.xz / 4.5 + .63).r);
-      col = mix(col, col * .45 + mix(vec3(.025, .045, .075), vec3(.065, .100, .150), sky), pud);   // 映着阴云：明暗不一
-      col += vec3(.065, .09, .12) * rim;
-      col += vec3(.12, .16, .21) * gmRings(wp.xz, .26, uWet.y) * pud;
+    float low = up * (1.0 - smoothstep(.07, .22, wp.y)) * (1.0 - uNoPud);
+    if (low > 0.0) {                                                                    // 积水：贴在地里，比地面深，不做凸起高光
+      float grass = smoothstep(1.12, 1.45, col.g / max(max(col.r, col.b), .001));        // 草地吸水：只有零星小洼；公路 / 泥地明显
+      float n = texture2D(uCloudTex, wp.xz / 9.0).r * .7 + texture2D(uCloudTex, wp.xz / 3.7 + .31).g * .3
+              + (texture2D(uCloudTex, wp.xz / 1.1 + .57).r - .5) * .09;                  // 细噪声把边缘打毛
+      float th = mix(.625, .735, grass);
+      float pud = smoothstep(th, th + .03, n) * low;
+      col *= 1.0 - .20 * smoothstep(th - .06, th, n) * low;                              // 外圈只是更湿一点，慢慢过渡
+      float sky = smoothstep(.38, .66, texture2D(uCloudTex, wp.xz / 2.6 + .63).r);
+      col = mix(col, col * .52 + mix(vec3(.008, .018, .036), vec3(.090, .135, .200), sky), pud);
+      col += vec3(.09, .12, .16) * gmRings(wp.xz, .26, uWet.y) * pud;
     }
     if (up > 0.0 && wp.y < .4) {                                                        // 干地上的雨点：一闪即逝的小白点
       vec2 g = wp.xz / .34, id = floor(g); float h = gmH(id), ph = fract(uWet.y * (1.6 + h) + h * 9.0), cyc = floor(uWet.y * (1.6 + h) + h * 9.0);
@@ -137,12 +136,12 @@ function sunChunk() {
   return c.slice(0, i + info.length) + '\n gmSun = directLight.color;' + c.slice(i + info.length, j) + 'directLight.color = min( directLight.color, gmSun * ( 1.0 - gmCloudOcc ) );\n  ' + c.slice(j);
 }
 
-export function injectCloud(shader, k = 1) {
+export function injectCloud(shader, k = 1, noPud = 0) {
   const f = shader.fragmentShader;
   if (!f.includes('#include <lights_fragment_begin>') || !f.includes('#include <colorspace_fragment>') || f.includes('uCloudTex')) return;   // 不受光的材质 / 已经注入过
   CU.uCloudTex.value = fields().tex;
   for (const n of ['uCloudTex', 'uCloudCam', 'uCloudA', 'uCloudB', 'uCloudW', 'uCloudO', 'uAoTex', 'uAoBox', 'uAoK', 'uWet']) shader.uniforms[n] = CU[n];
-  shader.uniforms.uCloudK = {value: k};
+  shader.uniforms.uCloudK = {value: k}; shader.uniforms.uNoPud = {value: noPud};
   shader.fragmentShader = f.replace('#include <common>', '#include <common>\n' + DECL)
     .replace('#include <lights_fragment_begin>', SHADE + '\n' + sunChunk())
     .replace('#include <colorspace_fragment>', TONE.replace('TONE_K', TONE_K.toFixed(2)) + '\n' + AO + '\n' + WET + '\n#include <colorspace_fragment>');
@@ -151,7 +150,7 @@ let installed = false;
 // 必须在任何材质第一次编译之前调用（world.js 顶层）：给所有没有自己 onBeforeCompile 的材质一个默认注入；自己覆盖了的（水面）手动 injectCloud，链着 prev 的（变灰）会自动带上
 export function installCloud() {
   if (installed) return; installed = true;
-  THREE.Material.prototype.onBeforeCompile = function (shader) { injectCloud(shader, this.userData && this.userData.cloudK != null ? this.userData.cloudK : 1); };
+  THREE.Material.prototype.onBeforeCompile = function (shader) { injectCloud(shader, this.userData && this.userData.cloudK != null ? this.userData.cloudK : 1, this.userData && this.userData.noPud ? 1 : 0); };
 }
 
 // ───────── 天气导演 ─────────
