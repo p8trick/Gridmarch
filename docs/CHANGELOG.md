@@ -420,3 +420,14 @@
 
 ## 1.67
 - 雨天积水数量约 +10%（路面与草地阈值各降一点）。
+
+## 1.68
+- 雨天平原水洼偏少：草地积水阈值 `.729 → .68`（`src/game/cloud-fx.js` WET 着色器 `th`），按噪声分布估算草地积水面积约 5% → 约 10%；公路 / 泥地阈值 `.637` 不变，沼泽 / 沙地 / 沙滩仍不积水。
+
+## 1.69
+- 新步兵模型试点（Blender + AI 产出，`gridmarch_infantry_threejs_assets.zip`），**本版不进战场**，只加素材、加载器和测试页：
+  - 素材放 `assets/infantry/`：`infantry_lod0/1/2.glb`（8389 / 4639 / 3054 三角形，26 骨骼，蒙皮）、`infantry_anims.glb`（11 个动作：idle_stand / idle_aim / walk_tactical / run_rifle / fire_stand / fire_crouch / death_default/front/back/right/headshot，30fps）、`weapon_rifle_lod0/1.glb`（步枪，原点对齐 `WeaponSocket_R`）、4 张阵营贴图（arctic=蓝 / crimson=红 / jungle=绿 / desert=黄）。
+  - `src/game/units/glb-lite.js`：自带的轻量 glb 加载器（仓库没有官方 GLTFLoader，容器也不能联网；素材格式固定，只实现用到的部分：骨骼蒙皮、线性插值动画、单张贴图）。`loadGlb(url)` / `instantiate(asset)`（每个单位独立骨骼、共用几何与材质）。
+  - 踩坑：网格挂在旋转了 90° 的 Armature 下，绑定矩阵必须用单位阵（用 mesh.matrixWorld 会让人被多转一道而拉歪）；`mixamorig:` 前缀里的冒号要换成下划线，否则动画轨道名解析不到骨骼；`skeleton.pose()` 对这种根骨骼的父节点不是 Bone 的情况会摆出躺倒的假姿势，别拿它当绑定姿势检查。
+  - `tests/infantry-glb.html`：试点页，可切 人数（1–80）/ 细节档 / 动作 / 阵营 / 动画帧率（每帧 / 30 / 15）/ 步枪 / 阴影 / 变灰 / 视距，左上角显示 FPS、绘制调用、三角形。无头浏览器（软渲染）只能验证功能，**性能数字要真机看**。
+
