@@ -112,7 +112,7 @@ const WET = `if (uWet.x > 0.0) {
     if (low > 0.0) {                                                                    // 积水：贴在地里，比地面深，不做凸起高光
       float grass = smoothstep(1.12, 1.45, col.g / max(max(col.r, col.b), .001));        // 草地吸水：只有零星小洼；公路 / 泥地明显
       float n = texture2D(uCloudTex, wp.xz / 12.0).r * .86 + texture2D(uCloudTex, wp.xz / 4.5 + .31).g * .14;   // 以大形状为主，轮廓圆润
-      float th = mix(.645, .735, grass);
+      float th = mix(.637, .729, grass);
       float sand = smoothstep(1.3, 1.7, col.r / max(col.b, .001)) * step(col.g, col.r);      // 沙地渗水快：不积水，只整片变深
       low *= (1.0 - sand) * step(gmWater, .1);                                            // 沙滩同样不积水
       float pud = smoothstep(th, th + .03, n) * low;
