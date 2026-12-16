@@ -439,3 +439,11 @@
   - 构建时对每个单位 `mixer.update(0)`，暂停时不再停在绑定姿势。
 - 接入战场时的待办：枪的修正四元数最好让 Blender 那边直接烘进枪的模型（把枪相对挂点的朝向改对），游戏里就不用带这个常量。
 
+## 1.71
+- **素材补丁 v1.1（Gemini + Blender MCP 重新导出）**：覆盖 `assets/infantry/` 下 6 个 glb（infantry_lod0/1/2、infantry_anims、weapon_rifle_lod0/1），贴图不变。枪的朝向和约 15° 偏转已烘进 `WeaponSocket_R` 的静止轴并重烘焙全部动画的挂点轨道，动画统一从 t=0 起播。**枪零偏移直接挂在 `WeaponSocket_R` 上即可**；1.70 里我从动画反推的 `RIFLE_FIX` 已删除（那只是估值）。验证：瞄准 / 开火 / 奔跑时双手握枪、枪口朝向合理。
+- 注意：`idle_stand` 和 `walk_tactical` 里枪是竖着、枪口朝上贴在右侧胸腹前（右手握枪），这是 Blender 里的设计，看着是否符合预期由他确认。
+- 新 `src/game/units/infantry-anim.js`：新步兵动作状态机。状态 idle / aim / walk / run + 单次开火（站射 / 蹲射，播完回到之前状态）+ 阵亡；状态间 0.12–0.22s 淡入淡出；`rateFor(gait, speed)` 按移动速度换算播放倍率（封顶 2.2）；阵亡按攻击者方位选片段，左侧用整体镜像（`body.scale.x` 取负）；阵亡播放加速 1.5 倍，倒地后停 0.9s、再下沉 1.1s 消失（`anim.gone`）。
+- **阵亡片段实际倒向**（和名字对不上，已按实测映射）：`death_front` 弯腰向前扑倒；`death_back` 踉跄后向前跪倒趴下（也向前）；`death_right` 向单位左侧倒；`death_headshot` 向后仰面倒；`death_default` 向前偏左翻倒后仰面。因此：正面被打 → headshot 片段（仰面后倒）；背后被打 → front / back 轮流；侧面 → right（左侧镜像）；爆炸 → default；爆头 → headshot。素材里**没有「被正面击退」的专用片段**，需要的话让 Blender 补 `death_knockback`。
+- 速度对位：战术步原速约 1.0 单位/秒、奔跑约 2.1（按游戏尺寸 ×2.07）；游戏里步兵奔跑 5.4 单位/秒，倍率封顶 2.2 后会有滑步，要更快得让 Blender 另做冲刺片段。
+- 试点页 `tests/infantry-glb.html`：新增「状态机面板」（状态 / 开火 / 六种被击中方向 / 复活 / 向前走看滑步 / 速度滑杆，显示倍率和是否封顶），「枪手动偏移」默认关（零偏移）。
+

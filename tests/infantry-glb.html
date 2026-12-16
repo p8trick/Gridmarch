@@ -13,21 +13,49 @@ canvas{position:fixed;left:0;top:0;width:100vw;height:100vh;display:block}
 #bar select,#bar button{font:inherit;padding:5px 8px;border-radius:8px;border:1px solid #4a5a70;background:#2a3648;color:#fff}
 #bar button.on{background:#3d6fb8}
 #hud{position:fixed;left:56px;top:8px;padding:6px 10px;border-radius:8px;background:rgba(18,24,34,.7);white-space:pre;font:12px/1.4 ui-monospace,Menlo,monospace}
+#gun{position:fixed;right:56px;top:8px;width:230px;padding:8px 10px;border-radius:10px;background:rgba(18,24,34,.82);backdrop-filter:blur(8px);display:none;font-size:12px}
+#gun.show{display:block}
+#gun .row{display:flex;align-items:center;gap:6px;margin:2px 0}
+#gun .row span{width:34px;color:#aab8cc}#gun .row input{flex:1;min-width:0}#gun .row b{width:44px;text-align:right;font:12px ui-monospace,Menlo,monospace}
+#gun pre{margin:6px 0 0;white-space:pre-wrap;word-break:break-all;font:11px/1.35 ui-monospace,Menlo,monospace;color:#ffd27a;user-select:all;-webkit-user-select:all}
+#sim{position:fixed;left:56px;top:78px;padding:8px 10px;border-radius:10px;background:rgba(18,24,34,.82);backdrop-filter:blur(8px);display:none;font-size:12px;max-width:330px}
+#sim.show{display:block}
+#sim .g{display:flex;flex-wrap:wrap;gap:5px;margin:3px 0}
+#sim button{font:inherit;padding:5px 8px;border-radius:8px;border:1px solid #4a5a70;background:#2a3648;color:#fff}
+#sim button.on{background:#3d6fb8}
+#sim .h{color:#aab8cc;margin-top:4px}
 #err{position:fixed;left:56px;right:56px;top:60px;color:#ff9a9a;white-space:pre-wrap}
 </style></head><body>
-<div id="hud">加载中…</div><div id="err"></div>
+<div id="hud">加载中…</div>
+<div id="sim"><div class="h">状态（带淡入淡出）</div>
+ <div class="g"><button data-s="idle">待机</button><button data-s="aim">警戒</button><button data-s="walk">行走</button><button data-s="run">奔跑</button><button data-f="0">开火</button><button data-f="1">蹲射</button></div>
+ <div class="h">被击中（攻击者在单位的…）</div>
+ <div class="g"><button data-h="0">正前</button><button data-h="90">右侧</button><button data-h="180">正后</button><button data-h="-90">左侧(镜像)</button><button data-hk="head">爆头</button><button data-hk="blast">爆炸</button><button id="sRev">复活</button></div>
+ <div class="h">移动 <label><input type="checkbox" id="sMove" checked> 向前走（看滑步）</label></div>
+ <div class="row" style="display:flex;gap:6px;align-items:center">速度<input type="range" id="sSpd" min="1" max="8" step=".1" value="5.4" style="flex:1"><b id="sSpdV" style="font:12px ui-monospace,Menlo,monospace">5.4</b></div>
+ <div id="sInfo" style="font:11px/1.4 ui-monospace,Menlo,monospace;color:#ffd27a"></div></div>
+<div id="gun"><div style="margin-bottom:4px"><b>枪对位</b>（相对 WeaponSocket_R 挂点，挂点局部坐标）</div>
+ <div class="row"><span>旋转X</span><input type="range" id="gRx" min="-180" max="180" step="1"><b id="vRx"></b></div>
+ <div class="row"><span>旋转Y</span><input type="range" id="gRy" min="-180" max="180" step="1"><b id="vRy"></b></div>
+ <div class="row"><span>旋转Z</span><input type="range" id="gRz" min="-180" max="180" step="1"><b id="vRz"></b></div>
+ <div class="row"><span>位移X</span><input type="range" id="gPx" min="-20" max="20" step=".5"><b id="vPx"></b></div>
+ <div class="row"><span>位移Y</span><input type="range" id="gPy" min="-20" max="20" step=".5"><b id="vPy"></b></div>
+ <div class="row"><span>位移Z</span><input type="range" id="gPz" min="-20" max="20" step=".5"><b id="vPz"></b></div>
+ <div style="display:flex;gap:6px;margin-top:4px"><button id="gReset">归零</button><button id="gZero">全清零</button></div>
+ <pre id="gOut"></pre></div><div id="err"></div>
 <div id="bar">
  <label>人数<select id="sN"><option>1</option><option>10</option><option selected>20</option><option>40</option><option>80</option></select></label>
  <label>细节<select id="sLod"><option value="0">LOD0 8.4k</option><option value="1">LOD1 4.6k</option><option value="2" selected>LOD2 3.1k</option></select></label>
  <label>动作<select id="sClip"></select></label>
  <label>阵营<select id="sFac"><option value="blue">蓝(arctic)</option><option value="red">红(crimson)</option><option value="green">绿(jungle)</option><option value="yellow">黄(desert)</option><option value="mix" selected>蓝红混合</option></select></label>
  <label>动画帧率<select id="sFps"><option value="0">每帧</option><option value="30">30</option><option value="15" selected>15</option></select></label>
- <button id="bRifle" class="on">步枪</button><button id="bFix" class="on">枪姿态修正</button><button id="bHi">枪高亮</button><button id="bBright">枪提亮</button><button id="bAx">挂点轴</button><button id="bPause">暂停</button><button id="bReset">复位镜头</button>
+ <button id="bRifle" class="on">步枪</button><button id="bFix">枪手动偏移</button><button id="bGun">枪对位面板</button><button id="bSim">状态机面板</button><button id="bHi">枪高亮</button><button id="bBright">枪提亮</button><button id="bAx">挂点轴</button><button id="bPause">暂停</button><button id="bReset">复位镜头</button>
  <label>缩放<input id="rZ" type="range" min="0" max="100" value="60" style="width:90px"></label><label>高度<input id="rH" type="range" min="0" max="250" value="90" style="width:70px"></label><label>时间<input id="rT" type="range" min="0" max="1000" value="0" style="width:90px"></label><button id="bShadow" class="on">阴影</button><button id="bGray">变灰</button><button id="bView">视距 7/9/11</button>
 </div>
 <script type="module">
 import * as THREE from 'three';
 import {loadGlb, instantiate} from '../src/game/units/glb-lite.js';
+import {InfantryAnimator, rateFor, GAIT_REF, MAX_RATE, pickDeath} from '../src/game/units/infantry-anim.js';
 const $ = id => document.getElementById(id), err = m => { $('err').textContent += m + '\n'; };
 addEventListener('error', e => err(e.message)); addEventListener('unhandledrejection', e => err(String(e.reason && e.reason.stack || e.reason)));
 const A = '../assets/infantry/', HEIGHT = 2.34;   // 目标身高：旧步兵 1.8 × 1.3（CLS_DEFAULT.inf）
@@ -66,7 +94,7 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshSta
 const grid = new THREE.GridHelper(80, 40, 0x000000, 0x000000); grid.material.opacity = .18; grid.material.transparent = true; grid.position.y = .01; scene.add(grid);
 
 let lods, anims, rifles, mats = {}, units = [], clock = new THREE.Clock();
-const st = {fix: true, hi: false, bright: false, axes: false, pause: false, n: 20, lod: 2, clip: 'idle_stand', fac: 'mix', fps: 15, rifle: true, shadow: true, gray: false};
+const st = {fix: false, hi: false, bright: false, axes: false, pause: false, n: 20, lod: 2, clip: 'idle_stand', fac: 'mix', fps: 15, rifle: true, shadow: true, gray: false};
 function facMat(fac, lod) {   // 每个（阵营 × 细节档）一份材质，所有单位共用 → 同材质的单位 GPU 状态不切换
   const k = fac + lod; if (mats[k]) return mats[k];
   const m = lods[lod].materials[0].clone(); m.map = tex[fac]; m.userData.base = new THREE.Color(0xffffff); return mats[k] = m;
@@ -85,19 +113,28 @@ function build() {
     if (st.rifle) { const r = rifles[st.lod === 0 ? 0 : 1].scene.clone(true); r.traverse(o => { if (o.isMesh) { o.material = rifleMat; o.castShadow = st.shadow; } }); const sock = body.getObjectByName('WeaponSocket_R'); (sock || body).add(r); rifleObjs.push(r); const ax = new THREE.AxesHelper(.25); ax.material.depthTest = false; ax.renderOrder = 9; ax.visible = st.axes; (sock || body).add(ax); axObjs.push(ax); if (!sock) err('找不到 WeaponSocket_R'); }
     const c = i % cols, r = Math.floor(i / cols), rows = Math.ceil(n / cols);
     root.position.set((c - (cols - 1) / 2) * pitchU, 0, (r - (rows - 1) / 2) * pitchU); root.rotation.y = Math.PI * .15;
-    const mixer = new THREE.AnimationMixer(body), clip = anims.find(a => a.name === st.clip); const act = mixer.clipAction(clip); act.time = (i * .37) % clip.duration; act.play();
-    if (clip.name.startsWith('death')) { act.setLoop(THREE.LoopOnce); act.clampWhenFinished = true; }
-    mixer.update(0); scene.add(root); units.push({root, body, mixer, fac});   // update(0)：立刻摆到动作的当前时间（暂停时也不会停在绑定姿势上）
+    const anim = new InfantryAnimator(body, anims), mixer = anim.mixer, clip = anims.find(a => a.name === st.clip); const act = anim.play(st.clip, {fade: 0, loop: !st.clip.startsWith('death')}); act.time = (i * .37) % clip.duration;
+    mixer.update(0); scene.add(root); units.push({root, body, mixer, anim, fac, p0: root.position.clone(), dist: 0});   // update(0)：立刻摆到动作的当前时间（暂停时也不会停在绑定姿势上）
   }
   applyGray(); applyRifle(); focusCrowd();
 }
 let rifleMat, hiMat, brightMat;
-// 步枪相对挂点的修正旋转：素材说「原点对齐挂点、不用旋转」，但直接挂上去枪是竖着的。这里用动画本身反推：
-// 在 idle_aim / fire_stand / idle_stand / walk / run 里，「持枪手 → 托枪手」的方向在挂点局部坐标里几乎不变（约 (.55,-.78,.30)），
-// 而世界朝上在挂点局部里约为 (-.14,.26,.95)——枪管（+Z）对齐前者、枪背（+Y）对齐后者，得到下面这个四元数。
-const RIFLE_FIX = [0.5472, 0.1999, 0.1864, 0.7912];
+function gunUi() {
+  const ids = ['Rx', 'Ry', 'Rz', 'Px', 'Py', 'Pz'], v = [...gun.rot, ...gun.pos];
+  ids.forEach((k, i) => { const el = $('g' + k); if (document.activeElement !== el) el.value = v[i]; $('v' + k).textContent = (+v[i]).toFixed(1); });
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(gun.rot[0] * D2R, gun.rot[1] * D2R, gun.rot[2] * D2R, 'XYZ'));
+  $('gOut').textContent = st.fix ? `rifle.quaternion = [${q.toArray().map(x => x.toFixed(4)).join(', ')}]\nrifle.position(米) = [${gun.pos.map(x => (x / 100).toFixed(3)).join(', ')}]\neuler(度,XYZ) = [${gun.rot.map(x => x.toFixed(1)).join(', ')}]` : '（手动偏移关闭：枪零偏移直接挂在 WeaponSocket_R 上）';
+}
+// 1.71 起素材（补丁 v1.1）已把枪的朝向和偏转烘进 WeaponSocket_R 的静止轴与动画轨道，枪零偏移直接挂。
+// 下面的「枪对位」面板只当手动检查 / 兜底用，默认关闭（关 = 零偏移）。
+const D2R = Math.PI / 180;
+const gun = {rot: [0, 0, 0], pos: [0, 0, 0]};   // 度 / 厘米（枪模型未缩放时的单位；整体 ×2.07 才是世界尺寸）
 function applyRifle() {
-  for (const r of rifleObjs) { if (st.fix) r.quaternion.set(...RIFLE_FIX); else r.quaternion.identity(); }
+  for (const r of rifleObjs) {
+    if (st.fix) { r.quaternion.setFromEuler(new THREE.Euler(gun.rot[0] * D2R, gun.rot[1] * D2R, gun.rot[2] * D2R, 'XYZ')); r.position.set(gun.pos[0] / 100, gun.pos[1] / 100, gun.pos[2] / 100); }
+    else { r.quaternion.identity(); r.position.set(0, 0, 0); }
+  }
+  gunUi();
   const m = st.hi ? hiMat : st.bright ? brightMat : rifleMat;
   for (const r of rifleObjs) r.traverse(o => { if (o.isMesh) o.material = m; });
   for (const a of axObjs) a.visible = st.axes;
@@ -107,11 +144,14 @@ const zToH = z => 0.5 * Math.pow(60 / 0.5, z / 100), hToZ = h => Math.round(100 
 function syncZoom() { $('rZ').value = Math.max(0, Math.min(100, hToZ(view.H))); }
 function applyGray() { for (const k in mats) { const m = mats[k]; m.color.set(st.gray ? 0x8a8a8a : 0xffffff); } }
 
+const sim = {state: 'idle', move: true, spd: 5.4};
 let acc = 0, frames = 0, tFps = performance.now(), fps = 0, worst = 0;
 function loop() {
   requestAnimationFrame(loop); const dt = Math.min(clock.getDelta(), .1); acc += dt;
   const step = st.fps ? 1 / st.fps : 0;
-  if (!st.pause && (!step || acc >= step)) { const d = step ? acc : dt; for (const u of units) u.mixer.update(d); acc = 0; }
+  if (!st.pause && (!step || acc >= step)) { const d = step ? acc : dt; for (const u of units) { u.anim.update(d); if (u.anim.gone) u.root.visible = false; } acc = 0; }
+  if (!st.pause && sim.move && (sim.state === 'walk' || sim.state === 'run')) for (const u of units) { if (u.anim.dead) continue;
+    u.dist += sim.spd * dt; if (u.dist > 9) u.dist -= 18; const ry = u.root.rotation.y; u.root.position.set(u.p0.x + Math.sin(ry) * u.dist, 0, u.p0.z + Math.cos(ry) * u.dist); }
   const t0 = performance.now(); renderer.render(scene, cam); const cpu = performance.now() - t0; worst = Math.max(worst, cpu);
   frames++; const now = performance.now();
   if (now - tFps > 500) { fps = frames * 1000 / (now - tFps); frames = 0; tFps = now; const i = renderer.info.render;
@@ -138,6 +178,29 @@ $('bRifle').onclick = e => { st.rifle = !st.rifle; e.target.classList.toggle('on
 $('bShadow').onclick = e => { st.shadow = !st.shadow; e.target.classList.toggle('on', st.shadow); renderer.shadowMap.enabled = st.shadow; scene.traverse(o => { if (o.isMesh && o !== ground) o.castShadow = st.shadow; }); for (const k in mats) mats[k].needsUpdate = true; ground.material.needsUpdate = true; };
 $('bGray').onclick = e => { st.gray = !st.gray; e.target.classList.toggle('on', st.gray); applyGray(); };
 $('bView').onclick = () => { const c = Math.round(view.H / 2.2); view.H = (c === 7 ? 9 : c === 9 ? 11 : 7) * 2.2; resize(); syncZoom(); };
+$('bSim').onclick = e => { $('sim').classList.toggle('show'); e.target.classList.toggle('on', $('sim').classList.contains('show')); };
+function simState(s) {
+  sim.state = s; st.pause = false; $('bPause').classList.remove('on'); $('bPause').textContent = '暂停';
+  const rate = s === 'walk' || s === 'run' ? rateFor(s, sim.spd) : 1;
+  for (const u of units) { if (u.anim.dead) continue; u.anim.setState(s, {rate}); }
+  document.querySelectorAll('#sim [data-s]').forEach(b => b.classList.toggle('on', b.dataset.s === s)); simInfo();
+}
+function simInfo() { const g = sim.state === 'walk' || sim.state === 'run'; $('sInfo').textContent = g ? `步态 ${sim.state}：目标速度 ${sim.spd.toFixed(1)} 单位/秒，片段原速 ${GAIT_REF[sim.state].toFixed(2)}\n播放倍率 ${rateFor(sim.state, sim.spd).toFixed(2)}（封顶 ${MAX_RATE}）${sim.spd / GAIT_REF[sim.state] > MAX_RATE ? '  → 封顶，会有滑步' : ''}` : '游戏里步兵奔跑速度 5.4 单位/秒'; }
+document.querySelectorAll('#sim [data-s]').forEach(b => b.onclick = () => simState(b.dataset.s));
+document.querySelectorAll('#sim [data-f]').forEach(b => b.onclick = () => { st.pause = false; for (const u of units) u.anim.fire({crouch: b.dataset.f === '1'}); });
+function simHit(deg, kind) {
+  st.pause = false; const seed = (Math.random() * 2) | 0; for (const u of units) u.anim.die(deg, kind, seed);
+  const p = pickDeath(deg, kind, seed); $('sInfo').textContent = `阵亡片段：${p.clip}${p.mirror ? '（左右镜像）' : ''}\n攻击者方位 ${kind === 'normal' ? deg + '°' : kind}；倒地后停 0.9 秒再下沉消失（背后被打时两种倒法随机）`;
+}
+document.querySelectorAll('#sim [data-h]').forEach(b => b.onclick = () => simHit(+b.dataset.h, 'normal'));
+document.querySelectorAll('#sim [data-hk]').forEach(b => b.onclick = () => simHit(0, b.dataset.hk));
+$('sRev').onclick = () => { rebuild(); simState(sim.state); };
+$('sMove').onchange = e => { sim.move = e.target.checked; if (!sim.move) for (const u of units) { u.root.position.copy(u.p0); u.dist = 0; } };
+$('sSpd').oninput = e => { sim.spd = +e.target.value; $('sSpdV').textContent = sim.spd.toFixed(1); if (sim.state === 'walk' || sim.state === 'run') simState(sim.state); else simInfo(); };
+$('bGun').onclick = e => { $('gun').classList.toggle('show'); e.target.classList.toggle('on', $('gun').classList.contains('show')); gunUi(); };
+['Rx', 'Ry', 'Rz', 'Px', 'Py', 'Pz'].forEach((k, i) => { $('g' + k).oninput = e => { (i < 3 ? gun.rot : gun.pos)[i % 3] = +e.target.value; st.fix = true; $('bFix').classList.add('on'); applyRifle(); }; });
+$('gReset').onclick = () => { gun.rot = [0, 0, 0]; gun.pos = [0, 0, 0]; applyRifle(); };
+$('gZero').onclick = () => { gun.rot = [0, 0, 0]; gun.pos = [0, 0, 0]; st.fix = true; $('bFix').classList.add('on'); applyRifle(); };
 $('bFix').onclick = e => { st.fix = !st.fix; e.target.classList.toggle('on', st.fix); applyRifle(); };
 $('bHi').onclick = e => { st.hi = !st.hi; e.target.classList.toggle('on', st.hi); applyRifle(); };
 $('bBright').onclick = e => { st.bright = !st.bright; e.target.classList.toggle('on', st.bright); applyRifle(); };
@@ -146,7 +209,7 @@ $('bPause').onclick = e => { st.pause = !st.pause; e.target.classList.toggle('on
 $('bReset').onclick = () => { Object.assign(view, {H: 7 * 2.2, yaw: 0, pitch: 55}); focusCrowd(); resize(); syncZoom(); };
 $('rH').oninput = e => { view.ty = +e.target.value / 100; resize(); };
 $('rZ').oninput = e => { view.H = zToH(+e.target.value); resize(); };
-$('rT').oninput = e => { st.pause = true; $('bPause').classList.add('on'); $('bPause').textContent = '继续'; const f = +e.target.value / 1000; for (const u of units) { const a = u.mixer._actions[0]; if (a) { a.time = f * a.getClip().duration; u.mixer.update(0); } } };
+$('rT').oninput = e => { st.pause = true; $('bPause').classList.add('on'); $('bPause').textContent = '继续'; const f = +e.target.value / 1000; for (const u of units) { const a = u.anim.cur; if (a) { a.time = f * a.getClip().duration; u.mixer.update(0); } } };
 init().catch(e => err(String(e.stack || e)));
 window.__setView = v => { view.H = v * 2.2; resize(); }; window.__view = view; window.__applyRifle = applyRifle; window.__st = st; window.__units = () => units; window.__rebuild = rebuild; window.__scene = scene; window.__renderer = renderer;
 </script></body></html>
