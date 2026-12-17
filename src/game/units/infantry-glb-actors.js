@@ -11,11 +11,13 @@ import {patchGray, setMatGray} from '../../art/gray.js';
 
 const BASE = new URL('../../../assets/infantry/', import.meta.url).href;
 const TEAM_TEX = {blue: 'arctic', red: 'crimson', green: 'jungle', yellow: 'desert'};
-// 素材原生 2.34 高 = 「战棋比例」（旧步兵 4.21 × 0.4275 × 1.3）。但战场默认是「原始比例」（旧步兵 4.21 × 0.4275 = 1.8 高，和坦克长 1.83 成比例），
-// holder 的缩放 0.4275 又是按旧模型定的，所以新模型要再乘 GLB_SCALE = 4.21/2.34 ≈ 1.8，在默认比例下才和旧步兵一样高；战棋比例（×1.3）下自然是 2.34。
-const GLB_SCALE = 1.8;
-// 供 world.js 换算脚步节奏（见 infantry-anim.js 的 GAIT_REF）：world 用「片段速度 × holder 缩放」当原速，这里的速度是 holder 局部单位，所以要乘 GLB_SCALE
-const CLIP_INFO = {walk: {duration: 1.1333, speed: 1.13 * GLB_SCALE}, run: {duration: 0.5, speed: 5.38 * GLB_SCALE}};
+// 尺度（素材 v1.5 起统一）：Blender 1 单位 = 游戏 1 个世界单位，步兵 1.8 高。
+// 但战场里每个单位的 holder 都带一层 0.4275 的缩放（旧模型步兵 4.21 高 × 0.4275 = 1.8），新模型要先乘 1/0.4275 = 4.21/1.8 抵消它，量出来才是 1.8；
+// 战棋比例模式（holder 再 ×1.3）下自然是 2.34。以后所有新模型（坦克等）都按这个口径做、都用这个常数。
+const GLB_SCALE = 4.21 / 1.8;
+// 供 world.js 换算脚步节奏：world 用「片段速度 × holder 缩放」当原速，这里的速度是 holder 局部单位，所以 = 素材速度 × GLB_SCALE。
+// 素材速度（v1.5，1.8 高尺度）：战术步 ≈ 0.87，冲刺 ≈ 4.14（游戏里步兵奔跑 5.4 世界单位/秒 → 倍率约 1.3）
+const CLIP_INFO = {walk: {duration: 1.1333, speed: 0.87 * GLB_SCALE}, run: {duration: 0.5, speed: 4.14 * GLB_SCALE}};
 const DEATH_RATE = 1.8, DEATH_HOLD = .3;   // 阵亡加速 1.8 倍（原片 2.8–3.8 秒 → 约 1.6–2.1 秒）；倒地后停 0.3 秒再由 world 缩小消失
 
 let T = null, loading = null, enabled = true;
@@ -144,10 +146,26 @@ function applyLevel(a) {
   a._rifles.forEach((r, i) => { r.visible = i === level; });   // 步枪三档和身体三档一一对应（v1.4 起有 weapon_rifle_lod2）
   a.tris = T.tris[level] + T.rifleTris[level];
 }
-export function setGlbLod(l) { level = l; for (const a of all) applyLevel(a); }
+// 游戏的细节档是 0..3（视距 <6 / 6~8 / 8~10 / ≥10 格）；新步兵只分 3 档：超过 8 格（含 9、11 视距、手动最低）一律 LOD2
+export function setGlbLod(l) { level = Math.min(2, l); for (const a of all) applyLevel(a); }
 export function releaseGlbActor(actor) {
   if (actor.released) return;
   actor.released = true; actor.root.removeFromParent(); actor.unit.visible = false; actor.unit.userData.gray = 0; (pool[actor.key] ||= []).push(actor);
 }
 export const glbTriCount = () => all.reduce((n, a) => n + (!a.released && a.root.visible ? a.tris : 0), 0);
 export const glbPoolSizes = () => Object.fromEntries(Object.entries(pool).map(([k, v]) => [k, v.length]));
+
+// 兵工厂转台 / 长按详细面板的特写：LOD0 + 步枪 LOD0，持枪警戒的待机动画（骨骼动画靠自己的 onBeforeRender 推进，不用展示界面配合）。
+// 返回的 Group 带着占位包围盒（蒙皮网格的 boundingBox 置空，同战场里的做法），unit-models.js 会按 Box3 自己缩放、落地、居中。
+export function createGlbInfantryPreview(team) {
+  const body = instantiate(T.lods[0]); let sm = null; body.traverse(o => { if (!sm && o.isSkinnedMesh) sm = o; });
+  sm.material = T.teamMat[team] || T.teamMat.blue; sm.frustumCulled = false; sm.boundingBox = new THREE.Box3();
+  const sock = body.getObjectByName('WeaponSocket_R') || body, r = T.rifles[0].scene.clone(true);
+  r.traverse(x => { if (x.isMesh) { x.material = T.rifles[0].materials[0]; x.frustumCulled = false; } }); sock.add(r);
+  const root = new THREE.Group(); root.name = 'InfantryGLB_preview'; root.add(body);
+  const bounds = new THREE.Mesh(new THREE.BoxGeometry(T.size.x, T.size.y, T.size.z), new THREE.MeshBasicMaterial({visible: false})); bounds.visible = false; bounds.position.copy(T.ctr); root.add(bounds);
+  const anim = new InfantryAnimator(body, T.clips); anim.setState('aim', {fade: 0}); anim.mixer.update(.6);
+  let last = 0; const prev = sm.onBeforeRender;
+  sm.onBeforeRender = function (...a) { const now = performance.now() / 1000; if (last) anim.update(Math.min(.1, now - last)); last = now; if (prev) prev.apply(this, a); };
+  return root;
+}

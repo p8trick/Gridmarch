@@ -4,9 +4,9 @@ import * as THREE from 'three';
 
 export const CLIPS = {idle: 'idle_stand', aim: 'idle_aim', walk: 'walk_tactical', jog: 'run_rifle', run: 'sprint_rifle', fire: 'fire_stand', fireCrouch: 'fire_crouch'};
 
-// 各步态在「播放倍率 1」下的移动速度（世界单位/秒）。素材 v1.3 起原生就是游戏尺寸（身高 2.34），Blender 实测：
-// walk_tactical ≈ 1.13、run_rifle（慢跑）≈ 3.27、sprint_rifle（冲刺）≈ 5.36–5.40——冲刺正好对上游戏里步兵奔跑 5.4 单位/秒，倍率约 1.0 不滑步。
-export const GAIT_REF = {walk: 1.13, jog: 3.27, run: 5.38};
+// 各步态在「播放倍率 1」下的移动速度（世界单位/秒，素材 v1.5 的 1.8 高尺度）：战术步 ≈ 0.87、慢跑 ≈ 2.5、冲刺 ≈ 4.14
+// （v1.3 的 2.34 高尺度下是 1.13 / 3.27 / 5.38，缩放 ×0.769 后同比变小）。游戏里步兵奔跑 5.4 单位/秒 → 冲刺倍率约 1.3。
+export const GAIT_REF = {walk: 0.87, jog: 2.51, run: 4.14};
 export const MAX_RATE = 3;
 export const rateFor = (gait, speed) => Math.min(MAX_RATE, Math.max(.3, speed / GAIT_REF[gait]));
 

@@ -1,5 +1,6 @@
 # 新步兵模型（Blender 蒙皮，1.72）冒烟测试（需要 Playwright + 无头 Chromium，先 python3 -m http.server 8099 放后台）：
 # 1) 默认：普通步兵用新模型（actor.glb），反坦克兵仍是旧实例批；&glb=0 时全是旧模型。
+# 1b) 细节档：游戏的 0..3 档映射到新步兵 3 档（2、3 档都是 LOD2）；兵工厂 / 详细面板的步兵特写用新模型。
 # 2) 蓝步兵打死红步兵：声音顺序 mg → hitl → poof；被打的单位走新阵亡动画后消失（单位列表里没了、actor 回了空闲池）；攻击者行动后变灰；全程无报错。
 from playwright.sync_api import sync_playwright
 URL = 'http://localhost:8099/index.html?go=battle&seed=7&units=1&idle=0'
@@ -14,6 +15,10 @@ with sync_playwright() as p:
     pg.goto(URL); ready(); pg.wait_for_timeout(800); k1 = kinds()
     assert any(x.endswith(':glb') for x in k1), ('默认应有新模型步兵', k1)
     assert all(x.endswith(':old') for x in k1 if x.startswith('at:')), ('反坦克兵应仍是旧模型', k1)
+    lv = pg.evaluate('''()=>{const w=window.battle.world,a=w.units.find(u=>u.actors&&u.actors[0].glb).actors[0],r={};for(const L of [0,1,2,3]){w.setUnitLod(L);r[L]=a._meshes.map(m=>m.visible?1:0).join('')+'/'+a._rifles.map(m=>m.visible?1:0).join('')}w.setUnitLod(0);return r}''')
+    assert lv == {'0': '100/100', '1': '010/010', '2': '001/001', '3': '001/001'}, ('新步兵只分 3 档：第 2、3 档（视距 >8 格）都用 LOD2', lv)
+    sk = pg.evaluate('''()=>import('/src/battle/unit-models.js').then(m=>{let n=0;m.getUnitModel(window.battle.THREE,'inf','blue').holder.traverse(o=>{if(o.isSkinnedMesh)n++});return n})''')
+    assert sk == 1, ('兵工厂 / 详细面板里的步兵应是新模型（带蒙皮）', sk)
     scr = lambda ex, ey: pg.evaluate('''([ex,ey])=>{const B=window.battle,[cx,cz]=B.toWorld([ex,ey]),v=new B.THREE.Vector3(cx*2,B.world.surfaceY(cx,cz),cz*2).project(B.cam.cam);
         const cv=document.querySelector("#battle canvas").getBoundingClientRect();return [cv.left+(v.x+1)/2*cv.width, cv.top+(1-v.y)/2*cv.height]}''', [ex, ey])
     def center(ex, ey):
