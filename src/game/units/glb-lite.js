@@ -124,3 +124,10 @@ export function instantiate(asset) {
   });
   return dst;
 }
+
+// 阵营贴图（独立 png，平涂调色板：最近邻采样、不生成 mipmap、不翻转）
+export async function loadTexture(url) {
+  const res = await fetch(url); if (!res.ok) throw new Error('glb-lite：贴图加载失败 ' + url);
+  const bmp = await createImageBitmap(await res.blob(), {imageOrientation: 'none', premultiplyAlpha: 'none'});
+  const tex = new THREE.Texture(bmp); tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.needsUpdate = true; return tex;
+}

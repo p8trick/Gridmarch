@@ -916,6 +916,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     else if (a.spec.k === 'tank' || a.spec.k === 'art') { let yaw = ang - a.yaw; yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw)); if (a.spec.type === 'mlrs') { const lim = 95 * Math.PI / 180; if (Math.abs(yaw) > lim) { const ex = yaw - Math.sign(yaw) * lim; a.yaw += ex; yaw -= ex; syncUnit(a); } }   // 1.17 火箭车炮箱只能转 ±100°，目标在更偏的方向时车体先转过去
       a.model.setAim(yaw * 180 / Math.PI, a.spec.k === 'art' ? state.artElev : 2); a.aimLock = true; a.fireQ = (a.fireQ | 0) + 1; a.fireSnd = snd || null; }
     else if (onFire && snd) onFire(snd, .05);
+    t.hitFrom = {x: a.x, z: a.z, kind: a.actors ? 'normal' : 'blast'};   // 1.72 新步兵按攻击者方位选阵亡动画：步兵开枪 = 普通，坦克 / 火炮 = 爆炸
     a.atk = {t: 0, onDone, tgt: t};
   }
   // 单位被打掉：animate 为真时缩小消失（.5 秒），否则直接移除
@@ -928,7 +929,15 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
   function removeUnit(id, animate = true) {
     const u = unitById(id); if (!u) return;
-    if (animate) { u.dying = {t: 0}; u.path = null; if (u.hpBadge) u.hpBadge.visible = false; } else disposeUnit(u);
+    if (animate) {
+      u.dying = {t: 0, lead: 0}; u.path = null; if (u.hpBadge) u.hpBadge.visible = false;
+      const a0 = u.actors && u.actors[0];
+      if (a0 && a0.die) {   // 1.72 新步兵：先按被打的方位播阵亡动画（lead = 播完 + 停顿的秒数），之后才缩小消失
+        const h = u.hitFrom; let rel = 0, kind = 'blast';
+        if (h) { rel = (u.yaw - Math.atan2(h.x - u.x, h.z - u.z)) * 180 / Math.PI; kind = h.kind; }
+        for (const a of u.actors) u.dying.lead = Math.max(u.dying.lead, a.die(rel, kind));
+      }
+    } else disposeUnit(u);
   }
   // 1.21 步兵邻格有敌军：站立瞄准、朝向敌人（敌人没了 / 自己走了恢复平时姿势）；cell = 敌人所在的世界格或 null
   function setThreat(id, cell) {
@@ -1094,7 +1103,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     { const done = [], gone = [];
       for (const u of units) {
         if (u.atk) { u.atk.t += dt; moving = true; if ((u.atk.t > .45 && !u.fireBusy && (!u.atk.shell || (u.atk.landAt !== undefined && u.atk.t - u.atk.landAt > .22))) || u.atk.t > (u.atk.salvo ? 12 : 5)) done.push(u); }
-        if (u.dying) { u.dying.t += dt; moving = true; const k = Math.min(1, u.dying.t / .5); u.holder.scale.setScalar(Math.max(.001, u.baseScale * (1 - k * k))); if (k >= 1) gone.push(u); }
+        if (u.dying) { u.dying.t += dt; moving = true; const k = Math.min(1, Math.max(0, u.dying.t - (u.dying.lead || 0)) / .5); u.holder.scale.setScalar(Math.max(.001, u.baseScale * (1 - k * k))); if (k >= 1) gone.push(u); }
       }
       for (const u of done) { if (u.actors) for (const a of u.actors) a.setMode(restMode(u)); if (!(u.model && u.model._aim)) u.aimLock = false; /* 1.23 坦克 / 侦察车 / 自行火炮：攻击完保持炮口朝向，目标歼灭才由 releaseAim 回正 */ const cb = u.atk.onDone; u.atk = null; cb(); }
       for (const u of gone) disposeUnit(u);
@@ -1255,6 +1264,10 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       if (u.grayT > 0) { if (u.idleOn) { neutralize(u); u.idleOn = false; } continue; }   // 已行动：静止
       u.idleOn = true; const s = u.baseScale, y0 = u.baseY;
       if (k === 'inf') {
+        if (u.actors[0].glb) {   // 1.72 新步兵：待机 / 警戒动作由骨骼动画负责，holder 只管位置和朝向
+          for (const a of u.actors) a.idleTick(t);
+          h.scale.set(s, s, s); h.rotation.z = 0; h.rotation.y = u.yaw; h.position.y = y0; continue;
+        }
         const alert = !!u.threat;
         let sy = 1 + (alert ? .012 : .022) * Math.sin(t * 2.6 + ph), yawOff = 0, rz = .02 * Math.sin(t * 1.1 + ph);   // 呼吸（胸口起伏）
         if (!alert) {

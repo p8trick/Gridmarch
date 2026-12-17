@@ -2,13 +2,12 @@
 // 只管骨骼动画本身；朝向、位置、占领、装卸载等仍由游戏自己的逻辑决定。试点页和以后的战场共用这一份。
 import * as THREE from 'three';
 
-export const CLIPS = {idle: 'idle_stand', aim: 'idle_aim', walk: 'walk_tactical', run: 'run_rifle', fire: 'fire_stand', fireCrouch: 'fire_crouch'};
+export const CLIPS = {idle: 'idle_stand', aim: 'idle_aim', walk: 'walk_tactical', jog: 'run_rifle', run: 'sprint_rifle', fire: 'fire_stand', fireCrouch: 'fire_crouch'};
 
-// 各步态在「模型原速（播放倍率 1）」下的移动速度，世界单位/秒。
-// 实测（素材原始尺寸，身高 1.13m）：战术步足迹范围 0.27m / 周期 1.13s ≈ 0.48 m/s；奔跑 0.35m / 0.70s ≈ 1.0 m/s；放大到游戏尺寸（×2.07）。
-// 游戏里步兵奔跑 5.4 单位/秒，比奔跑片段原速（约 2.1）快得多：倍率封顶 MAX_RATE，超出的部分会有一点滑步，要更快得让 Blender 另做冲刺片段。
-export const GAIT_REF = {walk: 0.48 * 2.07, run: 1.0 * 2.07};
-export const MAX_RATE = 2.2;
+// 各步态在「播放倍率 1」下的移动速度（世界单位/秒）。素材 v1.3 起原生就是游戏尺寸（身高 2.34），Blender 实测：
+// walk_tactical ≈ 1.13、run_rifle（慢跑）≈ 3.27、sprint_rifle（冲刺）≈ 5.36–5.40——冲刺正好对上游戏里步兵奔跑 5.4 单位/秒，倍率约 1.0 不滑步。
+export const GAIT_REF = {walk: 1.13, jog: 3.27, run: 5.38};
+export const MAX_RATE = 3;
 export const rateFor = (gait, speed) => Math.min(MAX_RATE, Math.max(.3, speed / GAIT_REF[gait]));
 
 // 阵亡片段选择。relDeg：攻击者所在方向相对被击中单位朝向的角度（度）：0 = 正前方，+90 = 单位右手边，±180 = 正后方，-90 = 左手边。
@@ -16,11 +15,11 @@ export const rateFor = (gait, speed) => Math.min(MAX_RATE, Math.max(.3, speed / 
 //   death_front    弯腰捂着往前扑倒（脸朝下）      death_back   踉跄几步后向前跪倒趴下（也是向前）
 //   death_right    向单位左侧倒（被「右侧」打来）    death_headshot  向后仰面倒下（略偏右）
 //   death_default  向前偏左翻倒，最后仰面（通用，用作爆炸）
-// 所以：正面被打 → 仰面向后倒（headshot 片段，素材里目前没有「被正面击退」的专用片段，要的话让 Blender 补一个 death_knockback）；
+// v1.3 补了 death_backward（笔直向后仰倒，枪不脱手）：正面被打用它；
 // 背后被打 → 向前扑倒（front / back 两个片段按 seed 轮流，避免一排人同样倒法）；侧面 → death_right（左侧用整体镜像）。
 // mirror：body.scale.x 取负得到左右镜像，素材里没有 death_left。
 export const DEATH_MAP = {
-  front: [{clip: 'death_headshot'}], back: [{clip: 'death_front'}, {clip: 'death_back'}],
+  front: [{clip: 'death_backward'}], back: [{clip: 'death_front'}, {clip: 'death_back'}],
   right: [{clip: 'death_right'}], left: [{clip: 'death_right', mirror: true}],
 };
 export function pickDeath(relDeg, kind = 'normal', seed = 0) {

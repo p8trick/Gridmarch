@@ -10,6 +10,7 @@ import {createInfantryFire} from '../../art/units/infantry/infantry-fire.js';
 import {prepareAntiTankPerformance, createPerformanceAntiTank, createPerformanceAntiTankFire} from '../../art/units/infantry/anti-tank-performance.js';
 import {createAntiTankBatch} from '../../art/units/infantry/anti-tank-batch.js';
 import {setUnitLod} from '../../art/units/infantry/infantry-lod.js';
+import {glbInfantryReady, createGlbInfantryActor, releaseGlbActor, setGlbLod, glbTriCount} from './infantry-glb-actors.js';   // 1.72 新步兵（Blender 蒙皮模型），素材加载好且开关打开时 basic 步兵走它
 
 const CAPACITY = 80;   // 每类最多同屏 80 个（0.88：每方单位上限 40 × 两方，最坏情况全是同一类步兵；批的容量超出会抛 'Capacity exceeded'，0.87 及以前是 24，造到约 20 个步兵就红色横幅报错）
 const batches = {}, actors = [], pool = {}; let sceneRef = null, prepared = false;   // pool：被拿掉的单位的 actor 留着复用（见 releaseInfantryActor）
@@ -27,7 +28,7 @@ const batchFor = kind => {
 const shown = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
 // 1.35 细节等级：全体步兵（含空闲池里的）一起切；新造的单位先按 0 级加进批（批要求同一批的单位资源一致），再切到当前等级
 let lodLevel = 0;
-export function setInfantryLod(level) { if (level === lodLevel) return; lodLevel = level; for (const a of actors) setUnitLod(a.unit, a.key.startsWith('at') ? 'at' : 'basic', level); }
+export function setInfantryLod(level) { if (level === lodLevel) return; lodLevel = level; setGlbLod(level); for (const a of actors) setUnitLod(a.unit, a.key.startsWith('at') ? 'at' : 'basic', level); }
 export const infantryLod = () => lodLevel;
 export function syncInfantryBatches() {
   for (const a of actors) { if (a.released) { a.unit.visible = false; continue; } a.root.updateWorldMatrix(true, false); a.root.matrixWorld.decompose(a.unit.position, a.unit.quaternion, a.unit.scale); a.unit.visible = shown(a.root); }
@@ -35,18 +36,20 @@ export function syncInfantryBatches() {
 }
 
 // 步兵不在场景图里（实例批量绘制），世界统计的三角形要单独加上：每个可见单位的待机三角形数
-export const infantryTriCount = () => actors.reduce((n, a) => n + (!a.released && shown(a.root) ? a.tris : 0), 0);
+export const infantryTriCount = () => actors.reduce((n, a) => n + (!a.released && shown(a.root) ? a.tris : 0), 0) + glbTriCount();
 
 // 0.90：单位被拿掉（合流 / 不放动画的击杀）时，实例批里的那一份并不会消失——美术批只有 addUnit、没有 remove，模型会留在原地成「残影」，
 // 而且批容量（CAPACITY）是「累计加入过多少个」，一局里造了又死的步兵总数超过容量就会报 Capacity exceeded。
 // 所以不真删：release 把 actor 标成隐藏并放进空闲池，下次同类（步兵 / 反坦克）同阵营造单位时直接复用这一份（颜色按阵营烘在批里，所以池按「类型 + 阵营」分）。
 export function releaseInfantryActor(actor) {
+  if (actor.glb) return releaseGlbActor(actor);
   if (actor.released) return;
   // 灰度归零：复用时新单位的灰度缓动从 0 开始，不会继承上一个单位的灰
   actor.released = true; actor.root.removeFromParent(); actor.unit.visible = false; actor.unit.userData.gray = 0; (pool[actor.key] ||= []).push(actor);
 }
 export const infantryPoolSizes = () => Object.fromEntries(Object.entries(pool).map(([k, v]) => [k, v.length]));   // 调试 / 测试用：空闲池里各类型各阵营有几个
 export function createInfantryActor(team, type = 'basic') {
+  if (type !== 'at' && glbInfantryReady()) return createGlbInfantryActor(team);   // 1.72 新步兵模型
   const at = type === 'at', faction = team;   // 'blue' | 'red' | 'green' | 'yellow'
   const key = (at ? 'at:' : 'basic:') + team, free = pool[key]?.pop();
   if (free) { free.released = false; free.phase = 0; free.setMode('idle'); return free; }

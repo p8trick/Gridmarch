@@ -28,7 +28,7 @@ canvas{position:fixed;left:0;top:0;width:100vw;height:100vh;display:block}
 </style></head><body>
 <div id="hud">加载中…</div>
 <div id="sim"><div class="h">状态（带淡入淡出）</div>
- <div class="g"><button data-s="idle">待机</button><button data-s="aim">警戒</button><button data-s="walk">行走</button><button data-s="run">奔跑</button><button data-f="0">开火</button><button data-f="1">蹲射</button></div>
+ <div class="g"><button data-s="idle">待机</button><button data-s="aim">警戒</button><button data-s="walk">行走</button><button data-s="run">冲刺</button><button data-s="jog">慢跑</button><button data-f="0">开火</button><button data-f="1">蹲射</button></div>
  <div class="h">被击中（攻击者在单位的…）</div>
  <div class="g"><button data-h="0">正前</button><button data-h="90">右侧</button><button data-h="180">正后</button><button data-h="-90">左侧(镜像)</button><button data-hk="head">爆头</button><button data-hk="blast">爆炸</button><button id="sRev">复活</button></div>
  <div class="h">移动 <label><input type="checkbox" id="sMove" checked> 向前走（看滑步）</label></div>
@@ -108,9 +108,9 @@ function build() {
   const n = st.n, cols = Math.min(10, Math.ceil(Math.sqrt(n * 1.6))), pitchU = 2.0;
   for (let i = 0; i < n; i++) {
     const fac = st.fac === 'mix' ? (i % 2 ? 'red' : 'blue') : st.fac, root = new THREE.Group(), body = instantiate(lods[st.lod]);
-    body.scale.setScalar(HEIGHT / 1.13); root.add(body);
+    root.add(body);   // 素材 v1.3 起原生 2.34 高，不再缩放
     body.traverse(o => { if (o.isSkinnedMesh) { o.material = facMat(fac, st.lod); o.castShadow = st.shadow; o.frustumCulled = false; } });
-    if (st.rifle) { const r = rifles[st.lod === 0 ? 0 : 1].scene.clone(true); r.traverse(o => { if (o.isMesh) { o.material = rifleMat; o.castShadow = st.shadow; } }); const sock = body.getObjectByName('WeaponSocket_R'); (sock || body).add(r); rifleObjs.push(r); const ax = new THREE.AxesHelper(.25); ax.material.depthTest = false; ax.renderOrder = 9; ax.visible = st.axes; (sock || body).add(ax); axObjs.push(ax); if (!sock) err('找不到 WeaponSocket_R'); }
+    if (st.rifle) { const r = rifles[st.lod].scene.clone(true); r.traverse(o => { if (o.isMesh) { o.material = rifleMat; o.castShadow = st.shadow; } }); const sock = body.getObjectByName('WeaponSocket_R'); (sock || body).add(r); rifleObjs.push(r); const ax = new THREE.AxesHelper(.25); ax.material.depthTest = false; ax.renderOrder = 9; ax.visible = st.axes; (sock || body).add(ax); axObjs.push(ax); if (!sock) err('找不到 WeaponSocket_R'); }
     const c = i % cols, r = Math.floor(i / cols), rows = Math.ceil(n / cols);
     root.position.set((c - (cols - 1) / 2) * pitchU, 0, (r - (rows - 1) / 2) * pitchU); root.rotation.y = Math.PI * .15;
     const anim = new InfantryAnimator(body, anims), mixer = anim.mixer, clip = anims.find(a => a.name === st.clip); const act = anim.play(st.clip, {fade: 0, loop: !st.clip.startsWith('death')}); act.time = (i * .37) % clip.duration;
@@ -150,7 +150,7 @@ function loop() {
   requestAnimationFrame(loop); const dt = Math.min(clock.getDelta(), .1); acc += dt;
   const step = st.fps ? 1 / st.fps : 0;
   if (!st.pause && (!step || acc >= step)) { const d = step ? acc : dt; for (const u of units) { u.anim.update(d); if (u.anim.gone) u.root.visible = false; } acc = 0; }
-  if (!st.pause && sim.move && (sim.state === 'walk' || sim.state === 'run')) for (const u of units) { if (u.anim.dead) continue;
+  if (!st.pause && sim.move && (sim.state === 'walk' || sim.state === 'run' || sim.state === 'jog')) for (const u of units) { if (u.anim.dead) continue;
     u.dist += sim.spd * dt; if (u.dist > 9) u.dist -= 18; const ry = u.root.rotation.y; u.root.position.set(u.p0.x + Math.sin(ry) * u.dist, 0, u.p0.z + Math.cos(ry) * u.dist); }
   const t0 = performance.now(); renderer.render(scene, cam); const cpu = performance.now() - t0; worst = Math.max(worst, cpu);
   frames++; const now = performance.now();
@@ -158,8 +158,8 @@ function loop() {
     $('hud').textContent = `FPS ${fps.toFixed(0)}   提交耗时 ${worst.toFixed(1)}ms（峰值）\n绘制调用 ${i.calls}   三角形 ${(i.triangles / 1000).toFixed(1)}k\n${st.n} 人 · LOD${st.lod} · ${st.clip} · 动画 ${st.fps || '每帧'}fps` ; worst = 0; window.__stats = {fps, calls: i.calls, tris: i.triangles}; }
 }
 async function init() {
-  const [l0, l1, l2, an, r0, r1] = await Promise.all(['infantry_lod0', 'infantry_lod1', 'infantry_lod2', 'infantry_anims', 'weapon_rifle_lod0', 'weapon_rifle_lod1'].map(n => loadGlb(A + n + '.glb')));
-  lods = [l0, l1, l2]; anims = an.clips; rifles = [r0, r1]; rifleMat = r0.materials[0];
+  const [l0, l1, l2, an, r0, r1, r2] = await Promise.all(['infantry_lod0', 'infantry_lod1', 'infantry_lod2', 'infantry_anims', 'weapon_rifle_lod0', 'weapon_rifle_lod1', 'weapon_rifle_lod2'].map(n => loadGlb(A + n + '.glb')));
+  lods = [l0, l1, l2]; anims = an.clips; rifles = [r0, r1, r2]; rifleMat = r0.materials[0];
   hiMat = new THREE.MeshBasicMaterial({color: 0xff8a00});
   brightMat = rifleMat.clone(); brightMat.emissive = new THREE.Color(0xffffff); brightMat.emissiveMap = rifleMat.map; brightMat.emissiveIntensity = 7;   // 步枪贴图最亮的颜色才 (32,39,53)，在游戏光照下几乎是黑剪影；提亮只看细节，不代表最终方案
   syncZoom();
@@ -181,11 +181,11 @@ $('bView').onclick = () => { const c = Math.round(view.H / 2.2); view.H = (c ===
 $('bSim').onclick = e => { $('sim').classList.toggle('show'); e.target.classList.toggle('on', $('sim').classList.contains('show')); };
 function simState(s) {
   sim.state = s; st.pause = false; $('bPause').classList.remove('on'); $('bPause').textContent = '暂停';
-  const rate = s === 'walk' || s === 'run' ? rateFor(s, sim.spd) : 1;
+  const rate = s === 'walk' || s === 'run' || s === 'jog' ? rateFor(s, sim.spd) : 1;
   for (const u of units) { if (u.anim.dead) continue; u.anim.setState(s, {rate}); }
   document.querySelectorAll('#sim [data-s]').forEach(b => b.classList.toggle('on', b.dataset.s === s)); simInfo();
 }
-function simInfo() { const g = sim.state === 'walk' || sim.state === 'run'; $('sInfo').textContent = g ? `步态 ${sim.state}：目标速度 ${sim.spd.toFixed(1)} 单位/秒，片段原速 ${GAIT_REF[sim.state].toFixed(2)}\n播放倍率 ${rateFor(sim.state, sim.spd).toFixed(2)}（封顶 ${MAX_RATE}）${sim.spd / GAIT_REF[sim.state] > MAX_RATE ? '  → 封顶，会有滑步' : ''}` : '游戏里步兵奔跑速度 5.4 单位/秒'; }
+function simInfo() { const g = sim.state === 'walk' || sim.state === 'run' || sim.state === 'jog'; $('sInfo').textContent = g ? `步态 ${sim.state}：目标速度 ${sim.spd.toFixed(1)} 单位/秒，片段原速 ${GAIT_REF[sim.state].toFixed(2)}\n播放倍率 ${rateFor(sim.state, sim.spd).toFixed(2)}（封顶 ${MAX_RATE}）${sim.spd / GAIT_REF[sim.state] > MAX_RATE ? '  → 封顶，会有滑步' : ''}` : '游戏里步兵奔跑速度 5.4 单位/秒'; }
 document.querySelectorAll('#sim [data-s]').forEach(b => b.onclick = () => simState(b.dataset.s));
 document.querySelectorAll('#sim [data-f]').forEach(b => b.onclick = () => { st.pause = false; for (const u of units) u.anim.fire({crouch: b.dataset.f === '1'}); });
 function simHit(deg, kind) {
@@ -196,7 +196,7 @@ document.querySelectorAll('#sim [data-h]').forEach(b => b.onclick = () => simHit
 document.querySelectorAll('#sim [data-hk]').forEach(b => b.onclick = () => simHit(0, b.dataset.hk));
 $('sRev').onclick = () => { rebuild(); simState(sim.state); };
 $('sMove').onchange = e => { sim.move = e.target.checked; if (!sim.move) for (const u of units) { u.root.position.copy(u.p0); u.dist = 0; } };
-$('sSpd').oninput = e => { sim.spd = +e.target.value; $('sSpdV').textContent = sim.spd.toFixed(1); if (sim.state === 'walk' || sim.state === 'run') simState(sim.state); else simInfo(); };
+$('sSpd').oninput = e => { sim.spd = +e.target.value; $('sSpdV').textContent = sim.spd.toFixed(1); if (sim.state === 'walk' || sim.state === 'run' || sim.state === 'jog') simState(sim.state); else simInfo(); };
 $('bGun').onclick = e => { $('gun').classList.toggle('show'); e.target.classList.toggle('on', $('gun').classList.contains('show')); gunUi(); };
 ['Rx', 'Ry', 'Rz', 'Px', 'Py', 'Pz'].forEach((k, i) => { $('g' + k).oninput = e => { (i < 3 ? gun.rot : gun.pos)[i % 3] = +e.target.value; st.fix = true; $('bFix').classList.add('on'); applyRifle(); }; });
 $('gReset').onclick = () => { gun.rot = [0, 0, 0]; gun.pos = [0, 0, 0]; applyRifle(); };

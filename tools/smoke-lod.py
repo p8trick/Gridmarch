@@ -5,7 +5,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
     pg = b.new_page(viewport={'width':874,'height':402}); errs=[]
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-    pg.goto('http://localhost:8099/index.html?go=battle&seed=1&units=1&idle=0'); pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000); pg.wait_for_timeout(1200)
+    pg.goto('http://localhost:8099/index.html?go=battle&seed=1&units=1&idle=0&glb=0'); pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000); pg.wait_for_timeout(1200)
     ev = lambda js, a=None: pg.evaluate(js, a)
     tri = lambda: ev('''()=>{const w=window.battle.world;let inf=0;w.scene.traverse(o=>{if(o.isInstancedMesh&&o.visible&&o.count>0&&!/wheel|track|pad|hull|turret/i.test(o.name)){const g=o.geometry;inf+=(g.index?g.index.count:g.attributes.position.count)/3*o.count}});return Math.round(inf)}''')
     state = lambda: ev('()=>({lod:window.battle.world.unitLod(),cells:+window.battle.cam.cells.toFixed(2)})')

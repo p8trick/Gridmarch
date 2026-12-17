@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {buildWorld} from '../game/world.js';
+import {preloadGlbInfantry, setGlbInfantryEnabled, glbInfantryLoaded} from '../game/units/infantry-glb-actors.js';
 import {makeLevel1, TEST_ARMY} from '../game/levels/level1.js';
 import {TacticalCamera, CAMERA} from './camera.js';
 import {stageDebug, onLongPress} from './stage.js';
@@ -30,7 +31,7 @@ export function unmountBattle() { if (current) { current.destroy(); current = nu
 export async function mountBattle(host, stage, opts = {}) {
   unmountBattle();
   const ld = opts.loading || createLoading(tr('loading.building'));   // 0.63：进度条；换图时没有现成的，自己建（模块已下载好，从 0 开始只剩生成这一段）
-  let alive = true, raf = 0, wheelTimer = 0, renderer = null, world = null;
+  let alive = true, raf = 0, wheelTimer = 0, renderer = null, world = null, glbInfOn = true;
   const handle = {destroy};
   current = handle;
   host.innerHTML = `<div id="ui">
@@ -62,6 +63,7 @@ export async function mountBattle(host, stage, opts = {}) {
     <li><button class="item" data-act="canim"><span class="txt"><span class="main" data-i18n="menu.combatAnim">作战动画</span><span class="pst" id="pCombatSt">开</span></span></button></li>
     <li><button class="item" data-act="hptuck"><span class="txt"><span class="main" data-i18n="menu.hpTuck">血量角标左移</span><span class="pst" id="pTuckSt">40%</span></span></button></li>
     <li class="pnote" data-i18n="menu.tuckNote">角标左边压进模型的量（占角标宽度）：0% = 角标整块在模型右下角外面，数值越大越贴向模型。点一下换下一档</li>
+    <li><button class="item" data-act="glbinf"><span class="txt"><span class="main" data-i18n="menu.glbInf">新步兵模型</span><span class="pst" id="pGlbSt">开</span></span></button></li>
     <li><button class="item" data-act="idle"><span class="txt"><span class="main" data-i18n="menu.idleAnim">待机动画</span><span class="pst" id="pIdleSt">开</span></span></button></li>
     <li class="pnote" data-i18n="menu.idleNote">单位原地呼吸、偶尔转头，炮塔缓扫，车辆排气冒烟；约 15 帧/秒，会多耗一些电。已行动的单位静止，移动 / 战斗时暂停</li>
     <li><button class="item" data-act="fx"><span class="txt"><span class="main" data-i18n="menu.fx">光影增强</span><span class="pst" id="pFxSt">开</span></span></button></li>
@@ -97,6 +99,12 @@ ld.attach(host).label(tr('loading.building'));
 
   // 建世界要同步算 2–3 秒（水域最重）：先让"正在生成战场…"画到屏幕上，再开始算
   // 生成战场占进度条的 40%–92%（下载模块占前 40%）：下面这段是一大段同步计算，页面卡住时进度条靠合成器缓动继续走
+  // 1.72 新步兵模型（Blender 蒙皮，素材在 assets/infantry/）：画质菜单里的开关，默认开；素材加载失败 / 超过 8 秒就退回旧模型。网址加 &glb=0 强制关。
+  const GLBINF_KEY = 'gridmarch.glbInf';
+  try { glbInfOn = localStorage.getItem(GLBINF_KEY) !== '0'; } catch (e) {}
+  if (/[?&]glb=0\b/.test(location.search)) glbInfOn = false;
+  if (glbInfOn) await Promise.race([preloadGlbInfantry(), new Promise(r => setTimeout(r, 8000))]);
+  setGlbInfantryEnabled(glbInfOn && glbInfantryLoaded());
   const buildT0 = performance.now(); ld.to(92, lastBuildMs());
   await new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
   if (!alive) return handle;
@@ -738,6 +746,8 @@ let combatOn = true; try { combatOn = localStorage.getItem(CANIM_KEY) !== '0'; }
 function canimRender() { $('pCombatSt').textContent = tr(combatOn ? 'menu.on' : 'menu.off'); $('pCombatSt').classList.toggle('on', combatOn); }
 canimRender();
 // 1.26 待机动画（画质菜单里的开关，默认开）：约 15 帧/秒驱动 world.animate；移动 / 战斗 / 开门中、页面在后台、菜单盖着时不跑
+function glbRender() { $('pGlbSt').textContent = tr(glbInfOn ? 'menu.on' : 'menu.off'); $('pGlbSt').classList.toggle('on', glbInfOn); }
+glbRender();
 const IDLE_KEY = 'gridmarch.idleAnim';
 let idleOn = true; try { idleOn = localStorage.getItem(IDLE_KEY) !== '0'; } catch (e) {}
 if (/[?&]idle=0\b/.test(location.search)) idleOn = false;   // 冒烟测试用：软件渲染下持续出帧太慢，旧测试都带 &idle=0
@@ -807,6 +817,7 @@ pause.addEventListener('click', e => {
   else if (a === 'precip') { precipMode = {off: 'rain', rain: 'snow', snow: 'off'}[precipMode]; try { localStorage.setItem('gridmarch.precip', precipMode); } catch (e) {} precipRender(); }
   else if (a === 'glint') { glintStar = !glintStar; try { localStorage.setItem('gridmarch.glint', glintStar ? 'star' : 'shard'); } catch (e) {} glintRender(); }
   else if (a === 'fx') { fxOn = !fxOn; try { localStorage.setItem(FX_KEY, fxOn ? '1' : '0'); } catch (e) {} fxRender(); }
+  else if (a === 'glbinf') { glbInfOn = !glbInfOn; try { localStorage.setItem('gridmarch.glbInf', glbInfOn ? '1' : '0'); } catch (e) {} glbRender(); toast(tr('toast.glbInfNext')); }
   else if (a === 'idle') { idleOn = !idleOn; try { localStorage.setItem(IDLE_KEY, idleOn ? '1' : '0'); } catch (e) {} idleRender(); }
   else if (a === 'canim') { combatOn = !combatOn; try { localStorage.setItem(CANIM_KEY, combatOn ? '1' : '0'); } catch (e) {} canimRender(); }
   else if (a === 'hptuck') { tuckPct = TUCKS[(TUCKS.indexOf(tuckPct) + 1) % TUCKS.length]; try { localStorage.setItem(TUCK_KEY, String(tuckPct)); } catch (e) {} tuckRender(); }

@@ -447,3 +447,15 @@
 - 速度对位：战术步原速约 1.0 单位/秒、奔跑约 2.1（按游戏尺寸 ×2.07）；游戏里步兵奔跑 5.4 单位/秒，倍率封顶 2.2 后会有滑步，要更快得让 Blender 另做冲刺片段。
 - 试点页 `tests/infantry-glb.html`：新增「状态机面板」（状态 / 开火 / 六种被击中方向 / 复活 / 向前走看滑步 / 速度滑杆，显示倍率和是否封顶），「枪手动偏移」默认关（零偏移）。
 
+## 1.72
+- **新步兵（Blender 蒙皮模型）接入战场**：普通步兵用新模型，**反坦克兵仍用旧模型**（素材里没有火箭筒）。
+  - `src/game/units/infantry-glb-actors.js`：和旧实例批步兵同一个 actor 接口（setMode / advance / shoot / update / clip / mode / root / unit），world.js 基本不用区分。三档细节（LOD0/1/2）三个蒙皮网格共用一套骨骼，步枪三档同步（v1.4 起有 `weapon_rifle_lod2`）；4 个阵营贴图；已行动变灰（首次变灰时给该单位复制材质并打 `art/gray.js` 补丁）；枪口火光（Sprite，位置取步枪长轴远端）；开火 = 站射 `fire_stand` / 蹲射 `fire_crouch`（kneel 姿态停在 fire_crouch 起始帧）；阵亡 = `die(relDeg, kind)`；单位回收进空闲池复用。
+  - `infantry-actors.js`：`createInfantryActor` 在素材加载好且开关打开时，basic 步兵改走新 actor；`releaseInfantryActor` / `setInfantryLod` / `infantryTriCount` 同步处理。
+  - `world.js`：`playAttack` 记录 `t.hitFrom`（攻击者位置，步兵开枪 = normal，坦克 / 火炮 = blast）；`removeUnit` 按攻击者方位选阵亡片段（`rel = 单位朝向 − 攻击者方位`，+90 = 单位右侧），放完阵亡动画（`lead`）后再缩小消失；`animate` 里新步兵的待机 / 警戒交给骨骼动画（不再叠程序化的呼吸 / 转头）。
+  - `battle/main.js`：建世界前预加载素材（最多等 8 秒，失败自动退回旧模型）；画质菜单加「新步兵模型 开/关」（存 `gridmarch.glbInf`，**下一局生效**）；网址 `&glb=0` 强制旧模型。i18n 加 `menu.glbInf` / `toast.glbInfNext`。
+- **尺寸**：素材原生 2.34 高 = 旧步兵在「战棋比例」下的高度（4.21 × 0.4275 × 1.3）；战场默认是「原始比例」，旧步兵 4.21 × 0.4275 = 1.8 高（和坦克长 1.83 成比例）。holder 的 0.4275 缩放是按旧模型定的，所以新步兵 actor 的 root 再乘 `GLB_SCALE = 1.8`，默认比例下量出来正好 1.8 高，战棋比例（×1.3）下是 2.34。包围盒：蒙皮网格挂在旋转了 90° 的 Armature 下，Box3 会把高度和进深搞混，所以蒙皮网格的 `boundingBox` 置空，只认 bounds 占位盒。
+- 脚步节奏：`clip('walk'/'run').speed` 乘了 `GLB_SCALE`（world 用「片段速度 × holder 缩放」当原速）。默认比例下奔跑 5.4 单位/秒时倍率约 1.3，战棋比例下约 1.0。
+- **素材补丁 v1.4**：`infantry_lod2.glb`（修脸部硬暗影，3,130 面）、`weapon_rifle_lod1.glb`（739 面）、新增 `weapon_rifle_lod2.glb`（343 面）。三档关节顺序仍一致。
+- 测试：新增 `tools/smoke-glbinf.py`（默认走新模型、`&glb=0` 全旧、反坦克兵仍旧、打死红兵 mg→hitl→poof、阵亡后单位移除并回收进池、攻击者变灰）；`smoke-lod.py` / `smoke-idle.py` 测的是旧模型的内部（LOD 面数、程序化待机），URL 加了 `&glb=0`。其余冒烟（acted / move / stance / attack / capture / join / apc / combat）通过。
+- 试点页：步枪三档对应。
+
