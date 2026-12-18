@@ -155,7 +155,7 @@ export function releaseGlbActor(actor) {
 export const glbTriCount = () => all.reduce((n, a) => n + (!a.released && a.root.visible ? a.tris : 0), 0);
 export const glbPoolSizes = () => Object.fromEntries(Object.entries(pool).map(([k, v]) => [k, v.length]));
 
-// 兵工厂转台 / 长按详细面板的特写：LOD0 + 步枪 LOD0，持枪警戒的待机动画（骨骼动画靠自己的 onBeforeRender 推进，不用展示界面配合）。
+// 兵工厂转台 / 长按详细面板的特写：LOD0 + 步枪 LOD0，持枪稍息的待机动画（骨骼动画靠自己的 onBeforeRender 推进，不用展示界面配合）。
 // 返回的 Group 带着占位包围盒（蒙皮网格的 boundingBox 置空，同战场里的做法），unit-models.js 会按 Box3 自己缩放、落地、居中。
 export function createGlbInfantryPreview(team) {
   const body = instantiate(T.lods[0]); let sm = null; body.traverse(o => { if (!sm && o.isSkinnedMesh) sm = o; });
@@ -164,7 +164,7 @@ export function createGlbInfantryPreview(team) {
   r.traverse(x => { if (x.isMesh) { x.material = T.rifles[0].materials[0]; x.frustumCulled = false; } }); sock.add(r);
   const root = new THREE.Group(); root.name = 'InfantryGLB_preview'; root.add(body);
   const bounds = new THREE.Mesh(new THREE.BoxGeometry(T.size.x, T.size.y, T.size.z), new THREE.MeshBasicMaterial({visible: false})); bounds.visible = false; bounds.position.copy(T.ctr); root.add(bounds);
-  const anim = new InfantryAnimator(body, T.clips); anim.setState('aim', {fade: 0}); anim.mixer.update(.6);
+  const anim = new InfantryAnimator(body, T.clips); anim.setState('idle', {fade: 0, phase: .3});   // 1.74：展示台 / 详细面板用持枪稍息（不用战斗状态的瞄准姿势）；从正前方开始，免得一亮相就在转头
   let last = 0; const prev = sm.onBeforeRender;
   sm.onBeforeRender = function (...a) { const now = performance.now() / 1000; if (last) anim.update(Math.min(.1, now - last)); last = now; if (prev) prev.apply(this, a); };
   return root;

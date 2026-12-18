@@ -24,4 +24,4 @@
 - 轮子 / 履带不单独做动画（5 格视距看不出）；LOD 三档：LOD0 ≤ 1.5 万面，LOD1、LOD2 逐档减，**三档的骨架 / 节点命名 / 原点一致**。
 - 队伍色：步兵用 4 张阵营调色板贴图（arctic 蓝 / crimson 红 / jungle 绿 / desert 黄，平涂、最近邻采样）；车辆沿用同一思路（同一个模型换贴图），**别烘死阵营色**。
 - 步枪 / 武器和身体分开导出，枪的朝向烘进挂点轴（v1.1 教训：单独导出会丢掉「枪相对挂点的变换」，枪会竖着；要在 Blender 里把挂点骨骼的静止轴改到枪的方向、并重烘焙动画轨道）。
-- 动画：30 fps、每个片段 t = 0 起播、名字统一；步兵现有 idle_stand / idle_aim / walk_tactical / run_rifle / sprint_rifle / fire_stand / fire_crouch / death_default / death_front / death_back / death_right / death_headshot / death_backward。
+- 动画：30 fps、每个片段 t = 0 起播、名字统一；步兵现有 idle_stand / idle_stand_alt / idle_aim / walk_tactical / run_rifle / sprint_rifle / fire_stand / fire_crouch / death_default / death_front / death_back / death_right / death_headshot / death_backward。

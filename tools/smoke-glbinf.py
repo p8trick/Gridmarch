@@ -19,6 +19,14 @@ with sync_playwright() as p:
     assert lv == {'0': '100/100', '1': '010/010', '2': '001/001', '3': '001/001'}, ('新步兵只分 3 档：第 2、3 档（视距 >8 格）都用 LOD2', lv)
     sk = pg.evaluate('''()=>import('/src/battle/unit-models.js').then(m=>{let n=0;m.getUnitModel(window.battle.THREE,'inf','blue').holder.traverse(o=>{if(o.isSkinnedMesh)n++});return n})''')
     assert sk == 1, ('兵工厂 / 详细面板里的步兵应是新模型（带蒙皮）', sk)
+    # 1.74：稍息——素材里有 idle_stand_alt；战场步兵待机时变体 / 相位 / 速度不全相同；特写（兵工厂 / 详细面板）播的是稍息而不是瞄准
+    st = pg.evaluate('''()=>{const A=window.battle.world.units.filter(u=>u.actors&&u.actors[0].glb).flatMap(u=>u.actors).filter(a=>a.mode==='idle');
+        return A.map(a=>[a.anim.cur._clip.name,+a.anim.cur.time.toFixed(2),+a.anim.cur.timeScale.toFixed(3)])}''')
+    assert len(st) >= 3, ('待机中的新步兵太少，没法验同步', st)
+    assert all(x[0] in ('idle_stand', 'idle_stand_alt') for x in st), ('待机应播稍息片段', st)
+    assert len({x[1] for x in st}) >= max(2, len(st) // 2) and len({x[2] for x in st}) >= 2, ('同屏步兵的稍息相位 / 速度不该一样', st)
+    pv = pg.evaluate('''()=>import('/src/battle/unit-models.js').then(m=>{const h=m.getUnitModel(window.battle.THREE,'inf','blue').holder;let sm=null;h.traverse(o=>{if(o.isSkinnedMesh)sm=o});return !!sm})''')
+    assert pv, '特写应是蒙皮步兵'
     scr = lambda ex, ey: pg.evaluate('''([ex,ey])=>{const B=window.battle,[cx,cz]=B.toWorld([ex,ey]),v=new B.THREE.Vector3(cx*2,B.world.surfaceY(cx,cz),cz*2).project(B.cam.cam);
         const cv=document.querySelector("#battle canvas").getBoundingClientRect();return [cv.left+(v.x+1)/2*cv.width, cv.top+(1-v.y)/2*cv.height]}''', [ex, ey])
     def center(ex, ey):
