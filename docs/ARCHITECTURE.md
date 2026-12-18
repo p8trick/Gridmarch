@@ -88,3 +88,10 @@
 - 测试：`tools/smoke-lod.py` `smoke-hud.py` `smoke-shadow.py`；`smoke-bldfx.py` 扩充（窗灯一组 / 水面几何减面 / 距离图 / 流向图 / 待机开关 / 风格开关）。`smoke-fps.py` 自 1.29 起失效（菜单点击目标已变），未修。
 - 文档：`docs/backups/1.34-units-art/`（步兵模型改动前备份 + 还原说明）、`docs/ref/场景光影与环境效果方案建议.md`（光影方案原文）。
 
+## 13. 新步兵模型（1.69–1.73，Blender 蒙皮 glb）
+- `src/game/units/glb-lite.js`：轻量 glb 加载器（只实现用到的：二进制 glb、骨骼蒙皮、线性插值动画、单张贴图；`loadGlb` / `instantiate` / `loadTexture`）。官方 `GLTFLoader` 不在仓库里。**蒙皮绑定矩阵用单位阵**（网格挂在旋转了 90° 的 Armature 下）；`mixamorig:` 冒号替换成下划线；每个单位 `instantiate` 出独立骨骼。
+- `src/game/units/infantry-anim.js`：动作状态机 `InfantryAnimator`（idle / aim / walk / run(=冲刺) / 开火 / 阵亡，淡入淡出）+ `pickDeath(relDeg, kind, seed)`（按攻击者方位选阵亡片段，左侧用 `body.scale.x` 取负镜像）+ `rateFor` / `GAIT_REF`（播放倍率）。
+- `src/game/units/infantry-glb-actors.js`：战场 actor，接口和旧实例批步兵一致；预加载 `preloadGlbInfantry()`（`battle/main.js` 建世界前最多等 8 秒，失败退回旧模型）；`GLB_SCALE`；3 档 LOD（游戏 0..3 档 → 0/1/2/2）；变灰（首次变灰复制材质打 `art/gray.js` 补丁）；枪口火光 Sprite；对象池；`createGlbInfantryPreview(team)` 给 `battle/unit-models.js`（兵工厂转台、长按详细面板）。
+- 开关：画质菜单「新步兵模型」（`gridmarch.glbInf`，下一局生效），网址 `&glb=0` 强制旧模型。反坦克兵仍旧模型。**测旧模型内部的冒烟（smoke-lod / smoke-idle）URL 要带 `&glb=0`。**
+- 素材：`assets/infantry/`（glb ×7 + 4 张阵营贴图），不嵌进代码。尺寸约定见 `docs/SIZES.md`。
+
