@@ -276,9 +276,9 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   if (marsh) { marsh.name = 'swamp'; scene.add(marsh); }
   const sandH = DESERT.length ? desertSampler(DESERT, {...SAND, seed: dSeed}).sample : null;
   // 沼泽站位：脚下是不透明的泥面，把单位往下放，沉进去的部分（靴子 / 履带下缘）就被地面遮住。每格深浅不同（0.02–0.09）；
-  // 单位带有 mireTurns（在沼泽里停了几个回合）时再每回合多沉 MIRE.perTurn，封顶 MIRE.cap —— 规则引擎接入后由它维护这个数，离开沼泽清零
-  const MIRE = {min: .02, max: .09, perTurn: .03, cap: .14, infK: 2.6};
-  const mireDepth = (cx, cz, u) => { const k = u?.spec?.k === 'inf' ? MIRE.infK : 1; return Math.min(MIRE.cap * k, (MIRE.min + hash2(cx * 6.1 - cz * 2.7, 8.3) * (MIRE.max - MIRE.min) + (u?.mireTurns || 0) * MIRE.perTurn) * k); };   // 1.75：步兵身高 1.8，原来的 0.02–0.09 对他几乎看不出来，按 infK 放大
+  // 单位带有 mireTurns（在沼泽里停了几个回合）时再每回合多沉 MIRE.perTurn，封顶（MIRE.capInf / capVeh）—— 规则引擎接入后由它维护这个数，离开沼泽清零
+  const MIRE = {inf: [.38, .52], veh: [.08, .13], perTurn: .03, capInf: .56, capVeh: .2};   // 1.76：深度按「身高比例」算。步兵 38–52%（约胯部，每格深浅不同），战车 8–13%（轮子 / 履带陷进去一截，当作「这里掉血」的警示）；mireTurns 每回合再加 3%，封顶 步兵 56%（腰）/ 战车 20%
+  const mireDepth = (cx, cz, u) => { const inf = u?.spec?.k === 'inf', h = inf ? 1.8 : (u?.topOff || 1.5), [a, b] = inf ? MIRE.inf : MIRE.veh; return h * Math.min(inf ? MIRE.capInf : MIRE.capVeh, a + hash2(cx * 6.1 - cz * 2.7, 8.3) * (b - a) + (u?.mireTurns || 0) * MIRE.perTurn); };
   const bldMap = new Map(BUILD_LIST.map(b => [b.cell.join(','), b]));
   const rc = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0);
   const sampleH = (x, z) => { rc.set(new THREE.Vector3(x, 5, z), down); const h = rc.intersectObject(mountain, true)[0]; return h ? Math.max(0, h.point.y) : 0; };
@@ -686,11 +686,12 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   function syncUnit(u) {
     const y = u.path ? u.curY : groundY(u.cell[0], u.cell[1], u);
     u.holder.position.set(u.x, y, u.z); u.holder.rotation.y = u.yaw;
-    u.ring.position.set(u.x, y + .05, u.z);
+    const ry = !u.path && SWAMP_SET.has(u.cell[0] + ',' + u.cell[1]) ? 0 : y;   // 1.76：沼泽里单位陷得深，脚下的环 / 标记留在泥面上，不跟着沉
+    u.ring.position.set(u.x, ry + .05, u.z);
     if (u.badge) u.badge.position.set(u.x, y + u.topOff + .45, u.z);
-    if (state.selected === u) selRing.position.set(u.x, y + .07, u.z);
+    if (state.selected === u) selRing.position.set(u.x, ry + .07, u.z);
     syncTerrainBadge(u, y); syncHpBadge(u, y);
-    if (u.amark) u.amark.position.set(u.x, y + .06, u.z);
+    if (u.amark) u.amark.position.set(u.x, ry + .06, u.z);
   }
   const TLABEL = {forest: '林', desert: '漠', swamp: '沼', mountain: '山', building: '城', shoal: '滩', cliff: '崖', river: '河', bridge: '桥'}, tbTex = {};
   function terrainBadgeSprite(label) {

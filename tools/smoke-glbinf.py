@@ -33,6 +33,8 @@ with sync_playwright() as p:
         const di=W.mireDepth(0,0,{spec:{k:'inf'}}),dt=W.mireDepth(0,0,{spec:{k:'tank'}});return {on,off,ratio:di/dt}}''')
     assert mt['on'] is True and mt['off'] is False, ('山格驻扎应随单位进出立刻切换', mt)
     assert mt['ratio'] > 2, ('步兵在沼泽里要比战车沉得更明显', mt)
+    di = pg.evaluate("()=>window.battle.world.mireDepth(3,4,{spec:{k:'inf'}})")
+    assert .6 < di < 1.05, ('步兵沼泽下陷应约到胯部（0.7–0.95）', di)
     st = pg.evaluate('''()=>import('/src/game/units/infantry-glb-actors.js').then(m=>m.createGlbInfantryPreview('blue').userData.staticPose===true)''')
     assert st, '特写应是静态稍息姿势'
     scr = lambda ex, ey: pg.evaluate('''([ex,ey])=>{const B=window.battle,[cx,cz]=B.toWorld([ex,ey]),v=new B.THREE.Vector3(cx*2,B.world.surfaceY(cx,cz),cz*2).project(B.cam.cam);
