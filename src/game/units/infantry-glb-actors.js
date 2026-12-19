@@ -155,17 +155,22 @@ export function releaseGlbActor(actor) {
 export const glbTriCount = () => all.reduce((n, a) => n + (!a.released && a.root.visible ? a.tris : 0), 0);
 export const glbPoolSizes = () => Object.fromEntries(Object.entries(pool).map(([k, v]) => [k, v.length]));
 
-// 兵工厂转台 / 长按详细面板的特写：LOD0 + 步枪 LOD0，持枪稍息的待机动画（骨骼动画靠自己的 onBeforeRender 推进，不用展示界面配合）。
-// 返回的 Group 带着占位包围盒（蒙皮网格的 boundingBox 置空，同战场里的做法），unit-models.js 会按 Box3 自己缩放、落地、居中。
+// 兵工厂转台 / 长按详细面板的特写：LOD0 + 步枪 LOD0，持枪稍息姿势的「静态」首帧（1.75：不再播动画，姿势在创建时摆好一次就定住，省 CPU 也避免转台上抖动）。
+// 返回的 Group 带着占位包围盒，unit-models.js 会按 Box3 自己缩放、落地、居中；1.75 起包围盒按「摆好姿势之后」的真实顶点算，
+// 水平中心取身体顶点的平均位置（不含步枪）——稍息的重心偏移、步枪前伸都不会再让转台绕着一个偏的点转。
 export function createGlbInfantryPreview(team) {
   const body = instantiate(T.lods[0]); let sm = null; body.traverse(o => { if (!sm && o.isSkinnedMesh) sm = o; });
   sm.material = T.teamMat[team] || T.teamMat.blue; sm.frustumCulled = false; sm.boundingBox = new THREE.Box3();
   const sock = body.getObjectByName('WeaponSocket_R') || body, r = T.rifles[0].scene.clone(true);
   r.traverse(x => { if (x.isMesh) { x.material = T.rifles[0].materials[0]; x.frustumCulled = false; } }); sock.add(r);
   const root = new THREE.Group(); root.name = 'InfantryGLB_preview'; root.add(body);
-  const bounds = new THREE.Mesh(new THREE.BoxGeometry(T.size.x, T.size.y, T.size.z), new THREE.MeshBasicMaterial({visible: false})); bounds.visible = false; bounds.position.copy(T.ctr); root.add(bounds);
-  const anim = new InfantryAnimator(body, T.clips); anim.setState('idle', {fade: 0, phase: .3});   // 1.74：展示台 / 详细面板用持枪稍息（不用战斗状态的瞄准姿势）；从正前方开始，免得一亮相就在转头
-  let last = 0; const prev = sm.onBeforeRender;
-  sm.onBeforeRender = function (...a) { const now = performance.now() / 1000; if (last) anim.update(Math.min(.1, now - last)); last = now; if (prev) prev.apply(this, a); };
+  const anim = new InfantryAnimator(body, T.clips); anim.idleAlt = false; anim.setState('idle', {fade: 0, phase: 0}); anim.mixer.update(0);
+  root.updateMatrixWorld(true); sm.skeleton.update();
+  const bb = new THREE.Box3(), v = new THREE.Vector3(); let sx = 0, sz = 0, n = 0;
+  for (let i = 0, c = sm.geometry.attributes.position.count; i < c; i++) { sm.getVertexPosition(i, v); v.applyMatrix4(sm.matrixWorld); bb.expandByPoint(v); sx += v.x; sz += v.z; n++; }
+  bb.expandByObject(r);
+  const size = bb.getSize(new THREE.Vector3()), ctr = bb.getCenter(new THREE.Vector3());
+  const bounds = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), new THREE.MeshBasicMaterial({visible: false})); bounds.visible = false; bounds.position.set(sx / n, ctr.y, sz / n); root.add(bounds);
+  root.userData.staticPose = true;
   return root;
 }

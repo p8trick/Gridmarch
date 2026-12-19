@@ -27,6 +27,14 @@ with sync_playwright() as p:
     assert len({x[1] for x in st}) >= max(2, len(st) // 2) and len({x[2] for x in st}) >= 2, ('同屏步兵的稍息相位 / 速度不该一样', st)
     pv = pg.evaluate('''()=>import('/src/battle/unit-models.js').then(m=>{const h=m.getUnitModel(window.battle.THREE,'inf','blue').holder;let sm=null;h.traverse(o=>{if(o.isSkinnedMesh)sm=o});return !!sm})''')
     assert pv, '特写应是蒙皮步兵'
+    # 1.75：单位走到 / 离开山格，驻扎顶面立刻同步（不必转镜头）；沼泽对步兵加深；特写是静态姿势
+    mt = pg.evaluate('''()=>{const W=window.battle.world,T=window.battle.THREE;const u=W.units.find(u=>u.actors&&u.actors[0]&&u.actors[0].glb);const h=W.mountain.children[0];const cell=[Math.round(h.position.x/2),Math.round(h.position.z/2)];
+        const home=[...u.cell];W.placeAt(u,cell);const on=h.userData.occupied;W.placeAt(u,home);const off=h.userData.occupied;
+        const di=W.mireDepth(0,0,{spec:{k:'inf'}}),dt=W.mireDepth(0,0,{spec:{k:'tank'}});return {on,off,ratio:di/dt}}''')
+    assert mt['on'] is True and mt['off'] is False, ('山格驻扎应随单位进出立刻切换', mt)
+    assert mt['ratio'] > 2, ('步兵在沼泽里要比战车沉得更明显', mt)
+    st = pg.evaluate('''()=>import('/src/game/units/infantry-glb-actors.js').then(m=>m.createGlbInfantryPreview('blue').userData.staticPose===true)''')
+    assert st, '特写应是静态稍息姿势'
     scr = lambda ex, ey: pg.evaluate('''([ex,ey])=>{const B=window.battle,[cx,cz]=B.toWorld([ex,ey]),v=new B.THREE.Vector3(cx*2,B.world.surfaceY(cx,cz),cz*2).project(B.cam.cam);
         const cv=document.querySelector("#battle canvas").getBoundingClientRect();return [cv.left+(v.x+1)/2*cv.width, cv.top+(1-v.y)/2*cv.height]}''', [ex, ey])
     def center(ex, ey):

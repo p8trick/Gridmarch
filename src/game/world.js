@@ -277,8 +277,8 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const sandH = DESERT.length ? desertSampler(DESERT, {...SAND, seed: dSeed}).sample : null;
   // 沼泽站位：脚下是不透明的泥面，把单位往下放，沉进去的部分（靴子 / 履带下缘）就被地面遮住。每格深浅不同（0.02–0.09）；
   // 单位带有 mireTurns（在沼泽里停了几个回合）时再每回合多沉 MIRE.perTurn，封顶 MIRE.cap —— 规则引擎接入后由它维护这个数，离开沼泽清零
-  const MIRE = {min: .02, max: .09, perTurn: .03, cap: .14};
-  const mireDepth = (cx, cz, u) => Math.min(MIRE.cap, MIRE.min + hash2(cx * 6.1 - cz * 2.7, 8.3) * (MIRE.max - MIRE.min) + (u?.mireTurns || 0) * MIRE.perTurn);
+  const MIRE = {min: .02, max: .09, perTurn: .03, cap: .14, infK: 2.6};
+  const mireDepth = (cx, cz, u) => { const k = u?.spec?.k === 'inf' ? MIRE.infK : 1; return Math.min(MIRE.cap * k, (MIRE.min + hash2(cx * 6.1 - cz * 2.7, 8.3) * (MIRE.max - MIRE.min) + (u?.mireTurns || 0) * MIRE.perTurn) * k); };   // 1.75：步兵身高 1.8，原来的 0.02–0.09 对他几乎看不出来，按 infK 放大
   const bldMap = new Map(BUILD_LIST.map(b => [b.cell.join(','), b]));
   const rc = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0);
   const sampleH = (x, z) => { rc.set(new THREE.Vector3(x, 5, z), down); const h = rc.intersectObject(mountain, true)[0]; return h ? Math.max(0, h.point.y) : 0; };
@@ -508,6 +508,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     for (const p of b.acc) if (!rules[p.userData.type] && p.visible) { const r = rect(p); if (fixed.some(f => ov(r, f))) p.visible = false; }   // 树 / 灌木若压到保留件就隐藏
   }
   function refreshBuildings() {
+    syncMountains();   // 1.75：单位出生 / 开始走 / 到达 / 被消灭 / 撤销移动 都会走到这里，山格的驻扎顶面要同步切换（原来只在转相机 apply() 里同步，镜头不动时单位站在没切驻扎的自然山顶上，靴子埋进山里，转一下镜头才好）
     for (const b of buildings) {
       const ou = units.find(u => !u.path && u.cell[0] === b.cell[0] && u.cell[1] === b.cell[1]), occ = !!ou;
       setBuildingAccent(b.visual, b.capMat || accentOf(b.owner));   // 0.77：占领中的建筑用渐变色的专属材质
@@ -1321,7 +1322,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const cloudTick = t => weather.tick(t);
   // 1.52 光影增强（接触阴影 + 冷暖光，见 contact-fx.js），和云影一样只包住主画面
   const contact = createContactFx({scene, map: MAP, buildings, trees, hills, units, sun, hemi,
-    noBlob: u => { const [cx, cz] = u.cell, k = cx + ',' + cz, t = water.typeAt(cx, cz); return !u.path && !bridgeInfo.has(k) && (hills.has(k) || SWAMP_SET.has(k) || t === 'river' || t === 'sea' || isCoast(cx, cz)); }});
+    noBlob: u => { const [cx, cz] = u.cell, k = cx + ',' + cz, t = water.typeAt(cx, cz); return !u.path && !bridgeInfo.has(k) && (hills.has(k) || SWAMP_SET.has(k) || SAND_SET.has(k) || t === 'river' || t === 'sea' || isCoast(cx, cz)); }});
   const precip = createPrecip({scene});
   let fxGlint = true, wet = false; const glintK = () => { wfx.u.uGlintK.value = fxGlint && !wet ? 1 : 0; };   // 雨雪天没有太阳，海面不反光
   const setPrecip = mode => { precip.setMode(mode); precipMode = mode; wet = mode !== 'off'; glintK(); }, precipTick = t => { CLOUD_U.uWet.value.y = t % 3600; return precip.tick(t); };
