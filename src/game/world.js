@@ -17,7 +17,7 @@ import {desertSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {createMountain, setMountainHeight, setMountainOccupied, setMountainLod, getMountainStandPoint} from '../art/terrain/mountain/terrain-mountain-performance.js';
 import {createWaterFx, WATER_GLSL} from './water-fx.js';
 import {collectGear, setGearLevel} from './vehicle-lod.js';
-import {installCloud, CU as CLOUD_U, weather} from './cloud-fx.js';
+import {installCloud, CU as CLOUD_U, weather, setSnowMask} from './cloud-fx.js';
 import {createPrecip} from './precip-fx.js';
 installCloud();   // 1.45 云影：必须在任何材质第一次编译之前（见 cloud-fx.js）
 import {mergeStaticGroup} from './static-merge.js';
@@ -59,6 +59,7 @@ function useLayout(L) {
   DESERT = L.desert || []; SWAMP = L.swamp || [];   // 沙漠 / 沼泽：整格地块，连片的格子一次交给模型生成（沙丘、水洼才连续）
   SAND_SET = new Set(DESERT.map(c => c.join(','))); SWAMP_SET = new Set(SWAMP.map(c => c.join(',')));
   FOREST_SET = new Set(FOREST_EXTRA.map(c => c.join(',')));
+  setSnowMask([...SAND_SET, ...SWAMP_SET]);   // 1.78 沙漠 / 沼泽不积雪
   for (let x = FOREST.x[0]; x <= FOREST.x[1]; x++) for (let z = FOREST.z[0]; z <= FOREST.z[1]; z++) FOREST_SET.add(x + ',' + z);
 }
 const isForest = (x, z) => FOREST_SET.has(x + ',' + z);
@@ -1326,16 +1327,16 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     noBlob: u => { const [cx, cz] = u.cell, k = cx + ',' + cz, t = water.typeAt(cx, cz); return !u.path && !bridgeInfo.has(k) && (hills.has(k) || SWAMP_SET.has(k) || SAND_SET.has(k) || t === 'river' || t === 'sea' || isCoast(cx, cz)); }});
   const precip = createPrecip({scene});
   let fxGlint = true, wet = false; const glintK = () => { wfx.u.uGlintK.value = fxGlint && !wet ? 1 : 0; };   // 雨雪天没有太阳，海面不反光
-  let snowT0 = null;   // 1.77 积雪量随降雪时间慢慢涨：刚下雪 72%（平地已经能看出零星雪块），75 秒后到 100%
+  let snowT0 = null;   // 1.77 积雪量随降雪时间慢慢涨：刚下雪 90%（平原已经几乎盖满），75 秒后到 100%
   const snowFix = (/[?&]snowk=([\d.]+)/.exec(location.search) || [])[1];   // 调试：&snowk=1 固定积雪量
-  const snowAmt = t => { if (snowFix !== undefined) return +snowFix; if (snowT0 === null) snowT0 = t; const k = Math.max(0, Math.min(1, (t - snowT0) / 75)); return .72 + .28 * k * k * (3 - 2 * k); };
+  const snowAmt = t => { if (snowFix !== undefined) return +snowFix; if (snowT0 === null) snowT0 = t; const k = Math.max(0, Math.min(1, (t - snowT0) / 75)); return .90 + .10 * k * k * (3 - 2 * k); };
   const setPrecip = mode => { precip.setMode(mode); precipMode = mode; wet = mode !== 'off'; if (mode !== 'snow') snowT0 = null; glintK(); }, precipTick = t => { CLOUD_U.uWet.value.y = t % 3600; if (precipMode === 'snow') { snowNow = snowAmt(t); CLOUD_U.uSnow.value.y = t % 3600; } return precip.tick(t); };
   // 雨天换一套阴天光照：太阳很弱且偏冷（影子只剩淡淡一层），天光接管；只包住主画面，画完还原
   const RAIN = {sun: new THREE.Color(0xc4d2e6), sky: new THREE.Color(0xb9c8da), ground: new THREE.Color(0x4f5a60)};
   let precipMode = 'off', lit = null, snowNow = 0;
   const precipBegin = (camera, renderer) => {
     precip.begin(camera, sun.target.position, renderer);
-    if (precipMode === 'snow') CLOUD_U.uSnow.value.x = snowNow || .72;
+    if (precipMode === 'snow') CLOUD_U.uSnow.value.x = snowNow || .9;
     if (precipMode !== 'rain') return;
     lit = [sun.intensity, hemi.intensity, sun.color.clone(), hemi.color.clone(), hemi.groundColor.clone()];
     sun.intensity *= .38; hemi.intensity *= 1.65; sun.color.copy(RAIN.sun); hemi.color.copy(RAIN.sky); hemi.groundColor.copy(RAIN.ground);

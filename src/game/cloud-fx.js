@@ -53,6 +53,7 @@ export const CU = {
   uCloudA: {value: new THREE.Vector4(0, 0, SCALE_A, SCALE_B)}, uCloudB: {value: new THREE.Vector4(.6, .14, 0, 0)},
   uCloudW: {value: new THREE.Vector4(1, 0, 1, 0)}, uCloudO: {value: new THREE.Vector4(0, 0, 0, 0)},
   uAoTex: {value: null}, uAoBox: {value: new THREE.Vector4(0, 0, 1, 1)}, uAoK: {value: 0}, uWet: {value: new THREE.Vector2(0, 0)},   // 1.63 雨天湿地面（x = 强度，y = 时间）
+  uSnowMask: {value: null}, uSnowBox: {value: new THREE.Vector4(-67, -67, 1 / 132, 1 / 132)},   // 1.78 积雪许可图：每格一个像素（66×66，格号 -33..32），0 = 不积雪（沙漠 / 沼泽）
   uSnow: {value: new THREE.Vector2(0, 0)},   // 1.77 雪天积雪（x = 积雪量 0~1，y = 时间，闪点用）
   // 1.52 接触阴影（contact-fx.js 提供贴图）
 };
@@ -60,7 +61,7 @@ export const CU = {
 const DECL = `uniform sampler2D uCloudTex; uniform mat4 uCloudCam; uniform vec4 uCloudA, uCloudB, uCloudW, uCloudO; uniform float uCloudK;
 uniform sampler2D uAoTex; uniform vec4 uAoBox; uniform float uAoK;
 uniform vec2 uWet; uniform float uNoPud; float gmWater = 0.0;
-uniform vec2 uSnow; uniform float uSnowK;
+uniform vec2 uSnow; uniform float uSnowK; uniform sampler2D uSnowMask; uniform vec4 uSnowBox;
 float gmH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gmRings(vec2 p, float cell, float t){
   vec2 g = p / cell, id = floor(g); float h = gmH(id), ph = fract(t * (1.8 + .9 * h) + h * 7.0);
@@ -132,25 +133,31 @@ const WET = `if (uWet.x > 0.0) {
   gl_FragColor.rgb = mix(gl_FragColor.rgb, col, uWet.x);
 }`;
 // 1.77 雪天积雪：直接改**底色**（diffuseColor），所以光照 / 影子 / 云影 / 接触阴影都照常作用在雪上，不会像贴了一层白。插在 normal_fragment_maps 之后（此时有世界法线、gmWater 已按水面写好）。
-// 覆盖量 = (按底色分的基础量 + 高处加成) × 朝上程度：平地草坪只有三四成（零星雪块，格子感还在）；沙地 / 沙滩 / 河岸 / 沙漠大半是雪；公路只薄薄一层（有人清过）；
-// 屋顶、树冠、山顶、岩石顶面因为离地高，雪最厚；侧面基本没有。用同一张云噪声图，大块 + 小块两层，边缘有一圈软过渡。单位材质 userData.noSnow = true 不参与（队色要看得清）。
+// 1.78 改：平原几乎整片盖满（雪天全军行动力下降，地面要一眼是雪地），格子感改用「雪面棋盘明暗 + 细格线」表现；沙漠 / 沼泽整格不积雪（uSnowMask 按世界坐标查格子，连站在那些格上的树 / 石头也不积）；
+// 树冠每棵都有（绿色 + 离地高 → 加成，用细噪声让每棵形状随机）；屋顶按「能挂住雪的斜度」放宽（陡屋面也积），公路薄一层。单位材质 userData.noSnow = true 不参与（队色要看得清）。
 const SNOWD = `if (uSnow.x > 0.0 && uSnowK > 0.0 && gmWater < .5) {
   vec3 swp = (uCloudCam * vec4(-vViewPosition, 1.0)).xyz;
+  vec2 mk = (swp.xz - uSnowBox.xy) * uSnowBox.zw;
+  float allow = (mk.x > 0.0 && mk.x < 1.0 && mk.y > 0.0 && mk.y < 1.0) ? texture2D(uSnowMask, mk).r : 1.0;
   vec3 swn = normalize((uCloudCam * vec4(normal, 0.0)).xyz);
-  float up = smoothstep(.50, .86, swn.y);
   vec3 al = diffuseColor.rgb;
   float mx = max(al.r, max(al.g, al.b)), mn = min(al.r, min(al.g, al.b)), sat = (mx - mn) / max(mx, .001), lum = dot(al, vec3(.2126, .7152, .0722));
-  float sand = smoothstep(1.22, 1.6, al.r / max(al.b, .001)) * step(al.g, al.r * 1.04);
-  float road = (1.0 - smoothstep(.07, .20, sat)) * (1.0 - smoothstep(.20, .40, lum));
-  float elev = smoothstep(.22, 1.5, swp.y);
-  float base = mix(SNOW_GROUND, SNOW_SAND, sand); base = mix(base, SNOW_ROAD, road);
-  float cover = clamp(uSnow.x * (base + SNOW_ELEV * elev), 0.0, 1.0) * up;
+  float elev = smoothstep(.20, 1.3, swp.y);
+  float up = mix(smoothstep(.50, .86, swn.y), smoothstep(.18, .50, swn.y), elev);
+  float green = smoothstep(1.06, 1.25, al.g / max(max(al.r, al.b), .001));
+  float road = (1.0 - smoothstep(.07, .20, sat)) * (1.0 - smoothstep(.20, .40, lum)) * (1.0 - elev);
+  float canopy = green * smoothstep(.30, .75, swp.y);
+  float base = mix(SNOW_GROUND, SNOW_ROAD, road);
+  float cover = clamp(uSnow.x * (base + SNOW_ELEV * elev) + canopy * .5, 0.0, 1.0) * up * allow;
   if (cover > .004) {
-    float n = texture2D(uCloudTex, swp.xz / 10.0 + .13).r * .62 + texture2D(uCloudTex, swp.xz / 3.3 + .41).g * .38;
+    float n = texture2D(uCloudTex, swp.xz / 10.0 + .13).r * .5 + texture2D(uCloudTex, swp.xz / mix(3.3, 1.25, canopy) + .41).g * .5;
     float sn = smoothstep(1.0 - cover - .06, 1.0 - cover + .06, n * .85 + .15) * step(.004, cover);
-    vec3 snowCol = vec3(SNOW_ALB);
+    vec2 cc = swp.xz * .5 + .5, cf = fract(cc);
+    float par = mod(floor(cc.x) + floor(cc.y), 2.0), edge = 1.0 - smoothstep(.0, .035, min(min(cf.x, 1.0 - cf.x), min(cf.y, 1.0 - cf.y)));
+    vec3 snowCol = vec3(SNOW_ALB) * (1.0 - (1.0 - elev) * (SNOW_CHECK * par + SNOW_LINE * edge));   // 格子感：雪面棋盘明暗 + 细格线（只在地面，屋顶 / 树冠上不画）
     diffuseColor.rgb = mix(al, snowCol, sn);
     vec2 g = swp.xz / .17, id = floor(g); float h = gmH(id), tw = step(.80, h) * smoothstep(.45, .0, abs(fract(uSnow.y * (.5 + h) + h * 11.0) - .5)) * smoothstep(.10, .02, length(fract(g) - .5));
+    totalEmissiveRadiance += vec3(SNOW_LIFT) * sn * (.35 + .65 * elev);                       // 背阴面的雪垫一点底光：屋顶 / 树冠 / 山的背光面不至于灰蓝得看不出是雪
     totalEmissiveRadiance += vec3(.16, .18, .22) * tw * sn * up;                  // 偶尔一闪的雪面反光，很轻
   }
 }`;
@@ -162,12 +169,12 @@ function sunChunk() {
   return c.slice(0, i + info.length) + '\n gmSun = directLight.color;' + c.slice(i + info.length, j) + 'directLight.color = min( directLight.color, gmSun * ( 1.0 - gmCloudOcc ) );\n  ' + c.slice(j);
 }
 
-const SNOW_CONST = {SNOW_GROUND: '.34', SNOW_SAND: '.90', SNOW_ROAD: '.26', SNOW_ELEV: '.62', SNOW_ALB: '.86, .91, 1.0'};
+const SNOW_CONST = {SNOW_GROUND: '.97', SNOW_ROAD: '.22', SNOW_ELEV: '1.0', SNOW_CHECK: '.075', SNOW_LINE: '.06', SNOW_LIFT: '.16, .18, .22', SNOW_ALB: '.86, .91, 1.0'};
 export function injectCloud(shader, k = 1, noPud = 0, noSnow = 0) {
   const f = shader.fragmentShader;
   if (!f.includes('#include <lights_fragment_begin>') || !f.includes('#include <colorspace_fragment>') || f.includes('uCloudTex')) return;   // 不受光的材质 / 已经注入过
   CU.uCloudTex.value = fields().tex;
-  for (const n of ['uCloudTex', 'uCloudCam', 'uCloudA', 'uCloudB', 'uCloudW', 'uCloudO', 'uAoTex', 'uAoBox', 'uAoK', 'uWet', 'uSnow']) shader.uniforms[n] = CU[n];
+  for (const n of ['uCloudTex', 'uCloudCam', 'uCloudA', 'uCloudB', 'uCloudW', 'uCloudO', 'uAoTex', 'uAoBox', 'uAoK', 'uWet', 'uSnow', 'uSnowMask', 'uSnowBox']) shader.uniforms[n] = CU[n];
   shader.uniforms.uCloudK = {value: k}; shader.uniforms.uNoPud = {value: noPud}; shader.uniforms.uSnowK = {value: noSnow ? 0 : 1};
   shader.fragmentShader = f.replace('#include <common>', '#include <common>\n' + DECL)
     .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + SNOWD.replace(/SNOW_[A-Z]+/g, m => SNOW_CONST[m]))
@@ -236,3 +243,13 @@ export const weather = {
   },
   info() { return {mode: this.mode, kind: this.mode === 'test' ? 'test' : this.kind, cov: this.cov, depth: this.depth, speed: this.speed, master: this.master, seed: this.seed, wind: this.windNow || 0}; },
 };
+
+// 1.78 积雪许可图：blocked 是不许积雪的格子（'x,z' 字符串集合：沙漠、沼泽）；换关卡时重建。图外一律允许。
+const SNOW_N = 66, SNOW_ORG = -33;
+export function setSnowMask(blocked) {
+  const d = new Uint8Array(SNOW_N * SNOW_N * 4).fill(255);
+  for (const k of blocked) { const [x, z] = k.split(',').map(Number), i = x - SNOW_ORG, j = z - SNOW_ORG; if (i >= 0 && j >= 0 && i < SNOW_N && j < SNOW_N) { const o = (j * SNOW_N + i) * 4; d[o] = d[o + 1] = d[o + 2] = 0; } }
+  if (CU.uSnowMask.value) CU.uSnowMask.value.dispose();
+  const t = new THREE.DataTexture(d, SNOW_N, SNOW_N, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true;
+  CU.uSnowMask.value = t;
+}

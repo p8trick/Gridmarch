@@ -1,4 +1,4 @@
-"""1.77 雪天积雪冒烟：下雪时画面里偏白的像素明显多于不下雪；单位队色不被盖住；没有着色器报错。"""
+"""1.77 雪天积雪冒烟：下雪时画面里偏白的像素明显多于不下雪；没有着色器报错。1.78：沙漠 / 沼泽格在积雪许可图里是 0，普通格是 255；开局雪量下平原几乎盖满。"""
 import sys
 from playwright.sync_api import sync_playwright
 from PIL import Image
@@ -17,7 +17,12 @@ with sync_playwright() as p:
     w0, e0 = shot(b.new_page(viewport={'width': 800, 'height': 480}), 'precip=off')
     w1, e1 = shot(b.new_page(viewport={'width': 800, 'height': 480}), 'precip=snow&snowk=1')
     w2, e2 = shot(b.new_page(viewport={'width': 800, 'height': 480}), 'precip=snow&snowk=.72')
+    pg = b.new_page(viewport={'width': 800, 'height': 480}); pg.goto(f'{BASE}/index.html?go=battle&seed=7&units=1&idle=0&weather=off'); pg.wait_for_timeout(5000)
+    mk = pg.evaluate('''async()=>{const C=await import('/src/game/cloud-fx.js');const d=C.CU.uSnowMask.value.image.data;const at=(x,z)=>d[((z+33)*66+(x+33))*4];
+        return {swamp:at(-8,-5),plain:at(30,30),blockedCount:Array.from(d).filter((v,i)=>i%4==0&&v==0).length}}''')
     b.close()
+assert mk['swamp'] == 0, ('第一关 (-8,-5) 是沼泽格，不许积雪', mk)
+assert mk['plain'] == 255 and mk['blockedCount'] >= 10, ('图外 / 普通格允许积雪，沙漠也要在图里', mk)
 print(f'白色占比 无雪 {w0:.3f} / 满量雪 {w1:.3f} / 开局雪 {w2:.3f}')
 assert not (e0 or e1 or e2), (e0, e1, e2)
 assert w1 > w0 + .08, ('满量积雪应明显更白', w0, w1)
