@@ -170,12 +170,12 @@ function sunChunk() {
 }
 
 const SNOW_CONST = {SNOW_GROUND: '.97', SNOW_ROAD: '.22', SNOW_ELEV: '1.0', SNOW_CHECK: '.075', SNOW_LINE: '.06', SNOW_LIFT: '.16, .18, .22', SNOW_ALB: '.86, .91, 1.0'};
-export function injectCloud(shader, k = 1, noPud = 0, noSnow = 0) {
+export function injectCloud(shader, k = 1, noPud = 0, mat = null) {
   const f = shader.fragmentShader;
   if (!f.includes('#include <lights_fragment_begin>') || !f.includes('#include <colorspace_fragment>') || f.includes('uCloudTex')) return;   // 不受光的材质 / 已经注入过
   CU.uCloudTex.value = fields().tex;
   for (const n of ['uCloudTex', 'uCloudCam', 'uCloudA', 'uCloudB', 'uCloudW', 'uCloudO', 'uAoTex', 'uAoBox', 'uAoK', 'uWet', 'uSnow', 'uSnowMask', 'uSnowBox']) shader.uniforms[n] = CU[n];
-  shader.uniforms.uCloudK = {value: k}; shader.uniforms.uNoPud = {value: noPud}; shader.uniforms.uSnowK = {value: noSnow ? 0 : 1};
+  shader.uniforms.uCloudK = {value: k}; shader.uniforms.uNoPud = {value: noPud}; shader.uniforms.uSnowK = {get value() { return mat && mat.userData && mat.userData.noSnow ? 0 : 1; }};   // 1.79 活读：材质的 noSnow 标记在编译之后才补上也生效（单位的材质有的是后来才建的）
   shader.fragmentShader = f.replace('#include <common>', '#include <common>\n' + DECL)
     .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + SNOWD.replace(/SNOW_[A-Z]+/g, m => SNOW_CONST[m]))
     .replace('#include <lights_fragment_begin>', SHADE + '\n' + sunChunk())
@@ -185,7 +185,7 @@ let installed = false;
 // 必须在任何材质第一次编译之前调用（world.js 顶层）：给所有没有自己 onBeforeCompile 的材质一个默认注入；自己覆盖了的（水面）手动 injectCloud，链着 prev 的（变灰）会自动带上
 export function installCloud() {
   if (installed) return; installed = true;
-  THREE.Material.prototype.onBeforeCompile = function (shader) { injectCloud(shader, this.userData && this.userData.cloudK != null ? this.userData.cloudK : 1, this.userData && this.userData.noPud ? 1 : 0, this.userData && this.userData.noSnow ? 1 : 0); };
+  THREE.Material.prototype.onBeforeCompile = function (shader) { injectCloud(shader, this.userData && this.userData.cloudK != null ? this.userData.cloudK : 1, this.userData && this.userData.noPud ? 1 : 0, this); };
 }
 
 // ───────── 天气导演 ─────────

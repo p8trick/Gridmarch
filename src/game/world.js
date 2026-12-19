@@ -1327,10 +1327,12 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     noBlob: u => { const [cx, cz] = u.cell, k = cx + ',' + cz, t = water.typeAt(cx, cz); return !u.path && !bridgeInfo.has(k) && (hills.has(k) || SWAMP_SET.has(k) || SAND_SET.has(k) || t === 'river' || t === 'sea' || isCoast(cx, cz)); }});
   const precip = createPrecip({scene});
   let fxGlint = true, wet = false; const glintK = () => { wfx.u.uGlintK.value = fxGlint && !wet ? 1 : 0; };   // 雨雪天没有太阳，海面不反光
-  let snowT0 = null;   // 1.77 积雪量随降雪时间慢慢涨：刚下雪 90%（平原已经几乎盖满），75 秒后到 100%
-  const snowFix = (/[?&]snowk=([\d.]+)/.exec(location.search) || [])[1];   // 调试：&snowk=1 固定积雪量
-  const snowAmt = t => { if (snowFix !== undefined) return +snowFix; if (snowT0 === null) snowT0 = t; const k = Math.max(0, Math.min(1, (t - snowT0) / 75)); return .90 + .10 * k * k * (3 - 2 * k); };
-  const setPrecip = mode => { precip.setMode(mode); precipMode = mode; wet = mode !== 'off'; if (mode !== 'snow') snowT0 = null; glintK(); }, precipTick = t => { CLOUD_U.uWet.value.y = t % 3600; if (precipMode === 'snow') { snowNow = snowAmt(t); CLOUD_U.uSnow.value.y = t % 3600; } return precip.tick(t); };
+    const SNOW_AMT = .9, snowFix = (/[?&]snowk=([\d.]+)/.exec(location.search) || [])[1];   // 1.79 积雪量固定 90%（不再随时间涨）；调试：&snowk=1 改量
+  const snowAmt = () => snowFix !== undefined ? +snowFix : SNOW_AMT;
+  // 1.79 所有作战部队不积雪：材质标 noSnow，着色器活读。步兵 / 反坦克兵换 LOD、重建模型时会产生新材质，所以雪天里每隔十几帧把全部单位扫一遍补标
+  const markNoSnow = () => { for (const u of units) u.holder.traverse(o => { if (o.isMesh && o.material) for (const m of [].concat(o.material)) if (m && !m.userData.noSnow) m.userData.noSnow = true; }); };
+  let snowSweep = 0;
+  const setPrecip = mode => { precip.setMode(mode); precipMode = mode; wet = mode !== 'off'; if (mode === 'snow') markNoSnow(); glintK(); }, precipTick = t => { CLOUD_U.uWet.value.y = t % 3600; if (precipMode === 'snow') { snowNow = snowAmt(); CLOUD_U.uSnow.value.y = t % 3600; if (++snowSweep % 12 === 0) markNoSnow(); } return precip.tick(t); };
   // 雨天换一套阴天光照：太阳很弱且偏冷（影子只剩淡淡一层），天光接管；只包住主画面，画完还原
   const RAIN = {sun: new THREE.Color(0xc4d2e6), sky: new THREE.Color(0xb9c8da), ground: new THREE.Color(0x4f5a60)};
   let precipMode = 'off', lit = null, snowNow = 0;
