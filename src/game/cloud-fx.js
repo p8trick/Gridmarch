@@ -53,12 +53,14 @@ export const CU = {
   uCloudA: {value: new THREE.Vector4(0, 0, SCALE_A, SCALE_B)}, uCloudB: {value: new THREE.Vector4(.6, .14, 0, 0)},
   uCloudW: {value: new THREE.Vector4(1, 0, 1, 0)}, uCloudO: {value: new THREE.Vector4(0, 0, 0, 0)},
   uAoTex: {value: null}, uAoBox: {value: new THREE.Vector4(0, 0, 1, 1)}, uAoK: {value: 0}, uWet: {value: new THREE.Vector2(0, 0)},   // 1.63 雨天湿地面（x = 强度，y = 时间）
+  uSnow: {value: new THREE.Vector2(0, 0)},   // 1.77 雪天积雪（x = 积雪量 0~1，y = 时间，闪点用）
   // 1.52 接触阴影（contact-fx.js 提供贴图）
 };
 
 const DECL = `uniform sampler2D uCloudTex; uniform mat4 uCloudCam; uniform vec4 uCloudA, uCloudB, uCloudW, uCloudO; uniform float uCloudK;
 uniform sampler2D uAoTex; uniform vec4 uAoBox; uniform float uAoK;
 uniform vec2 uWet; uniform float uNoPud; float gmWater = 0.0;
+uniform vec2 uSnow; uniform float uSnowK;
 float gmH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gmRings(vec2 p, float cell, float t){
   vec2 g = p / cell, id = floor(g); float h = gmH(id), ph = fract(t * (1.8 + .9 * h) + h * 7.0);
@@ -129,6 +131,29 @@ const WET = `if (uWet.x > 0.0) {
   }
   gl_FragColor.rgb = mix(gl_FragColor.rgb, col, uWet.x);
 }`;
+// 1.77 雪天积雪：直接改**底色**（diffuseColor），所以光照 / 影子 / 云影 / 接触阴影都照常作用在雪上，不会像贴了一层白。插在 normal_fragment_maps 之后（此时有世界法线、gmWater 已按水面写好）。
+// 覆盖量 = (按底色分的基础量 + 高处加成) × 朝上程度：平地草坪只有三四成（零星雪块，格子感还在）；沙地 / 沙滩 / 河岸 / 沙漠大半是雪；公路只薄薄一层（有人清过）；
+// 屋顶、树冠、山顶、岩石顶面因为离地高，雪最厚；侧面基本没有。用同一张云噪声图，大块 + 小块两层，边缘有一圈软过渡。单位材质 userData.noSnow = true 不参与（队色要看得清）。
+const SNOWD = `if (uSnow.x > 0.0 && uSnowK > 0.0 && gmWater < .5) {
+  vec3 swp = (uCloudCam * vec4(-vViewPosition, 1.0)).xyz;
+  vec3 swn = normalize((uCloudCam * vec4(normal, 0.0)).xyz);
+  float up = smoothstep(.50, .86, swn.y);
+  vec3 al = diffuseColor.rgb;
+  float mx = max(al.r, max(al.g, al.b)), mn = min(al.r, min(al.g, al.b)), sat = (mx - mn) / max(mx, .001), lum = dot(al, vec3(.2126, .7152, .0722));
+  float sand = smoothstep(1.22, 1.6, al.r / max(al.b, .001)) * step(al.g, al.r * 1.04);
+  float road = (1.0 - smoothstep(.07, .20, sat)) * (1.0 - smoothstep(.20, .40, lum));
+  float elev = smoothstep(.22, 1.5, swp.y);
+  float base = mix(SNOW_GROUND, SNOW_SAND, sand); base = mix(base, SNOW_ROAD, road);
+  float cover = clamp(uSnow.x * (base + SNOW_ELEV * elev), 0.0, 1.0) * up;
+  if (cover > .004) {
+    float n = texture2D(uCloudTex, swp.xz / 10.0 + .13).r * .62 + texture2D(uCloudTex, swp.xz / 3.3 + .41).g * .38;
+    float sn = smoothstep(1.0 - cover - .06, 1.0 - cover + .06, n * .85 + .15) * step(.004, cover);
+    vec3 snowCol = vec3(SNOW_ALB);
+    diffuseColor.rgb = mix(al, snowCol, sn);
+    vec2 g = swp.xz / .17, id = floor(g); float h = gmH(id), tw = step(.80, h) * smoothstep(.45, .0, abs(fract(uSnow.y * (.5 + h) + h * 11.0) - .5)) * smoothstep(.10, .02, length(fract(g) - .5));
+    totalEmissiveRadiance += vec3(.16, .18, .22) * tw * sn * up;                  // 偶尔一闪的雪面反光，很轻
+  }
+}`;
 // three 的光照片段里只有一盏平行光（太阳）：记下它投影前的颜色，投影之后再和云的遮挡取 min
 function sunChunk() {
   const c = THREE.ShaderChunk.lights_fragment_begin, info = 'getDirectionalLightInfo( directionalLight, directLight );';
@@ -137,13 +162,15 @@ function sunChunk() {
   return c.slice(0, i + info.length) + '\n gmSun = directLight.color;' + c.slice(i + info.length, j) + 'directLight.color = min( directLight.color, gmSun * ( 1.0 - gmCloudOcc ) );\n  ' + c.slice(j);
 }
 
-export function injectCloud(shader, k = 1, noPud = 0) {
+const SNOW_CONST = {SNOW_GROUND: '.34', SNOW_SAND: '.90', SNOW_ROAD: '.26', SNOW_ELEV: '.62', SNOW_ALB: '.86, .91, 1.0'};
+export function injectCloud(shader, k = 1, noPud = 0, noSnow = 0) {
   const f = shader.fragmentShader;
   if (!f.includes('#include <lights_fragment_begin>') || !f.includes('#include <colorspace_fragment>') || f.includes('uCloudTex')) return;   // 不受光的材质 / 已经注入过
   CU.uCloudTex.value = fields().tex;
-  for (const n of ['uCloudTex', 'uCloudCam', 'uCloudA', 'uCloudB', 'uCloudW', 'uCloudO', 'uAoTex', 'uAoBox', 'uAoK', 'uWet']) shader.uniforms[n] = CU[n];
-  shader.uniforms.uCloudK = {value: k}; shader.uniforms.uNoPud = {value: noPud};
+  for (const n of ['uCloudTex', 'uCloudCam', 'uCloudA', 'uCloudB', 'uCloudW', 'uCloudO', 'uAoTex', 'uAoBox', 'uAoK', 'uWet', 'uSnow']) shader.uniforms[n] = CU[n];
+  shader.uniforms.uCloudK = {value: k}; shader.uniforms.uNoPud = {value: noPud}; shader.uniforms.uSnowK = {value: noSnow ? 0 : 1};
   shader.fragmentShader = f.replace('#include <common>', '#include <common>\n' + DECL)
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + SNOWD.replace(/SNOW_[A-Z]+/g, m => SNOW_CONST[m]))
     .replace('#include <lights_fragment_begin>', SHADE + '\n' + sunChunk())
     .replace('#include <colorspace_fragment>', TONE.replace('TONE_K', TONE_K.toFixed(2)) + '\n' + AO + '\n' + WET + '\n#include <colorspace_fragment>');
 }
@@ -151,7 +178,7 @@ let installed = false;
 // 必须在任何材质第一次编译之前调用（world.js 顶层）：给所有没有自己 onBeforeCompile 的材质一个默认注入；自己覆盖了的（水面）手动 injectCloud，链着 prev 的（变灰）会自动带上
 export function installCloud() {
   if (installed) return; installed = true;
-  THREE.Material.prototype.onBeforeCompile = function (shader) { injectCloud(shader, this.userData && this.userData.cloudK != null ? this.userData.cloudK : 1, this.userData && this.userData.noPud ? 1 : 0); };
+  THREE.Material.prototype.onBeforeCompile = function (shader) { injectCloud(shader, this.userData && this.userData.cloudK != null ? this.userData.cloudK : 1, this.userData && this.userData.noPud ? 1 : 0, this.userData && this.userData.noSnow ? 1 : 0); };
 }
 
 // ───────── 天气导演 ─────────

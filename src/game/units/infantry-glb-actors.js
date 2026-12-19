@@ -33,7 +33,7 @@ export function preloadGlbInfantry() {
       const [l0, l1, l2, an, r0, r1, r2] = await Promise.all(['infantry_lod0', 'infantry_lod1', 'infantry_lod2', 'infantry_anims', 'weapon_rifle_lod0', 'weapon_rifle_lod1', 'weapon_rifle_lod2'].map(n => loadGlb(BASE + n + '.glb')));
       const tex = {}; await Promise.all(Object.entries(TEAM_TEX).map(async ([k, v]) => { tex[k] = await loadTexture(BASE + 'tex_hybrid_' + v + '.png'); }));
       const teamMat = {};
-      for (const k of Object.keys(TEAM_TEX)) { const m = l0.materials[0].clone(); m.map = tex[k]; m.needsUpdate = true; teamMat[k] = m; }
+      for (const k of Object.keys(TEAM_TEX)) { const m = l0.materials[0].clone(); m.map = tex[k]; m.userData.noSnow = true; m.needsUpdate = true; teamMat[k] = m; }
       const firstSkinned = a => { let r = null; a.scene.traverse(o => { if (!r && o.isSkinnedMesh) r = o; }); return r; };
       const sm = [l0, l1, l2].map(firstSkinned), geoms = sm.map(m => m.geometry);
       for (const g of geoms) g.computeBoundingBox();

@@ -463,7 +463,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     if (!actors && model.setAim && spec.type !== 'mlrs') { const sa = model.setAim.bind(model); model._aim = {yaw: 0, el: 0}; model.setAim = (y = 0, e = 0) => { model._aim.yaw = y; model._aim.el = e; return sa(y, e); }; }   // 1.21 记下炮塔现在的朝向 / 仰角，移动时好缓缓转回正前
     const lbox = new THREE.Box3().setFromObject(model), msz = lbox.getSize(new THREE.Vector3());   // 0.74：lbox 留着给血量角标按模型实际轮廓定位
     const holder = new THREE.Group(); holder.add(model); holder.rotation.y = spec.face; holder.name = spec.name;
-    model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; for (const m of [].concat(o.material)) if (m) m.userData.noSnow = true; } });   // 1.77 雪天积雪不落在单位身上（队色要看得清）
     unitsGroup.add(holder);
     const gear = actors ? null : collectGear(model);   // 车辆（非步兵）才有行走部分
     const ring = new THREE.Mesh(new THREE.RingGeometry(STAND_R - .02, STAND_R + .02, 48), new THREE.MeshBasicMaterial({color: 0xffeed0, side: THREE.DoubleSide}));
@@ -1326,18 +1326,22 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     noBlob: u => { const [cx, cz] = u.cell, k = cx + ',' + cz, t = water.typeAt(cx, cz); return !u.path && !bridgeInfo.has(k) && (hills.has(k) || SWAMP_SET.has(k) || SAND_SET.has(k) || t === 'river' || t === 'sea' || isCoast(cx, cz)); }});
   const precip = createPrecip({scene});
   let fxGlint = true, wet = false; const glintK = () => { wfx.u.uGlintK.value = fxGlint && !wet ? 1 : 0; };   // 雨雪天没有太阳，海面不反光
-  const setPrecip = mode => { precip.setMode(mode); precipMode = mode; wet = mode !== 'off'; glintK(); }, precipTick = t => { CLOUD_U.uWet.value.y = t % 3600; return precip.tick(t); };
+  let snowT0 = null;   // 1.77 积雪量随降雪时间慢慢涨：刚下雪 72%（平地已经能看出零星雪块），75 秒后到 100%
+  const snowFix = (/[?&]snowk=([\d.]+)/.exec(location.search) || [])[1];   // 调试：&snowk=1 固定积雪量
+  const snowAmt = t => { if (snowFix !== undefined) return +snowFix; if (snowT0 === null) snowT0 = t; const k = Math.max(0, Math.min(1, (t - snowT0) / 75)); return .72 + .28 * k * k * (3 - 2 * k); };
+  const setPrecip = mode => { precip.setMode(mode); precipMode = mode; wet = mode !== 'off'; if (mode !== 'snow') snowT0 = null; glintK(); }, precipTick = t => { CLOUD_U.uWet.value.y = t % 3600; if (precipMode === 'snow') { snowNow = snowAmt(t); CLOUD_U.uSnow.value.y = t % 3600; } return precip.tick(t); };
   // 雨天换一套阴天光照：太阳很弱且偏冷（影子只剩淡淡一层），天光接管；只包住主画面，画完还原
   const RAIN = {sun: new THREE.Color(0xc4d2e6), sky: new THREE.Color(0xb9c8da), ground: new THREE.Color(0x4f5a60)};
-  let precipMode = 'off', lit = null;
+  let precipMode = 'off', lit = null, snowNow = 0;
   const precipBegin = (camera, renderer) => {
     precip.begin(camera, sun.target.position, renderer);
+    if (precipMode === 'snow') CLOUD_U.uSnow.value.x = snowNow || .72;
     if (precipMode !== 'rain') return;
     lit = [sun.intensity, hemi.intensity, sun.color.clone(), hemi.color.clone(), hemi.groundColor.clone()];
     sun.intensity *= .38; hemi.intensity *= 1.65; sun.color.copy(RAIN.sun); hemi.color.copy(RAIN.sky); hemi.groundColor.copy(RAIN.ground);
     CLOUD_U.uWet.value.x = 1;
   }, precipEnd = () => {
-    precip.end(); CLOUD_U.uWet.value.x = 0;
+    precip.end(); CLOUD_U.uWet.value.x = 0; CLOUD_U.uSnow.value.x = 0;
     if (!lit) return;
     sun.intensity = lit[0]; hemi.intensity = lit[1]; sun.color.copy(lit[2]); hemi.color.copy(lit[3]); hemi.groundColor.copy(lit[4]); lit = null;
   };
