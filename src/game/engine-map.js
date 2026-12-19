@@ -1,5 +1,6 @@
 import {planWater, bridgeCellsOf} from './map-builder.js';
 import {createGame} from '../rules/engine.js';
+import {makeWeatherCfg} from '../rules/weather.js';
 
 // 关卡预设 → 规则引擎（0.40）。纯数据、不碰 three / DOM，Node 里可测。
 // 坐标：关卡用世界格坐标 (cx, cz)（可以是负数）；引擎用 0 起的 (x, y)：x = cx - x0，y = cz - z0。
@@ -41,6 +42,7 @@ export function terrainGrid(preset) {
 
 // 预设 → {game, specs, toEngine, toWorld}
 //   preset.start = {funds: [蓝, 红], units: [{type, owner, c: [cx, cz]}]}（关卡生成器给，见 level1.js）
+//   opts：{funds, config, weatherOn（菜单「天气」开关，默认开）, seed（天气种子）}；关卡数据的 weather 字段（1.80）：{mode:'random', probs, firstClearDays, noConsecutive} 或 {mode:'fixed', kind}
 //   specs：给 world.js 的单位规格，spec.id 对应引擎单位 id
 export function createGameFromPreset(preset, opts = {}) {
   const [x0] = preset.x, [z0] = preset.z, start = preset.start || {funds: [0, 0], units: []};
@@ -48,7 +50,7 @@ export function createGameFromPreset(preset, opts = {}) {
   const owners = {};
   for (const b of preset.layout.buildings) if (PLAYER_OF[b.owner] !== undefined) { const [x, y] = toEngine(b.cell); owners[key(x, y)] = PLAYER_OF[b.owner]; }
   const units = start.units.map(u => { const [x, y] = toEngine(u.c); return {type: u.type, owner: u.owner, x, y}; });
-  const game = createGame({terrain: terrainGrid(preset), units, owners, funds: opts.funds || start.funds, config: opts.config});
+  const game = createGame({terrain: terrainGrid(preset), units, owners, funds: opts.funds || start.funds, config: {weather: makeWeatherCfg(preset.weather, opts.weatherOn !== false, opts.seed || 1), ...opts.config}});
   const specs = [];
   for (const u of game.units) { const s = specOfUnit(u, toWorld); if (s) specs.push(s); }
   return {game, specs, toEngine, toWorld};

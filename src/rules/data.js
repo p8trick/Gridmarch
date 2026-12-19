@@ -18,6 +18,7 @@ export const CONFIG = {
   maxUnits: 40,        // 0.88：每方单位数上限（高战 = 40）；到上限不能再生产，兵工厂点击会提示
   repair: true,        // 0.81：回合开始，己方陆军站在己方城市 / 总部 / 兵工厂上 = 修理 + 补给弹药燃料（高战规则，机场 / 船坞只修空军 / 海军，现在没有）
   repairHp: 20,        // 每回合最多回复的血量点数（20 点 = 2 格）；修理费 = 造价 × 回复点数 / 100，钱不够这个单位就不修
+  weather: null,       // 1.80 回合天气设置（makeWeatherCfg 生成，开局写入、随存档走）；null = 永远晴
   hqWin: true,         // 0.77：占领对方总部 = 直接获胜（高战规则）；关掉则总部只是一座普通的可占领建筑
 };
 
@@ -36,7 +37,7 @@ export const UNITS = {
   inf:     {name: '步兵',     move: 3, vision: 2, mt: 'foot',  range: [1, 1], fuel: Infinity, ammo: 0, primary: false, secondary: true,  indirect: false, capture: true,  cost: 1000},
   mech:    {name: '反坦克兵',   move: 2, vision: 2, mt: 'mech',  range: [1, 1], fuel: Infinity, ammo: 3, primary: true,  secondary: true,  indirect: false, capture: true,  cost: 3000},
   recon:   {name: '快速侦察车', move: 8, vision: 5, mt: 'wheel', range: [1, 1], fuel: 80, ammo: 0, primary: false, secondary: true,  indirect: false, capture: false, cost: 4000},
-  apc:     {name: '装甲运输车', move: 6, vision: 1, mt: 'tread', range: [1, 1], fuel: 70, ammo: 0, primary: false, secondary: false, indirect: false, capture: false, cost: 4000, carry: ['inf', 'mech'], supply: true},
+  apc:     {name: '装甲运输车', move: 6, vision: 1, mt: 'tread', range: [1, 1], fuel: 70, ammo: 0, primary: false, secondary: false, indirect: false, capture: false, cost: 4000, carry: ['inf', 'mech'], supply: true, rainSlow: true},   // 1.80 rainSlow：引擎按履带算地形，但车是轮式，雨天按轮式算（weather.js）
   tank:    {name: '轻坦',     move: 6, vision: 3, mt: 'tread', range: [1, 1], fuel: 70, ammo: 9, primary: true,  secondary: true,  indirect: false, capture: false, cost: 7000},
   mdtank:  {name: '中坦',     move: 5, vision: 1, mt: 'tread', range: [1, 1], fuel: 50, ammo: 8, primary: true,  secondary: true,  indirect: false, capture: false, cost: 16000},
   neotank: {name: '重坦',     move: 6, vision: 1, mt: 'tread', range: [1, 1], fuel: 99, ammo: 9, primary: true,  secondary: true,  indirect: false, capture: false, cost: 20000},

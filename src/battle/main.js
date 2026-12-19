@@ -16,6 +16,7 @@ import {createGameFromPreset, specOfUnit, TEAM_OF} from '../game/engine-map.js';
 import {serializeGame, restoreGame} from '../rules/save.js';
 import {UNITS as RULE_UNITS, TERRAINS as RULE_TERRAINS} from '../rules/data.js';
 import {strike} from '../rules/combat.js';
+import {weatherOf} from '../rules/weather.js';
 import {dispHp, unitAt, produce as engineProduce, canProduce, endTurn as engineEndTurn, reachable as engineReach, footprint as engineFoot, pathOf, move as engineMove, undoMove as engineUndo, wait as engineWait, capture as engineCapture, disband as engineDisband, canCapture, attack as engineAttack, targetsOf, forecast, atUnitCap, join as engineJoin, joinTargetOf, load as engineLoad, unload as engineUnload, supply as engineSupply, supplyNeighbors, unloadCells, loadTargetOf, canLoadInto, relocated} from '../rules/engine.js';
 
 // 战场（正式游戏的页面层）：关卡 → 世界 → 相机 → 触控。规则引擎接入前，这里只负责把战场"摆出来、看得清、转得动"。
@@ -46,6 +47,8 @@ export async function mountBattle(host, stage, opts = {}) {
   <ul class="pmenu" id="pMain">
     <li><button class="item" data-act="resume"><span class="txt"><span class="main" data-i18n="menu.resume">继续</span></span></button></li>
     <li><button class="item" data-act="quality"><span class="txt"><span class="main" data-i18n="menu.quality">画质</span></span></button></li>
+    <li><button class="item" data-act="weather"><span class="txt"><span class="main" data-i18n="menu.weather">天气</span><span class="pst" id="pWeatherSt">开</span></span></button></li>
+    <li class="pnote" data-i18n="menu.weatherNote">开：每天随机天气（晴为主，偶尔下雨 / 下雪），不预告；雨 / 雪整天有效，两方回合都结束后消失。雪：陆军移动力 −1；雨：轮式单位离开公路后移动力 −1。关：永远晴。下一局生效（关卡规定的天气不受影响）</li>
     <li><button class="item" data-act="sfx"><span class="txt"><span class="main" data-i18n="menu.sfx">界面音效</span><span class="pst" id="pSfxSt">开</span></span></button></li>
     <li id="mSideLi" hidden><button class="item" id="bSide" data-act="side" aria-label="画面上下颠倒时点这里换边" data-i18n-aria="menu.sideAria"><span class="txt"><span class="main" data-i18n="menu.side">换边</span></span></button></li>
     <li><button class="item" data-act="cmd"><span class="txt"><span class="main" data-i18n="menu.command">军务</span></span></button></li>
@@ -71,8 +74,8 @@ export async function mountBattle(host, stage, opts = {}) {
     <li><button class="item" data-act="glint"><span class="txt"><span class="main" data-i18n="menu.glint">海面反光</span><span class="pst" id="pGlintSt">碎光</span></span></button></li>
     <li><button class="item" data-act="cloud"><span class="txt"><span class="main" data-i18n="menu.cloud">云影天气</span><span class="pst" id="pCloudSt"></span></span></button></li>
     <li class="pnote" data-i18n="menu.cloudNote">地面、建筑、树、单位上飘过的云影，每局随机天气（晴 / 少云 / 多云 / 阴）、风向和云的厚薄。自然 = 随机天气；测试 = 云影必现、较深较快，用来确认功能；关 = 没有云影、不额外重画。只有影子，看不到云；有云时约 9 帧/秒重画，会多耗一点电</li>
-    <li><button class="item" data-act="precip"><span class="txt"><span class="main" data-i18n="menu.precip">雨雪画面</span><span class="pst" id="pPrecipSt">关</span></span></button></li>
-    <li class="pnote" data-i18n="menu.precipNote">雨丝和水花 / 飘雪。目前只是画面，不影响规则；开着时约 30 帧/秒重画，会多耗一些电</li>
+    <li><button class="item" data-act="precip"><span class="txt"><span class="main" data-i18n="menu.precip">雨雪画面特效</span><span class="pst" id="pPrecipSt">开</span></span></button></li>
+    <li class="pnote" data-i18n="menu.precipNote">下雨 / 下雪那一天的雨丝、水花、飘雪和积雪。关掉只是不画特效，天气规则照常生效；下雨 / 下雪时约 30 帧/秒重画，会多耗一些电</li>
     <li><button class="item" data-act="wstyle"><span class="txt"><span class="main" data-i18n="menu.wstyle">水面风格</span><span class="pst" id="pWStyleSt">卡通</span></span></button></li>
     <li class="pnote" data-i18n="menu.wstyleNote">平滑：柔和渐变；卡通：分层色阶、硬边白沫。整片水面实时流动，河更浅、流向更强。海 / 河在镜头里时约 20~30 帧/秒重画，每个像素算得比较多，更耗电</li>
     <li><button class="item" data-act="ulod"><span class="txt"><span class="main" data-i18n="menu.ulod">单位细节</span><span class="pst" id="pULodSt">自动</span></span></button></li>
@@ -114,7 +117,9 @@ const resume = opts.resume || null;   // 0.99 存档：主页「继续」传进�
 const seed = resume ? Math.max(1, parseInt(resume.seed) || 1) : Math.max(1, parseInt(opts.seed) || (1 + Math.floor(Math.random() * 999999)));
 const army = resume ? !!resume.army : !!opts.army;
 const preset = makeLevel1(seed, {army: army ? TEST_ARMY : undefined});   // 0.86：默认没有起始单位；网址加 &units=1 给每方 4 个（冒烟测试用）
-const {game, specs, toEngine, toWorld} = createGameFromPreset(preset);   // 0.40：关卡 → 规则引擎（建筑归属、开局资金、起始部队）；目前只显示，还不能操作
+let weatherOn = true; try { weatherOn = localStorage.getItem('gridmarch.weather') !== '0'; } catch (e) {}   // 1.80 菜单「天气」开关（下一局生效；存档的这一局用开局时定下的设置）
+{ const q = /[?&]wx=(clear|rain|snow|random)/.exec(location.search); if (q) preset.weather = q[1] === 'random' ? {mode: 'random'} : {mode: 'fixed', kind: q[1]}; }   // 调试 / 冒烟：&wx=clear|rain|snow 整局锁死那种天气，&wx=random 强制随机
+const {game, specs, toEngine, toWorld} = createGameFromPreset(preset, {weatherOn, seed});   // 0.40：关卡 → 规则引擎（建筑归属、开局资金、起始部队）；目前只显示，还不能操作
 let resumed = false, resumeBad = false;
 if (resume) {
   if (restoreGame(game, resume.game)) {   // 引擎状态写回；渲染层的单位规格和建筑归属按它重排（单位位置 / 血量 / 行动状态在后面 syncActed 里补）
@@ -541,8 +546,8 @@ function hideZoom() {
   zoomT = setTimeout(() => { rotSpan.innerHTML = ROT_SVG; rotSpan.classList.remove('zoom'); rotSpan.style.opacity = 1; zoomOn = false; }, 200);
 }
 function hud() {   // 左上角：第 N 天 · 当前回合方 · 金币（0.55 起战场上不再有左下角说明面板；点格子的详细信息面板另行设计，describe() 先留着）
-  const t = game.turn, shown = econShown !== null ? econShown : game.funds[t], idle = game.winner === null ? game.units.filter(u => u.owner === t && !u.acted).length : 0, sig = game.day + '|' + t + '|' + shown + '|' + idle;
-  if (sig !== hudSig) { hudSig = sig; $('hDay').textContent = tr('hud.day', {n: game.day}); $('hTeam').textContent = OWN[t]; $('hDot').className = 'dot ' + (t === 0 ? 'b' : 'r'); $('hFunds').textContent = shown; $('nCnt').textContent = idle > 99 ? '99' : (idle || ''); $('nCnt').classList.toggle('two', idle > 9); $('bNext').classList.toggle('off', !idle); }
+  const t = game.turn, shown = econShown !== null ? econShown : game.funds[t], idle = game.winner === null ? game.units.filter(u => u.owner === t && !u.acted).length : 0, wx = weatherOf(game), sig = game.day + '|' + t + '|' + shown + '|' + idle + '|' + wx;
+  if (sig !== hudSig) { hudSig = sig; $('hDay').textContent = tr('hud.day', {n: game.day}) + (wx === 'clear' ? '' : ' · ' + tr('weather.' + wx)); $('hTeam').textContent = OWN[t]; $('hDot').className = 'dot ' + (t === 0 ? 'b' : 'r'); $('hFunds').textContent = shown; $('nCnt').textContent = idle > 99 ? '99' : (idle || ''); $('nCnt').classList.toggle('two', idle > 9); $('bNext').classList.toggle('off', !idle); }
   // 0.69：两档提醒。① 本方单位全部行动完 = 状态条脉冲（可以结束回合了，但可能还想造兵）；② 脉冲的同时再也没有有效操作了（没有能造兵的兵工厂：都造过了 / 被单位占着 / 钱不够最便宜的单位）= 才自动弹出结束确认。
   const mine = game.units.filter(u => u.owner === game.turn), ready = game.winner === null && mine.every(u => u.acted), stuck = ready && !canProduce(game), pulse = ready && mine.length > 0;   // 0.86：开局没有单位时不脉冲（还没东西可「行动完」），但钱不够造兵 = 无事可做，照样弹确认
   if (pulse !== hudReady) { hudReady = pulse; $('hudL').classList.toggle('ready', pulse); }
@@ -617,6 +622,7 @@ function doEndTurn() {
   const fx = combatOn && ((r.income || 0) > 0 || reps.length > 0 || swamp.length > 0 || (r.supplied || []).length > 0);   // 关了「作战动画」就不演，直接到账
   if (fx) { if (r.fundsBefore !== undefined) econShown = r.fundsBefore; econBusy = true; for (const q of reps) holdHp.add(q.id); for (const q of swamp) if (!q.dead) holdHp.add(q.id); }
   else for (const q of swamp) if (q.dead) world.removeUnit(q.id, false);   // 沼泽扣死的单位：引擎里已经没了，画面里也要拿掉
+  precipSync(); if (r.newDay && r.weather !== 'clear' && game.winner === null) toast(tr('weather.toast.' + r.weather));   // 1.80 新的一天开始：换天气画面；恶劣天气弹一条规则提示（不预告）
   syncActed(); hud(); infoUpdate(); mark();
   if (game.winner === null) playBanner();   // 沼泽把轮到的这一方扣光：对方直接获胜，不放「第 N 天」横幅，演完直接报胜负
   if (fx) playEconomy(r); else if (game.winner !== null) showWinner();
@@ -783,11 +789,15 @@ function fxRender() { $('pFxSt').textContent = tr(fxOn ? 'menu.on' : 'menu.off')
 let glintStar = false; try { glintStar = localStorage.getItem('gridmarch.glint') === 'star'; } catch (e) {}
 function glintRender() { $('pGlintSt').textContent = tr(glintStar ? 'menu.glintStar' : 'menu.glintShard'); world.setGlint(glintStar); mark(); }
 fxRender(); glintRender();
-let precipMode = 'off'; try { const v = localStorage.getItem('gridmarch.precip'); if (v === 'rain' || v === 'snow') precipMode = v; } catch (e) {}
-{ const q = /[?&]precip=(rain|snow|off)/.exec(location.search); if (q) precipMode = q[1]; }
-let lastPrecip = 0;
-function precipRender() { $('pPrecipSt').textContent = tr({off: 'menu.off', rain: 'menu.rain', snow: 'menu.snow'}[precipMode]); $('pPrecipSt').classList.toggle('on', precipMode !== 'off'); world.setPrecip(precipMode); mark(); }
-precipRender();
+// 1.80 雨雪画面跟着规则走：今天的天气（引擎算的）= rain / snow 就画，晴天不画；画质里的「雨雪画面特效」只管画不画（规则照算）。网址 &precip=rain|snow|off 仍可强制画面（调试 / 旧冒烟）
+let precipFxOn = true; try { precipFxOn = localStorage.getItem('gridmarch.precipFx') !== '0'; } catch (e) {}
+let precipForce = null; { const q = /[?&]precip=(rain|snow|off)/.exec(location.search); if (q) precipForce = q[1]; }
+let precipMode = 'off', lastPrecip = 0;
+const WX_MODE = {clear: 'off', rain: 'rain', snow: 'snow'};
+function precipRender() { $('pPrecipSt').textContent = tr(precipFxOn ? 'menu.on' : 'menu.off'); $('pPrecipSt').classList.toggle('on', precipFxOn); precipSync(); }
+function precipSync() { const m = precipForce || (precipFxOn ? WX_MODE[weatherOf(game)] : 'off'); precipMode = m; world.setPrecip(m); mark(); }
+function weatherRender() { $('pWeatherSt').textContent = tr(weatherOn ? 'menu.on' : 'menu.off'); $('pWeatherSt').classList.toggle('on', weatherOn); }
+precipRender(); weatherRender();
 function cloudText() { const w = world.cloudInfo(); return w.mode === 'off' ? tr('menu.off') : w.mode === 'test' ? tr('cloud.k.test') : tr('cloud.k.' + w.kind) + ' · ' + Math.round(w.cov * 100) + '%'; }
 wstyleRender();
 ulodRender();
@@ -814,7 +824,8 @@ pause.addEventListener('click', e => {
   else if (a === 'ulod') { ulodMode = ulodMode === 'auto' ? '0' : ulodMode === '0' ? 'low' : 'auto'; try { localStorage.setItem(ULOD_KEY, ulodMode); } catch (e) {} ulodRender(); }
   else if (a === 'wstyle') { wstyle = wstyle === 1 ? 2 : 1; try { localStorage.setItem(WSTYLE_KEY, String(wstyle)); } catch (e) {} wstyleRender(); }
   else if (a === 'cloud') { cloudMode = cloudMode === 'natural' ? 'test' : cloudMode === 'test' ? 'off' : 'natural'; try { localStorage.setItem(CLOUD_KEY, cloudCode[cloudMode]); } catch (e) {} cloudRender(); }   // 自然 → 测试 → 关 → 自然
-  else if (a === 'precip') { precipMode = {off: 'rain', rain: 'snow', snow: 'off'}[precipMode]; try { localStorage.setItem('gridmarch.precip', precipMode); } catch (e) {} precipRender(); }
+  else if (a === 'precip') { precipFxOn = !precipFxOn; try { localStorage.setItem('gridmarch.precipFx', precipFxOn ? '1' : '0'); } catch (e) {} precipRender(); }
+  else if (a === 'weather') { weatherOn = !weatherOn; try { localStorage.setItem('gridmarch.weather', weatherOn ? '1' : '0'); } catch (e) {} weatherRender(); toast(tr('toast.weatherNext')); }
   else if (a === 'glint') { glintStar = !glintStar; try { localStorage.setItem('gridmarch.glint', glintStar ? 'star' : 'shard'); } catch (e) {} glintRender(); }
   else if (a === 'fx') { fxOn = !fxOn; try { localStorage.setItem(FX_KEY, fxOn ? '1' : '0'); } catch (e) {} fxRender(); }
   else if (a === 'glbinf') { glbInfOn = !glbInfOn; try { localStorage.setItem('gridmarch.glbInf', glbInfOn ? '1' : '0'); } catch (e) {} glbRender(); toast(tr('toast.glbInfNext')); }
@@ -913,7 +924,7 @@ resize(); applyView(); hud(); raf = requestAnimationFrame(loop);
 saveBuildMs(performance.now() - buildT0);   // 记下这次生成花了多久，下次进度条按它缓动
 requestAnimationFrame(() => requestAnimationFrame(() => ld.done()));   // 第一帧画出来之后补满进度条并淡出
 host.addEventListener('pointerdown', e => { if (orbitOn && result.minimized && !e.target.closest('.res-tag')) orbitOn = false; }, true);   // 0.91：看战场时一碰棋盘就停下绕场
-window.battle = {perf: () => ({...pm}), renderer, pick: id => { const u = game.units.find(o => o.id === id); if (u) pickUnit(u); }, camMem, saveGame, gid, resumed, intel, result, world, cam, preset, THREE, game, describe, detail, ars, produce: (type, x, y) => produceHere(type, toWorld([x, y])), hud, mark, toWorld, toEngine, toast, state: () => ({sel: sel && sel.id, acting: acting && acting.id, targeting: !!targeting, unloading: !!unloading, picked}), syncActed, engage, alerts};   // describe：旧的单行说明文字，0.55 起不再显示，留作调试   // 调试：控制台可直接读取
+window.battle = {perf: () => ({...pm}), precipMode: () => precipMode, renderer, pick: id => { const u = game.units.find(o => o.id === id); if (u) pickUnit(u); }, camMem, saveGame, gid, resumed, intel, result, world, cam, preset, THREE, game, describe, detail, ars, produce: (type, x, y) => produceHere(type, toWorld([x, y])), hud, mark, toWorld, toEngine, toast, state: () => ({sel: sel && sel.id, acting: acting && acting.id, targeting: !!targeting, unloading: !!unloading, picked}), syncActed, engage, alerts};   // describe：旧的单行说明文字，0.55 起不再显示，留作调试   // 调试：控制台可直接读取
 
 // ── 拆除：退出 / 换图时调用。停循环、摘监听、释放显存（世界、渲染器、WebGL 上下文），主页和下一局才不会越用越卡 ──
 function destroy() {

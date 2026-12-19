@@ -247,6 +247,7 @@ function build(seed, attempt, army = START.army) {
   if (river.length) { preset.river = uniq(mirrorCells(riverSet)); preset.bridges.push({type: 'A', cells: [bridgeA], rotation: 0}, {type: 'A', cells: [[mir(bridgeA[0]), bridgeA[1]]], rotation: 0}); }
   if (bridgeB) preset.bridges.push({type: 'B', cells: bridgeB.cells, rotation: 0});
   preset.start = {funds: [START.funds, START.funds], units: [...startUnits, ...startUnits.map(u => ({type: u.type, owner: 1, c: [mir(u.c[0]), u.c[1]]}))]};
+  preset.weather = {mode: 'random'};   // 1.80 这一关的天气：随机（默认概率 晴 76 / 雨 16 / 雪 8，前 2 天晴，恶劣天气后一天晴）。冬季战场之类写 {mode: 'fixed', kind: 'snow'}；也可带 probs / firstClearDays / noConsecutive
   preset.stats = {lake: lakeKind, roads: L.roads.length, mountain: L.mountain.length, desert: L.desert.length, swamp: L.swamp.length, forest: L.forestExtra.length, river: (preset.river || []).length, bridges: preset.bridges.length, buildings: L.buildings.length};
   if (L.mountain.length < 8 || L.forestExtra.length < 14 || FW.desert.size < 4 || FW.swamp.size < 4 || FE.desert.size < 4 || FE.swamp.size < 4) throw Error('随机结果太稀疏，重试');
   validateLayout(preset);

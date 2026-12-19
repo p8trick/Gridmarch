@@ -4,6 +4,7 @@ import {t as tx} from '../i18n/index.js';   // 玩家能看到的错误提示走
 // 0.77 加了占领（capture）；0.81 加了回合开始的修理 / 补给（repairUnits）。还没有：合流、运输（后续里程碑）。
 import {UNIT_IDS, UNITS, TERRAINS, CONFIG, DEFAULT_STYLE} from './data.js';
 import {strike, dispHp} from './combat.js';
+import {weatherOf, baseMove, rainPenaltyApplies, isPaved} from './weather.js';
 
 const key = (x, y) => x + ',' + y;
 const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
@@ -109,21 +110,29 @@ export function produce(g, x, y, type) {
 }
 
 // 移动力花费表（含只能穿过、不能停的友军格）：Map('x,y' → 已花的移动力）。敌方单位挡路。
+// 1.80 天气：预算按今天的天气算（雪 −1）；雨天轮式单位「第一次离开公路 / 建筑格」多花 1 点（= 离开公路后移动力 −1，一趟路只扣一次）。
+// 所以搜索状态是 (格, 是否已经离开过公路)；返回的 Map 取每格两种状态里较小的花费，路线回溯表挂在 map.parent / map.via 上（pathOf 用）。
+const moveBudget = (g, unit) => { const b = baseMove(g, unit); return g.config.fuel ? Math.min(b, unit.fuel) : b; };
 function costMap(g, unit) {
-  const t = UNITS[unit.type], budget = g.config.fuel ? Math.min(t.move, unit.fuel) : t.move;
-  const best = new Map([[key(unit.x, unit.y), 0]]), todo = [[unit.x, unit.y]];
+  const t = UNITS[unit.type], budget = moveBudget(g, unit), rain = rainPenaltyApplies(g, unit);
+  const sk = (x, y, m) => x + ',' + y + ',' + m;
+  const best = new Map([[sk(unit.x, unit.y, 0), 0]]), parent = new Map(), todo = [[unit.x, unit.y, 0]];
   while (todo.length) {
-    const [x, y] = todo.shift(), base = best.get(key(x, y));
+    const [x, y, m] = todo.shift(), base = best.get(sk(x, y, m));
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = x + dx, ny = y + dy, tr = TERRAINS[g.terrain[ny]?.[nx]];
+      const nx = x + dx, ny = y + dy, id = g.terrain[ny]?.[nx], tr = TERRAINS[id];
       if (!tr) continue;
-      const c = tr.cost[t.mt]; if (c === null || c === undefined) continue;
+      const c0 = tr.cost[t.mt]; if (c0 === null || c0 === undefined) continue;
       const other = unitAt(g, nx, ny); if (other && other.owner !== unit.owner) continue;
+      const nm = m || (rain && !isPaved(id) ? 1 : 0), c = c0 + (m === 0 && nm === 1 ? 1 : 0);   // 雨天轮式：第一次踏上非公路格 +1，之后回到公路也不退
       const total = base + c; if (total > budget) continue;
-      if (!best.has(key(nx, ny)) || total < best.get(key(nx, ny))) { best.set(key(nx, ny), total); todo.push([nx, ny]); }
+      const k = sk(nx, ny, nm);
+      if (!best.has(k) || total < best.get(k)) { best.set(k, total); parent.set(k, sk(x, y, m)); todo.push([nx, ny, nm]); }
     }
   }
-  return best;
+  const out = new Map(), via = new Map();
+  for (const [k, v] of best) { const [x, y] = k.split(','), c = x + ',' + y; if (!out.has(c) || v < out.get(c)) { out.set(c, v); via.set(c, k); } }
+  out.parent = parent; out.via = via; return out;
 }
 
 // 合流（0.89）：mover 能不能并进 other——同一方、同类型、other 血量没满（高战：被并入的一方没满血才行）
@@ -193,7 +202,7 @@ export function reachable(g, unit) {
 // 1.14 移动范围的「底色范围」（只管画面）：能走的格子（含友军占着、只能穿过不能停的格子）+ 范围里被敌军占着的格子（从相邻的能走格子再走一步就够得到的）。
 // 真正能停 / 能走的以 reachable 为准；底色把有单位的格子也铺满，看起来是一整片。
 export function footprint(g, unit) {
-  const t = UNITS[unit.type], budget = g.config.fuel ? Math.min(t.move, unit.fuel) : t.move, best = costMap(g, unit), out = new Set(best.keys());
+  const t = UNITS[unit.type], budget = moveBudget(g, unit), best = costMap(g, unit), out = new Set(best.keys());
   for (const o of g.units) {
     if (o.owner === unit.owner) continue; const c = TERRAINS[g.terrain[o.y]?.[o.x]]?.cost[t.mt]; if (c === null || c === undefined) continue;
     if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const b = best.get(key(o.x + dx, o.y + dy)); return b !== undefined && b + c <= budget; })) out.add(key(o.x, o.y));
@@ -203,14 +212,9 @@ export function footprint(g, unit) {
 
 // 走到 (x, y) 的最省路线：[[x, y], ...]，第一格是单位现在的位置、最后一格是目的地；到不了 = null（0.67，给战场走位动画用；规则以 reachable 为准）
 export function pathOf(g, unit, x, y) {
-  const best = costMap(g, unit), t = UNITS[unit.type];
-  if (!best.has(key(x, y))) return null;
-  const path = [[x, y]]; let cur = [x, y];
-  while (cur[0] !== unit.x || cur[1] !== unit.y) {
-    const kc = best.get(key(cur[0], cur[1])), c = TERRAINS[g.terrain[cur[1]][cur[0]]].cost[t.mt];
-    const prev = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => [cur[0] + dx, cur[1] + dy]).find(n => best.has(key(n[0], n[1])) && best.get(key(n[0], n[1])) + c === kc);
-    if (!prev) return null; path.push(prev); cur = prev;
-  }
+  const best = costMap(g, unit); if (!best.has(key(x, y))) return null;
+  const path = []; let k = best.via.get(key(x, y));
+  while (k) { const [px, py] = k.split(','); path.push([+px, +py]); k = best.parent.get(k); }
   return path.reverse();
 }
 
@@ -310,7 +314,7 @@ function checkWinner(g) {
 }
 
 // 结束当前玩家的回合：换人 → 对方单位恢复行动 → 收入 → 修理 → 沼泽掉血（轮到的这一方）
-export function endTurn(g) {
+export function endTurn(g) {   // 1.80 返回里带 weather（今天的天气）/ newDay（这一刻是不是新的一天开始），战场据此换天气画面、弹提示
   if (g.winner !== null) return {ok: false, err: tx('err.gameOver')};
   for (const u of g.units) if (u.owner === g.turn && u.moved && !u.acted && u.origin && (joinTargetOf(g, u) || loadTargetOf(g, u))) undoMove(g, u.id);   // 0.89：停在「合流格」上还没点合流就结束回合 = 这次移动作废，退回原位（不能留下两个单位同格）
   g.turn = (g.turn + 1) % g.players.length; if (g.turn === 0) g.day++;
@@ -329,7 +333,7 @@ export function endTurn(g) {
     for (const {u, before} of hit) { const dead = !g.units.includes(u); if (dead) g.stats[u.owner].lost += 1 + (u.cargo ? 1 : 0); swamp.push({id: u.id, damage: before - (dead ? 0 : u.hp), dead}); }
     checkWinner(g);
   }
-  return {ok: true, income, fundsBefore: before, repairs, supplied, repairCost: repairs.reduce((a, r) => a + r.cost, 0), swamp};   // 0.81：战场用这份清单演「收入 → 修理」动画；0.83 +swamp：沼泽掉血与修理同时演
+  return {ok: true, weather: weatherOf(g), newDay: g.turn === 0, income, fundsBefore: before, repairs, supplied, repairCost: repairs.reduce((a, r) => a + r.cost, 0), swamp};   // 0.81：战场用这份清单演「收入 → 修理」动画；0.83 +swamp：沼泽掉血与修理同时演
 }
 
 // 0.91 汇总（胜利结算 / 战场情报用）：每方 {built, lost, killed, captured, income, spent, funds, units 现存, props 现有据点数, byType 各类据点数} + neutral 中立据点数 / neutralByType
