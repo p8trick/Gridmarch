@@ -3,7 +3,7 @@
  "files": {
   ".github/workflows/apply-package.yml": "4a8b91d3cd7f809913964d64a190777c",
   ".github/workflows/checks.yml": "2765f347042f870e22cee870d18a8c4c",
-  "README.md": "9e80fb43a424ecf6ced7a4d1af7b946b",
+  "README.md": "1558283e3bc5c025283f79b54df5ac3e",
   "assets/home/home-bg-ipad.webp": "e8459bd698e13ae9fe44c1e21cd649ad",
   "assets/home/home-bg.webp": "88c2a54ad5a536ca9dd868f8c5b6f04f",
   "assets/icons/apple-touch-icon.png": "df01d8d2dbe6f01a15a544873de34a9a",
@@ -26,7 +26,8 @@
   "blur-tip.html": "12fe99013dc1c87d8e386fd2d0477b42",
   "docs/ARCHITECTURE.md": "4e3ef88abab411dfa30fd4aa8c1c5a04",
   "docs/ART_PACKAGES.md": "2ebba701503518764a57de093bf0f31e",
-  "docs/CHANGELOG.md": "eedf9217fb2efa4ee133dd7dc4d6f3f7",
+  "docs/CHANGELOG.md": "8bb11e9e1d7f26b2d1ae9c56672de871",
+  "docs/CROSS_PLATFORM.md": "9b6e6c1713157e85b9619c0bf644bf36",
   "docs/HANDOFF.md": "ec8d6bd839f963b98d151b51275559bc",
   "docs/HOME.md": "f9b1716a0169b6ab88b94f33af001b35",
   "docs/SIZES.md": "59ed90d8db987d6e1ed0f2699d417f95",
