@@ -37,9 +37,23 @@ with sync_playwright() as p:
     assert m['w'] == 'rifle' and m['ri'] == 'WeaponSocket_R' and m['la'] == 'WeaponSocket_Back' and m['aim'] == 'idle_aim' and m['fire'] == 'fire_stand', ('换枪站姿', m)
     assert m['pos'] == [-0.011, -0.088, 0.188], ('火箭筒背带位置', m)
     assert e['w'] == 'launcher' and e['la'] == 'WeaponSocket_R' and e['ri'] == 'WeaponSocket_Back' and e['aim'] == 'at_aim_stand', ('开火结束应换回火箭筒', e)
+    # ②b 步枪站姿被中途打断（战场同步警戒 setThreat / 换姿势 / 阵亡）：一定换回火箭筒，不能卡在步枪姿态（1.82 修）
+    it = pg.evaluate('''()=>{const W=window.battle.world,u=%s,a=u.actors[0],par=o=>o.parent&&o.parent.name,st=()=>({w:a.weapon,la:par(a._launchers[0]),ri:par(a._rifles[0]),aim:a.anim.names.aim,clip:a.anim.cur._clip.name});const r={};
+        a.setMode('aim');a.shoot(2,0,{rifle:true});for(let i=0;i<3;i++)a.update(.02);r.mid=st();
+        W.setThreat(u.spec.id,window.battle.toWorld([4,4]));r.duringThreat=st();for(let i=0;i<300&&a._fire;i++)a.update(.02);r.afterThreat=st();   // 战场每次操作后 syncThreats 会走这里：开火不被打断，正常打完再换回
+        a.setMode('aim');a.shoot(2,0,{rifle:true});for(let i=0;i<3;i++)a.update(.02);a.setMode('idle');r.afterIdle=st();
+        a.setMode('aim');a.shoot(2,0,{rifle:true});a._fire=null;a.update(.02);r.watchdog=st();   // 开火状态被别处清掉：保险在下一帧换回
+        const u2=W.units.filter(o=>o.actors&&o.spec.type==='at'&&o.actors[0].glb)[1],b=u2.actors[0];   // 阵亡用第二个反坦克兵（第一个后面还要放火箭）
+        b.setMode('aim');b.shoot(2,0,{rifle:true});for(let i=0;i<3;i++)b.update(.02);b.die(0,'normal');r.dead={w:b.weapon,la:par(b._launchers[0]),ri:par(b._rifles[0]),aim:b.anim.names.aim,clip:b.anim.cur._clip.name};return r}''' % FIND_AT)
+    print(it)
+    assert it['mid']['w'] == 'rifle', it['mid']
+    for k in ('afterThreat', 'afterIdle', 'watchdog', 'dead'):
+        x = it[k]; assert x['w'] == 'launcher' and x['la'] == 'WeaponSocket_R' and x['ri'] == 'WeaponSocket_Back', (k, '应换回火箭筒', x)
+    assert it['afterThreat']['clip'] == 'at_aim_stand' and it['watchdog']['clip'] == 'at_aim_stand' and it['afterIdle']['clip'].startswith('at_idle'), it
+    assert it['dead']['clip'].startswith('at_death'), it['dead']
     # ③ 火箭筒开火 + 阵亡
     rk = pg.evaluate('''async()=>{const W=window.battle.world,at=%s;
-        const foe=W.units.find(u=>u.spec.team!==at.spec.team&&!u.actors)||W.units.find(u=>u.spec.team!==at.spec.team);
+        const alive=u=>!(u.actors&&u.actors[0].dead),foe=W.units.find(u=>u.spec.team!==at.spec.team&&!u.actors)||W.units.find(u=>u.spec.team!==at.spec.team&&alive(u));   // 别选已被前面测试弄死的那个
         const s0={...W.fxStats()};let done=false;W.playAttack(at.spec.id,foe.spec.id,()=>{done=true},'rocket');
         const t0=performance.now();while(!done&&performance.now()-t0<25000)await new Promise(r=>setTimeout(r,100));
         return {done,s0,s1:{...W.fxStats()},weapon:at.actors[0].weapon,kind:foe.hitFrom&&foe.hitFrom.kind}}''' % FIND_AT)

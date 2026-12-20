@@ -119,6 +119,7 @@ export function createGlbInfantryActor(team, kind = 'inf') {
     },
     setMode(mode) {
       if (actor.dead) return;
+      if (at && !actor._keepW) actor.setWeapon('launcher');   // 任何换姿势（战场同步警戒 / 走路 / 待机…）都意味着结束「步枪站姿」：先换回火箭筒（1.82 修：之前只有开火正常结束才换回，被中途打断就卡在步枪姿态）
       actor.mode = mode; actor._fire = null; flash.visible = false; if (blast) blast.visible = false;
       const a = actor.anim;
       if (mode === 'kneel') { const act = a.play(a.names.fireCrouch, {fade: .2, loop: false}); act.time = .02; act.timeScale = 0; a.base = 'kneel'; a.state = 'kneel'; }
@@ -130,7 +131,7 @@ export function createGlbInfantryActor(team, kind = 'inf') {
     // opts（反坦克兵）：rifle = 这次用步枪（打步兵 / 弹尽）——火箭筒背到身后、步枪换到右手；launch(枪口世界坐标) = 火箭筒开火第 3 帧（约 0.067 秒）调一次，战场在这里放出火箭弹
     shoot(shots = 1, delay = 0, opts = {}) {
       if (actor.dead) return;
-      if (at) { const rifle = !!opts.rifle && actor.mode !== 'kneel'; actor.setWeapon(rifle ? 'rifle' : 'launcher'); if (rifle) { actor.mode = ''; actor.setMode('aim'); } }
+      if (at) { const rifle = !!opts.rifle && actor.mode !== 'kneel'; actor.setWeapon(rifle ? 'rifle' : 'launcher'); if (rifle) { actor._keepW = true; actor.mode = ''; actor.setMode('aim'); actor._keepW = false; } }
       if (actor.mode !== 'aim' && actor.mode !== 'kneel') actor.setMode('aim');
       actor._fire = {left: shots, wait: delay, t: 0, started: false, launch: opts.launch || null, lt: 0};
     },
@@ -144,6 +145,7 @@ export function createGlbInfantryActor(team, kind = 'inf') {
     muzzleWorld(out = new THREE.Vector3()) { root.updateWorldMatrix(true, true); return sock.localToWorld(out.copy(flash.position)); },
     // 每帧（移动 / 作战中）由 world.update 调；返回 true = 开火动画还在播（world 据此保持出帧、等攻击放完）
     update(dt) {
+      if (at && actor.weapon === 'rifle' && !actor._fire && !actor.dead) { const m = actor.mode || 'aim'; actor.mode = ''; actor.setMode(m); }   // 保险：步枪站姿没有开火在进行（被别处清掉了）就一定换回火箭筒
       const f = actor._fire; let busy = false;
       if (f) {
         busy = true;
@@ -165,6 +167,7 @@ export function createGlbInfantryActor(team, kind = 'inf') {
     // 阵亡：relDeg = 攻击者相对本单位朝向的方位（0 前，+90 右，±180 后），kind = 'normal' | 'blast' | 'head'；返回要等多久再开始缩小消失
     die(relDeg = 0, kind = 'normal') {
       if (actor.dead) return 0; actor._fire = null; flash.visible = false; if (blast) blast.visible = false;
+      if (at) actor.setWeapon('launcher');   // 阵亡一律拿着火箭筒（素材说明：death 用 at_death_*，筒在右手）
       const d = actor.anim.die(relDeg, kind); actor.dead = true; actor.mode = 'dead';
       return d ? actor.anim.deathDur + DEATH_HOLD : 0;
     },
