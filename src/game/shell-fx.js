@@ -59,13 +59,17 @@ export function createShellFx(scene) {
     B: {lag: .22, add: false, rgba: u => [.72, .7, .67, .38 * Math.pow(1 - u, 1.4) * Math.min(1, u * 14 + .25)], hw: u => .02 + .17 * Math.pow(u, .8)}
   };
 
-  function launch(from, to, {onLand, style: st, muzzle = true} = {}) {
+  // 1.81 反坦克兵火箭弹：mesh = 自带弹体（glb 里的火箭，共用材质不 dispose），scale 缩放，arc 弧高（近乎平射），T 飞行时间，boom 落点爆炸大小
+  function launch(from, to, {onLand, style: st, muzzle = true, mesh = null, scale = 1, arc, T: flyT, boom} = {}) {
     st = st || style;
-    const dist = from.distanceTo(to), T = Math.min(.9, Math.max(.55, .42 + dist * .035)), h = 2 + dist * .5, meshes = [], tr = TRAIL[st] || TRAIL.A;
+    const dist = from.distanceTo(to), T = flyT ?? Math.min(.9, Math.max(.55, .42 + dist * .035)), h = arc ?? 2 + dist * .5, meshes = [], tr = TRAIL[st] || TRAIL.A;
     const s = {from: from.clone(), to: to.clone(), T, h, t: 0, meshes, onLand, st, tr, pos: from.clone(), pos2: from.clone(), tmp: new THREE.Vector3(), dir: new THREE.Vector3(), w1: new THREE.Vector3(), w2: new THREE.Vector3(), seed: Math.random() * 6};
-    s.body = mk(shellGeo, new THREE.MeshStandardMaterial({color: 0x454b44, roughness: .5, metalness: .25, flatShading: true}), meshes);
-    s.band = mk(bandGeo, new THREE.MeshStandardMaterial({color: 0xb98a4e, roughness: .4, metalness: .4}), meshes);
-    s.body.scale.setScalar(SHELL_L); s.band.scale.setScalar(SHELL_L);
+    if (mesh) { s.body = mesh; mesh.scale.setScalar(scale); scene.add(mesh); s.extra = [mesh]; s.band = new THREE.Object3D(); s.boom = boom; }
+    else {
+      s.body = mk(shellGeo, new THREE.MeshStandardMaterial({color: 0x454b44, roughness: .5, metalness: .25, flatShading: true}), meshes);
+      s.band = mk(bandGeo, new THREE.MeshStandardMaterial({color: 0xb98a4e, roughness: .4, metalness: .4}), meshes);
+      s.body.scale.setScalar(SHELL_L); s.band.scale.setScalar(SHELL_L);
+    }
     s.r1 = ribbon(tr.rgba, tr.add, meshes); s.r2 = ribbon(tr.rgba, tr.add, meshes);
     s.ember = mk(sphere, mat(st === 'A' ? 0xfff0c0 : 0xff9a40, st === 'A' ? 1 : .8, true), meshes); s.ember.scale.setScalar(st === 'A' ? .08 : .045);
     shells.push(s); stats.launched++;
@@ -120,7 +124,7 @@ export function createShellFx(scene) {
   function update(dt) {
     for (let i = shells.length - 1; i >= 0; i--) {
       const s = shells[i];
-      if (stepShell(s, dt)) { explode(s.to, 1); stats.landed++; drop(s.meshes); shells.splice(i, 1); if (s.onLand) s.onLand(); }
+      if (stepShell(s, dt)) { explode(s.to, s.boom ?? 1); stats.landed++; drop(s.meshes); if (s.extra) for (const m of s.extra) scene.remove(m); shells.splice(i, 1); if (s.onLand) s.onLand(); }
     }
     for (let i = anims.length - 1; i >= 0; i--) { const a = anims[i]; a.t += dt; if (a.t >= a.life) { drop(a.meshes); anims.splice(i, 1); } else a.tick(a.t); }
     return shells.length > 0 || anims.length > 0;

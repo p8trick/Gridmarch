@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {createTank, createMLRSUnit, TRACK_GAUGE} from './units/tank-family.js';
 import {createShellFx} from './shell-fx.js';
+import {glbRocketMesh} from './units/infantry-glb-actors.js';
 import {createArtillery} from '../art/units/artillery/artillery-performance.js';   // 自行火炮 V2.1.1 性能版（1.07）：静止外形同 V2.0，另带行进 / 开火动画，接口和坦克一致
 import {patchGrayTree, setMatGray} from '../art/gray.js';
 import {createInfantryActor, releaseInfantryActor, resetInfantryBatches, syncInfantryBatches, infantryTriCount, setInfantryLod, infantryLod} from './units/infantry-actors.js';
@@ -915,11 +916,21 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     const a = unitById(aId), t = unitById(tId);
     if (!a || !t) { onDone(); return; }
     const ang = Math.atan2(t.x - a.x, t.z - a.z);
-    if (a.actors) { a.yaw = ang; syncUnit(a); a.actors.forEach((ac, i) => { ac.setMode(state.infPose === 'kneel' ? 'kneel' : 'aim'); ac.shoot(2, i * .07); }); if (onFire && snd) onFire(snd, .12); }
+    const atGlb = a.actors && a.spec.type === 'at' && a.actors[0].glb, rocket = atGlb && snd === 'rocket';   // 1.81 新反坦克兵：主武器 = 火箭筒发射火箭弹；副武器（打步兵 / 弹尽）= 换步枪
+    if (a.actors) {
+      a.yaw = ang; syncUnit(a);
+      a.actors.forEach((ac, i) => {
+        ac.setMode(state.infPose === 'kneel' ? 'kneel' : 'aim');
+        // 注意 shoot 的第一个参数是倒数计数器：2 = 实际只放 1 发（update 里先扣一次再开火），传 1 一发都不放
+        if (rocket) ac.shoot(2, i * .07, {launch: p => { const atk = a.atk; if (!atk) return; atk.shell = true; const to = new THREE.Vector3(t.x, (t.baseY || 0) + .9, t.z); shellFx.launch(p, to, {mesh: glbRocketMesh(), scale: 1.8, arc: .3, T: Math.min(.55, .2 + p.distanceTo(to) * .045), boom: .75, onLand: () => { atk.landAt = atk.t; }}); }});
+        else ac.shoot(2, i * .07, atGlb ? {rifle: true} : undefined);
+      });
+      if (onFire && snd) onFire(snd, .12);
+    }
     else if (a.spec.k === 'tank' || a.spec.k === 'art') { let yaw = ang - a.yaw; yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw)); if (a.spec.type === 'mlrs') { const lim = 95 * Math.PI / 180; if (Math.abs(yaw) > lim) { const ex = yaw - Math.sign(yaw) * lim; a.yaw += ex; yaw -= ex; syncUnit(a); } }   // 1.17 火箭车炮箱只能转 ±100°，目标在更偏的方向时车体先转过去
       a.model.setAim(yaw * 180 / Math.PI, a.spec.k === 'art' ? state.artElev : 2); a.aimLock = true; a.fireQ = (a.fireQ | 0) + 1; a.fireSnd = snd || null; }
     else if (onFire && snd) onFire(snd, .05);
-    t.hitFrom = {x: a.x, z: a.z, kind: a.actors ? 'normal' : 'blast'};   // 1.72 新步兵按攻击者方位选阵亡动画：步兵开枪 = 普通，坦克 / 火炮 = 爆炸
+    t.hitFrom = {x: a.x, z: a.z, kind: a.actors && !rocket ? 'normal' : 'blast'};   // 1.72 新步兵按攻击者方位选阵亡动画：步兵开枪 = 普通，坦克 / 火炮 = 爆炸
     a.atk = {t: 0, onDone, tgt: t};
   }
   // 单位被打掉：animate 为真时缩小消失（.5 秒），否则直接移除

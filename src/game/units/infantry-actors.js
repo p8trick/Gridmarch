@@ -10,7 +10,7 @@ import {createInfantryFire} from '../../art/units/infantry/infantry-fire.js';
 import {prepareAntiTankPerformance, createPerformanceAntiTank, createPerformanceAntiTankFire} from '../../art/units/infantry/anti-tank-performance.js';
 import {createAntiTankBatch} from '../../art/units/infantry/anti-tank-batch.js';
 import {setUnitLod} from '../../art/units/infantry/infantry-lod.js';
-import {glbInfantryReady, createGlbInfantryActor, releaseGlbActor, setGlbLod, glbTriCount} from './infantry-glb-actors.js';   // 1.72 新步兵（Blender 蒙皮模型），素材加载好且开关打开时 basic 步兵走它
+import {glbInfantryReady, glbATReady, createGlbInfantryActor, releaseGlbActor, setGlbLod, glbTriCount} from './infantry-glb-actors.js';   // 1.72 新步兵（Blender 蒙皮模型），素材加载好且开关打开时 basic 步兵走它
 
 const CAPACITY = 80;   // 每类最多同屏 80 个（0.88：每方单位上限 40 × 两方，最坏情况全是同一类步兵；批的容量超出会抛 'Capacity exceeded'，0.87 及以前是 24，造到约 20 个步兵就红色横幅报错）
 const batches = {}, actors = [], pool = {}; let sceneRef = null, prepared = false;   // pool：被拿掉的单位的 actor 留着复用（见 releaseInfantryActor）
@@ -50,6 +50,7 @@ export function releaseInfantryActor(actor) {
 export const infantryPoolSizes = () => Object.fromEntries(Object.entries(pool).map(([k, v]) => [k, v.length]));   // 调试 / 测试用：空闲池里各类型各阵营有几个
 export function createInfantryActor(team, type = 'basic') {
   if (type !== 'at' && glbInfantryReady()) return createGlbInfantryActor(team);   // 1.72 新步兵模型
+  if (type === 'at' && glbATReady()) return createGlbInfantryActor(team, 'at');   // 1.81 新反坦克兵模型（素材没加载好 / 开关关了就退回下面旧的实例批）
   const at = type === 'at', faction = team;   // 'blue' | 'red' | 'green' | 'yellow'
   const key = (at ? 'at:' : 'basic:') + team, free = pool[key]?.pop();
   if (free) { free.released = false; free.phase = 0; free.setMode('idle'); return free; }

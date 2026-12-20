@@ -33,6 +33,7 @@ export function pickDeath(relDeg, kind = 'normal', seed = 0) {
 export class InfantryAnimator {
   // body：instantiate() 出来的单位根（带骨骼）；clips：infantry_anims.glb 的全部片段
   constructor(body, clips, opts = {}) {
+    this.names = {...CLIPS, ...(opts.names || {})}; this.prefix = opts.prefix || '';   // 1.81 反坦克兵：片段名换成 at_*（names 按状态覆盖，prefix 给阵亡片段加前缀）；步兵不传 = 原样
     this.body = body; this.mixer = new THREE.AnimationMixer(body);
     this.clips = new Map(clips.map(c => [c.name, c])); this.actions = new Map();
     this.cur = null; this.state = ''; this.base = 'idle'; this.timer = 0; this.back = null;
@@ -42,10 +43,10 @@ export class InfantryAnimator {
     this.sinkTime = opts.sinkTime ?? 1.1;     // 下沉消失用时
     this.sinkDepth = opts.sinkDepth ?? .9;
     // 1.74 稍息：每个兵自己挑一个变体（9.0 秒 / 7.6 秒，两个片段的转头先后顺序也不同）、自己的播放速度抖动（0.92–1.08）、每次进入稍息自己的起始相位，同屏的兵不会同步
-    this.idleAlt = this.clips.has(CLIPS.idleAlt) && Math.random() < .5;
+    this.idleAlt = this.clips.has(this.names.idleAlt) && Math.random() < .5;
     this.idleRate = .92 + Math.random() * .16;
   }
-  _clipFor(s) { return s === 'idle' && this.idleAlt ? CLIPS.idleAlt : CLIPS[s]; }
+  _clipFor(s) { return s === 'idle' && this.idleAlt ? this.names.idleAlt : this.names[s]; }
   _rateOf(s, rate) { return s === 'idle' ? rate * this.idleRate : rate; }
   _startTime(s) { return s === 'idle' ? Math.random() * this.clips.get(this._clipFor(s)).duration : (this.cur ? 0 : Math.random() * 2); }
   _act(name) { let a = this.actions.get(name); if (!a) { const c = this.clips.get(name); if (!c) throw new Error('缺少动作 ' + name); a = this.mixer.clipAction(c); this.actions.set(name, a); } return a; }
@@ -67,16 +68,16 @@ export class InfantryAnimator {
   // 单次开火：播完自动回到之前的循环状态（crouch = 蹲射）
   fire({crouch = false, rate = 1} = {}) {
     if (this.dead) return;
-    const name = crouch ? CLIPS.fireCrouch : CLIPS.fire, clip = this.clips.get(name);
+    const name = crouch ? this.names.fireCrouch : this.names.fire, clip = this.clips.get(name);
     this.play(name, {fade: .08, loop: false, rate}); this.state = 'fire'; this.timer = clip.duration / rate; this.back = this.base;
   }
   // 阵亡：按攻击方向选片段，必要时镜像
   die(relDeg = 0, kind = 'normal', seed = (Math.random() * 2) | 0) {
     if (this.dead) return null;
-    const d = pickDeath(relDeg, kind, seed), clip = this.clips.get(d.clip);
+    const d = pickDeath(relDeg, kind, seed), clipName = this.prefix + d.clip, clip = this.clips.get(clipName);
     this.dead = true; this.state = 'death'; this.back = null; this.deathT = 0; this.deathDur = clip.duration / this.deathRate;
     this.body.scale.x = (d.mirror ? -1 : 1) * Math.abs(this.baseScale);
-    this.play(d.clip, {fade: .12, loop: false, rate: this.deathRate}); return d;
+    this.play(clipName, {fade: .12, loop: false, rate: this.deathRate}); return d;
   }
   update(dt) {
     if (this.back && (this.timer -= dt) <= 0) { const s = this.back; this.back = null; this.state = s; this.setStateFromFire(s); }

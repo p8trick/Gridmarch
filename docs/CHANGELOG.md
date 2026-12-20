@@ -533,3 +533,16 @@
 - 已知：`smoke-save.py` 在 1.79 原版上就过不了（「回到主页且有存档」那一步），不是这版引起的，没动，留待查。
 - 没动：详细面板里的「移动力」仍显示基础值（不随天气变）；AI；河面结冰。
 - 追加（仍是 1.80）：新增 `docs/CROSS_PLATFORM.md`（跨平台协作指南：环境差异、工作习惯、固定流程、交付方式、开场白模板），README 文档列表加了一行；代码没变。
+
+## 1.81
+- **新反坦克兵模型接入战场**（Blender 蒙皮 glb，用户提供的素材包 v2.0，统一 1.8 尺度）：素材放 `assets/infantry/`（at_infantry_lod0/1/2、at_infantry_anims、weapon_launcher_lod0/1/2、projectile_rocket，共 8 个 glb），贴图 / 步枪复用步兵的。
+  - 战场 + 兵工厂 / 详细面板特写都换成新模型；LOD 3 档与步兵一致（视距 >8 格一律 LOD2），火箭筒 / 步枪同步切档；已行动变灰、阵亡按攻击方位选 `at_death_*`（火箭弹 / 炮击 = 爆炸倒法）、待机稍息随机变体 / 相位都和步兵一样。
+  - **火箭筒开火**：开火第 3 帧放出火箭弹（用素材里的火箭模型，近乎平射，带炽热尾焰），落点爆炸；筒口闪光 + 筒尾后喷火光。
+  - **换枪**：副武器（打步兵）/ 弹尽时，火箭筒背到身后、步枪换到右手，动画用步兵的 idle_aim / fire_stand；开火结束自动换回火箭筒。其余状态（待机 / 行走 / 阵亡）弹尽后仍拿着火箭筒，不换（按素材说明）。
+  - 素材加载失败 / 画质菜单「新步兵模型」关 / `&glb=0` → 反坦克兵退回旧实例批；反坦克兵素材单独兜底，不影响新步兵。
+- 代码：`infantry-glb-actors.js` 加 `kind: 'at'`（`loadAT` / `createGlbATPreview` / `glbATReady` / `glbRocketMesh`），`infantry-anim.js` 加 `names` / `prefix` 选项，`shell-fx.js` 的 `launch` 加 `mesh / scale / arc / T / boom` 选项，`world.playAttack` 加反坦克兵分支，`infantry-actors.js` / `unit-models.js` 分流。
+- 修了一个自己埋的坑：反坦克兵素材一开始写在 `return true` 之后，永远不会执行（冒烟抓到）。
+- 测试：`npm test` 全过；新增 `tools/smoke-atglb.py`；`smoke-glbinf`（改为接受 at_idle*、反坦克兵也是新模型）/ `smoke-arsenal` / `smoke-detail` / `smoke-ammo` / `smoke-attack` / `smoke-capture` 复测通过。
+- **真机待验证**：①反坦克兵行走 / 冲刺的脚步滑步（步态参考速度是按步兵同步幅估的：走 0.9、冲刺 4.14）；②火箭弹大小（现 ×1.8）、尾焰、筒口 / 筒尾火光看起来是否合适；③换枪时枪和火箭筒的位置（背带变换取自素材 README）；④火箭筒开火节奏（原速 0.77 秒）和 `at_fire_crouch` 蹲姿（只有测试姿势用到）；⑤多个反坦克兵同屏的帧率 / 发热。
+- 没动：AI；火箭弹对建筑的特殊表现；旧反坦克兵代码（还留着当兜底）。
+
