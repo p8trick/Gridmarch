@@ -100,7 +100,9 @@ export function createGlbInfantryActor(team, kind = 'inf') {
   const sock = body.getObjectByName('WeaponSocket_R') || body, sockB = at ? (body.getObjectByName('WeaponSocket_Back') || body) : null;
   const weaponOf = (g, i) => { const o = g.scene.clone(true); o.traverse(x => { if (x.isMesh) { x.material = g.materials[0]; x.frustumCulled = false; } }); o.visible = i === 0; return o; };
   const rifles = d.rifles.map(weaponOf), launchers = at ? d.launchers.map(weaponOf) : [];
-  if (at) { sockB.position.set(0, 0, 0); sockB.quaternion.identity(); for (const l of launchers) sock.add(l); for (const r of rifles) sockB.add(r); } else for (const r of rifles) sock.add(r);   // 反坦克兵：火箭筒在右手、步枪在背后（零偏移）
+  // 注意：WeaponSocket_Back 在 glb 里不是零位置（相对 Spine2 约 (0.21, -0.30, -0.09) + 一个旋转）。素材 README 说「换枪时复位成 0」是不对的——at_* 动作有它的轨道会驱动它，但持枪时播的是步兵动作（没有它的轨道），复位成 0 会把筒的原点挪到脊柱中心、整根穿过身体（1.83 真机发现）。所以这里记下它出厂的位置，只在需要时还原成出厂值，绝不置零
+  const sockBRest = at ? {p: sockB.position.clone(), q: sockB.quaternion.clone()} : null;
+  if (at) { for (const l of launchers) sock.add(l); for (const r of rifles) sockB.add(r); } else for (const r of rifles) sock.add(r);   // 反坦克兵：火箭筒在右手、步枪在背后（零偏移）
   const flash = makeFlash(); flash.position.copy(at ? d.muzzle : T.muzzle); sock.add(flash);
   let blast = null; if (at) { blast = makeFlash(); blast.position.copy(d.backblast); blast.scale.setScalar(.7); sock.add(blast); }   // 发射时筒尾的后喷火光
   const root = new THREE.Group(); root.name = 'InfantryGLB_proxy'; root.scale.setScalar(GLB_SCALE); root.add(body);
@@ -145,7 +147,7 @@ export function createGlbInfantryActor(team, kind = 'inf') {
     setWeapon(w, noApply = false) {   // 'launcher'（默认：筒在右手、枪在背后）| 'rifle'（枪在右手、筒斜背在背包上；片段换成步兵的 idle_aim / fire_stand / idle_stand*）。持续状态，换了之后若在待机 / 瞄准且没开火，立刻按新武器重播当前姿势
       if (!at || actor.weapon === w) return; actor.weapon = w; const rifle = w === 'rifle';
       for (const r of rifles) { (rifle ? sock : sockB).add(r); r.position.set(0, 0, 0); r.quaternion.identity(); }
-      sockB.position.set(0, 0, 0); sockB.quaternion.identity();   // 换枪时背挂点复位（at_death_right 可能留下残余旋转）
+      sockB.position.copy(sockBRest.p); sockB.quaternion.copy(sockBRest.q);   // 换枪时背挂点还原成出厂值（不是置零！at_death_right 之类动作可能留下残余旋转）
       for (const l of launchers) { (rifle ? sockB : sock).add(l); if (!rifle) { l.position.set(0, 0, 0); l.quaternion.identity(); } }
       if (!rifle) { actor._strapGroup = null; actor._strapK = 1; }   // 回到右手：清掉挂靠状态，下次持枪重新按姿势取组
       if (rifle) actor.setStrap(actor.mode === 'idle' ? 'idle' : 'combat', true);   // 刚换上枪：直接用当前姿势那一组；之后 setMode 切姿势时再平滑过渡

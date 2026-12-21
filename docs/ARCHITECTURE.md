@@ -102,4 +102,5 @@
 - 火箭弹：`shoot(2, delay, {launch})` 在开火第 3 帧（约 0.067 秒）调 `launch(枪口世界坐标)`，`world.playAttack` 里用 `shellFx.launch(..., {mesh: glbRocketMesh(), scale: 1.8, arc: .3, T, boom: .75})` 近乎平射飞向目标、落点爆炸；`shellFx.launch` 新增 `mesh / scale / arc / T / boom` 选项（自带弹体不 dispose 共用材质）。**注意 `shoot` 的第一个参数是倒数计数器，2 = 实际只放 1 发**（传 1 一发都不放）。筒口 / 筒尾后焰位置取素材 README §4（枪口 `(0,.1441,.5956)`，后喷 `(0,.1441,-.5737)`，挂点局部坐标）。
 - 兵工厂 / 详细面板特写：`createGlbATPreview(team)`（LOD0 + 火箭筒 + 背后步枪，`at_idle` 第 0 帧静态姿势）。
 - 测试：`tools/smoke-atglb.py`（挂点 / LOD / 换枪 / 火箭弹放出并落地 / 阵亡片段 / 特写）。
+- **坑（1.84）**：`WeaponSocket_Back` 的 rest 位置不是零（挂在 Spine2 下，约 (0.21, −0.30, −0.09) + 旋转）。素材 README 的「复位成 0」是错的——持枪时（步兵动作没有这个挂点的轨道）置零会让火箭筒穿过身体。只能还原成出厂值（`sockBRest`）。
 

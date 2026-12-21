@@ -29,7 +29,7 @@ with sync_playwright() as p:
     # ② 武器是持续状态（1.83）：持枪开火 → 打完仍持枪瞄准 → 稍息仍持枪（步兵的 idle_stand*）→ 开始移动才换回火箭筒 → 之后稍息是火箭筒
     ST = "par=o=>o.parent&&o.parent.name,st=()=>({w:a.weapon,la:par(a._launchers[0]),ri:par(a._rifles[0]),aim:a.anim.names.aim,clip:a.anim.cur._clip.name,lp:a._launchers[0].position.toArray().map(v=>+v.toFixed(3))})"
     sw = pg.evaluate('''()=>{const u=%s,a=u.actors[0],%s;const r={};
-        a.setMode('aim');a.shoot(1,0,{rifle:true});r.mid=st();r.mid.pos=a._launchers[0].position.toArray().map(v=>+v.toFixed(3));r.fire=a.anim.names.fire;
+        a.setMode('aim');a.shoot(1,0,{rifle:true});r.mid=st();r.mid.bp=a._launchers[0].parent.position.toArray().map(v=>+v.toFixed(3));r.mid.pos=a._launchers[0].position.toArray().map(v=>+v.toFixed(3));r.fire=a.anim.names.fire;
         for(let i=0;i<300&&a._fire;i++)a.update(.02);r.afterFire=st();
         a.setMode('idle');r.idleStart=st();a.stepStrap(.06);r.idleMid=st();a.stepStrap(.2);r.idle=st();   // 战斗 → 稍息：0.12 秒平滑过渡，不跳
         a.setMode('walk');r.walk=st();
@@ -37,6 +37,7 @@ with sync_playwright() as p:
     print(sw)
     m = sw['mid']
     assert m['w'] == 'rifle' and m['ri'] == 'WeaponSocket_R' and m['la'] == 'WeaponSocket_Back' and m['aim'] == 'idle_aim' and sw['fire'] == 'fire_stand', ('换枪站姿', m)
+    assert m['bp'] == [0.208, -0.296, -0.089], ('WeaponSocket_Back 必须保持出厂位置（不能被置零，否则筒会穿过身体）', m)
     assert m['pos'] == [-0.005, -0.11, -0.027], ('战斗组（idle_aim / fire_stand）火箭筒背带位置 v2.1', m)
     for k, clip in (('afterFire', ('idle_aim',)), ('idle', ('idle_stand', 'idle_stand_alt'))):
         x = sw[k]; assert x['w'] == 'rifle' and x['ri'] == 'WeaponSocket_R' and x['la'] == 'WeaponSocket_Back' and x['clip'] in clip, (k, '开火 / 回稍息后应仍持枪', x)
