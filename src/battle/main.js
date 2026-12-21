@@ -15,7 +15,7 @@ import {t as tr, getLang, applyI18n, OWN} from '../i18n/index.js';   // 别名 t
 import {createGameFromPreset, specOfUnit, TEAM_OF} from '../game/engine-map.js';
 import {serializeGame, restoreGame} from '../rules/save.js';
 import {UNITS as RULE_UNITS, TERRAINS as RULE_TERRAINS} from '../rules/data.js';
-import {strike} from '../rules/combat.js';
+import {strike, pickWeapon} from '../rules/combat.js';
 import {weatherOf} from '../rules/weather.js';
 import {dispHp, unitAt, produce as engineProduce, canProduce, endTurn as engineEndTurn, reachable as engineReach, footprint as engineFoot, pathOf, move as engineMove, undoMove as engineUndo, wait as engineWait, capture as engineCapture, disband as engineDisband, canCapture, attack as engineAttack, targetsOf, forecast, atUnitCap, join as engineJoin, joinTargetOf, load as engineLoad, unload as engineUnload, supply as engineSupply, supplyNeighbors, unloadCells, loadTargetOf, canLoadInto, relocated} from '../rules/engine.js';
 
@@ -169,10 +169,17 @@ function pickFaceTarget(u) {   // 邻格有多个敌人时面向谁：① 刚交
   const turn = q => { const t = toWorld([q.x, q.y]), me = toWorld([u.x, u.y]); let d = Math.atan2(t[0] - me[0], t[1] - me[1]) - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); return Math.abs(d); };
   return adj.map(q => ({q, k: [-dmg(q, u), -dmg(u, q), turn(q)]})).sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2])[0].q;
 }
-function engage(u) { if (!isInf(u)) return; const e = pickFaceTarget(u); if (e) alerts.set(u.id, [e.x, e.y]); else alerts.delete(u.id); world.setThreat(u.id, e ? toWorld([e.x, e.y]) : null); }
+// 1.83 反坦克兵（mech）手里的武器是持续状态，存在 unit.wpn（'rifle' = 持枪，没有 = 火箭筒；随存档走，纯画面不参与规则）：
+//   · 警戒瞄准时跟着「面向的那个敌人」走（pickFaceTarget 的优先级：刚交过手的 → 威胁最大的 → 我能打出最大伤害的 → 转身最少的）：打步兵 / 反坦克兵（或弹尽）用步枪，打车辆且有弹用火箭筒；
+//   · 实际开火 / 还击用什么就保持什么（目标歼灭后回稍息也保持）；开始移动才换回火箭筒。
+const wpnVs = (u, foe) => u.type === 'mech' && foe ? (pickWeapon(u, foe.type, game.config).weapon === 'secondary' ? 'rifle' : 'launcher') : undefined;
+const wpnUsed = (u, weapon) => u.type === 'mech' ? (weapon === 'secondary' ? 'rifle' : 'launcher') : undefined;
+const setWpn = (u, w) => { if (u.type !== 'mech' || !w) return; if (w === 'rifle') u.wpn = 'rifle'; else delete u.wpn; };
+const enemyAt = (u, c) => c ? game.units.find(q => q.owner !== u.owner && q.x === c[0] && q.y === c[1]) : null;
+function engage(u) { if (!isInf(u)) return; const e = pickFaceTarget(u); if (e) alerts.set(u.id, [e.x, e.y]); else alerts.delete(u.id); const w = wpnVs(u, e); setWpn(u, w); world.setThreat(u.id, e ? toWorld([e.x, e.y]) : null, w); }
 const syncThreats = () => {   // 1.21 步兵邻格有敌军 = 站立瞄准朝向敌人；多管火箭车射程环里有敌军 = 自动架起炮箱转向最近的那个（敌人跑了不自动收，下次行驶才收）
   for (const u of game.units) {
-    if (isInf(u)) { const a = alerts.get(u.id); world.setThreat(u.id, a ? toWorld(a) : null); }
+    if (isInf(u)) { const a = alerts.get(u.id), w = wpnVs(u, enemyAt(u, a)); setWpn(u, w); world.setThreat(u.id, a ? toWorld(a) : null, w); if (u.type === 'mech') world.setWeapon(u.id, u.wpn === 'rifle' ? 'rifle' : 'launcher'); }
     else if (u.type === 'rocket') {
       const [mn, mx] = RULE_UNITS.rocket.range; let best = null, bd = 1e9;
       for (const q of game.units) { if (q.owner === u.owner) continue; const d = Math.abs(q.x - u.x) + Math.abs(q.y - u.y); if (d >= mn && d <= mx && d < bd) { bd = d; best = q; } }
@@ -251,7 +258,7 @@ function pickUnit(eu) {
 function startMove(ex, ey) {
   const u = sel, path = pathOf(game, u, ex, ey), w = world.unitById(u.id);
   if (!path || !engineMove(game, u.id, ex, ey).ok) { clearSel(); return; }
-  alerts.delete(u.id); world.setThreat(u.id, null);   // 1.22 开始移动 = 解除警戒
+  alerts.delete(u.id); world.setThreat(u.id, null); if (u.type === 'mech') delete u.wpn;   // 1.22 开始移动 = 解除警戒；1.83 反坦克兵同时换回火箭筒
   clearSel(); acting = u; hideBar(); syncCaps();   // 离开正在占领的建筑 = 进度清零，建筑恢复本色
   world.moveAlong(w, path.map(toWorld), () => { syncThreats(); if (acting === u) { showBar(); mark(); } });
 }
@@ -332,12 +339,13 @@ function doAttack(tgt) {   // 规则立刻结算（engineAttack），画面按�
   exitTargeting(); hideBar();
   const anim = combatOn, tdead = tgt.hp <= 0, adead = att.hp <= 0, fmt = d => '-' + fmtHp(d);
   lastHit.set(aid, tid); lastHit.set(tid, aid);
-  if (isInf(att)) { if (tdead || adead) { alerts.delete(aid); world.setThreat(aid, null); } else { alerts.set(aid, [tgt.x, tgt.y]); world.setThreat(aid, toWorld([tgt.x, tgt.y])); } }   // 1.22 主动攻击：目标没死就继续瞄准，歼灭了就放松
+  const wA = wpnUsed(att, r.hit.weapon), wD = r.counter ? wpnUsed(tgt, r.counter.weapon) : undefined; setWpn(att, wA); setWpn(tgt, wD);   // 1.83 这次实际用的武器 = 之后保持的武器
+  if (isInf(att)) { if (tdead || adead) { alerts.delete(aid); world.setThreat(aid, null); } else { alerts.set(aid, [tgt.x, tgt.y]); world.setThreat(aid, toWorld([tgt.x, tgt.y]), wA); } }   // 1.22 主动攻击：目标没死就继续瞄准，歼灭了就放松
   const sndA = weaponSound(att.type, r.hit.weapon), sndD = r.counter ? weaponSound(tgt.type, r.counter.weapon) : null;   // 0.97 战斗音：开火声按兵种 + 武器；命中 = 机枪叮叮 / 炮火爆炸；被消灭 = 机械大爆炸 / 步兵「噗」
   const fin = () => { acting = null; if (tdead) world.releaseAim(aid); if (adead) world.releaseAim(tid); syncActed(); hud(); infoUpdate(); mark(); if (game.winner !== null) showWinner(); };   // 1.22 目标被歼灭 = 炮塔回正；没歼灭就继续朝着
   const counter = () => {
     if (!r.counter) return fin();
-    if (isInf(tgt)) { alerts.set(tid, [att.x, att.y]); world.setThreat(tid, toWorld([att.x, att.y])); }   // 1.22 还击：转身瞄准攻击方（攻击方被反击打死也保持当前方向）
+    if (isInf(tgt)) { alerts.set(tid, [att.x, att.y]); world.setThreat(tid, toWorld([att.x, att.y]), wD); }   // 1.22 还击：转身瞄准攻击方（攻击方被反击打死也保持当前方向）
     const go = () => { popup(aid, fmt(r.counter.damage)); sfx.play(hitSound(sndD), 'game', anim ? 0 : .14); if (adead) sfx.play(deathSound(att.type), 'game', anim ? .1 : .26); syncActed(); if (adead) world.removeUnit(aid, anim); fin(); };
     if (anim) world.playAttack(tid, aid, go, sndD); else { sfx.play(sndD, 'game'); go(); }
   };
@@ -924,7 +932,7 @@ resize(); applyView(); hud(); raf = requestAnimationFrame(loop);
 saveBuildMs(performance.now() - buildT0);   // 记下这次生成花了多久，下次进度条按它缓动
 requestAnimationFrame(() => requestAnimationFrame(() => ld.done()));   // 第一帧画出来之后补满进度条并淡出
 host.addEventListener('pointerdown', e => { if (orbitOn && result.minimized && !e.target.closest('.res-tag')) orbitOn = false; }, true);   // 0.91：看战场时一碰棋盘就停下绕场
-window.battle = {perf: () => ({...pm}), precipMode: () => precipMode, renderer, pick: id => { const u = game.units.find(o => o.id === id); if (u) pickUnit(u); }, camMem, saveGame, gid, resumed, intel, result, world, cam, preset, THREE, game, describe, detail, ars, produce: (type, x, y) => produceHere(type, toWorld([x, y])), hud, mark, toWorld, toEngine, toast, state: () => ({sel: sel && sel.id, acting: acting && acting.id, targeting: !!targeting, unloading: !!unloading, picked}), syncActed, engage, alerts};   // describe：旧的单行说明文字，0.55 起不再显示，留作调试   // 调试：控制台可直接读取
+window.battle = {perf: () => ({...pm}), precipMode: () => precipMode, renderer, pick: id => { const u = game.units.find(o => o.id === id); if (u) pickUnit(u); }, camMem, saveGame, gid, resumed, intel, result, world, cam, preset, THREE, game, describe, detail, ars, produce: (type, x, y) => produceHere(type, toWorld([x, y])), hud, mark, toWorld, toEngine, toast, state: () => ({sel: sel && sel.id, acting: acting && acting.id, targeting: !!targeting, unloading: !!unloading, picked}), syncActed, engage, alerts, testAttack: (aid, tid) => { acting = game.units.find(o => o.id === aid); doAttack(game.units.find(o => o.id === tid)); }};   // describe：旧的单行说明文字，0.55 起不再显示，留作调试   // 调试：控制台可直接读取
 
 // ── 拆除：退出 / 换图时调用。停循环、摘监听、释放显存（世界、渲染器、WebGL 上下文），主页和下一局才不会越用越卡 ──
 function destroy() {

@@ -98,7 +98,7 @@
 ### 13.1 新反坦克兵（1.81）
 - 素材 `assets/infantry/`：`at_infantry_lod0/1/2.glb`（8.4k / 4.6k / 3.1k 面，27 根骨 = 步兵 26 根 + `WeaponSocket_Back`）、`at_infantry_anims.glb`（14 个 `at_*` 片段）、`weapon_launcher_lod0/1/2.glb`、`projectile_rocket.glb`；**贴图和步枪复用步兵的**（同一张 UV）。
 - 实现：还是 `infantry-glb-actors.js`，`createGlbInfantryActor(team, 'at')`（`kind`）；素材在 `loadAT()` 里单独加载、单独兜底（失败只让反坦克兵退回旧实例批）；`glbATReady()`；池 key `glbat:<team>`。`InfantryAnimator` 新增 `opts.names`（片段名覆盖）/ `opts.prefix`（阵亡片段前缀 `at_`）。
-- 武器：火箭筒在 `WeaponSocket_R`、步枪在 `WeaponSocket_Back`（零偏移）；3 档 LOD 同时切身体 / 火箭筒 / 步枪。**换枪**：`actor.setWeapon('rifle')` = 枪到右手、筒按素材 README §6 的变换竖着背到背包，动画名换成步兵的 `idle_aim` / `fire_stand`（clips 里合并了这两个）；只在 `shoot(..., {rifle: true})` 期间用，开火结束自动换回。对步兵（副武器）开火也用步枪。
+- 武器：火箭筒在 `WeaponSocket_R`、步枪在 `WeaponSocket_Back`（零偏移）；3 档 LOD 同时切身体 / 火箭筒 / 步枪。**换枪（1.83 起是持续状态）**：`actor.setWeapon('rifle')` = 枪到右手、筒挂到 `WeaponSocket_Back`（素材补丁 v2.1 的两组偏移：稍息 `idle` / 战斗 `combat`，切换 0.12 秒平滑），动画名换成步兵的 `idle_aim` / `fire_stand` / `idle_stand` / `idle_stand_alt`（clips 里合并了这四个）；只有 `setMode('walk'|'run')` 和阵亡才换回火箭筒。战场侧（`main.js`）用 `unit.wpn` 记录并随存档走：警戒时按面向的敌人选（`wpnVs`），实际开火 / 还击用什么就保持什么。对步兵（副武器）开火 = 步枪。
 - 火箭弹：`shoot(2, delay, {launch})` 在开火第 3 帧（约 0.067 秒）调 `launch(枪口世界坐标)`，`world.playAttack` 里用 `shellFx.launch(..., {mesh: glbRocketMesh(), scale: 1.8, arc: .3, T, boom: .75})` 近乎平射飞向目标、落点爆炸；`shellFx.launch` 新增 `mesh / scale / arc / T / boom` 选项（自带弹体不 dispose 共用材质）。**注意 `shoot` 的第一个参数是倒数计数器，2 = 实际只放 1 发**（传 1 一发都不放）。筒口 / 筒尾后焰位置取素材 README §4（枪口 `(0,.1441,.5956)`，后喷 `(0,.1441,-.5737)`，挂点局部坐标）。
 - 兵工厂 / 详细面板特写：`createGlbATPreview(team)`（LOD0 + 火箭筒 + 背后步枪，`at_idle` 第 0 帧静态姿势）。
 - 测试：`tools/smoke-atglb.py`（挂点 / LOD / 换枪 / 火箭弹放出并落地 / 阵亡片段 / 特写）。

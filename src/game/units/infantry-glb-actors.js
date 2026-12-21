@@ -4,7 +4,7 @@
 //   - 三档细节（LOD0/1/2）三个蒙皮网格共用一套骨骼，按细节档切显示；步枪两档同理。
 //   - 变灰（已行动）：第一次变灰时给这个单位复制一份材质并打灰度补丁（art/gray.js），之后只改 uniform。
 //   - 1.81 反坦克兵（kind 'at'）也在这里：同一套骨架 / 贴图，身体换 at_infantry_lod*，右手火箭筒（weapon_launcher_lod*）、背后步枪；动画来自 at_infantry_anims.glb（at_* 片段）。
-//     子弹打光 / 对步兵时改用步枪：只在「瞄准 / 开火」两个站姿里把火箭筒背到身后、步枪换到右手，直接复用步兵的 idle_aim / fire_stand（26 根主骨一致）。
+//     手里的武器是持续状态（1.83）：最近一次战斗用副武器（打步兵 / 弹尽）= 火箭筒背到身后、步枪在右手，之后的瞄准 / 开火 / 稍息都保持持枪，直接复用步兵的 idle_aim / fire_stand / idle_stand（26 根主骨一致）；开始移动（走 / 跑）或阵亡才换回火箭筒。
 import * as THREE from 'three';
 import {loadGlb, instantiate, loadTexture} from './glb-lite.js';
 import {InfantryAnimator, CLIPS, pickDeath} from './infantry-anim.js';
@@ -62,14 +62,19 @@ async function loadAT() {
   const geoms = [l0, l1, l2].map(a => firstSkinned(a).geometry); for (const g of geoms) g.computeBoundingBox();
   const bb = geoms[0].boundingBox, size = bb.getSize(new THREE.Vector3()), ctr = bb.getCenter(new THREE.Vector3());
   const rocketTpl = (() => { let m = null; rk.scene.traverse(o => { if (!m && o.isMesh) m = o; }); return m; })();
-  const clips = [...an.clips, ...T.clips.filter(c => c.name === 'idle_aim' || c.name === 'fire_stand')];
+  const clips = [...an.clips, ...T.clips.filter(c => ['idle_aim', 'fire_stand', 'idle_stand', 'idle_stand_alt'].includes(c.name))];
   TA = {lods: [l0, l1, l2], geoms, tris: [l0, l1, l2].map(a => a.stats.tris), launchers: [w0, w1, w2], launcherTris: [w0, w1, w2].map(a => a.stats.tris), rifles: T.rifles, rifleTris: T.rifleTris, clips, teamMat, size, ctr, rocket: {mesh: rocketTpl, mat: rk.materials[0]},
     muzzle: new THREE.Vector3(0, .1441, .5956), backblast: new THREE.Vector3(0, .1441, -.5737), rifleMuzzle: T.muzzle};
 }
 const AT_NAMES = {idle: 'at_idle', idleAlt: 'at_idle_alt', aim: 'at_aim_stand', walk: 'at_walk', jog: 'at_run', run: 'at_sprint', fire: 'at_fire_stand', fireCrouch: 'at_fire_crouch'};
+const RIFLE_NAMES = {idle: 'idle_stand', idleAlt: 'idle_stand_alt', aim: 'idle_aim', fire: 'fire_stand'};   // 持枪时直接用步兵的片段
 const AT_CLIP_INFO = {walk: {duration: 1.1, speed: .9 * GLB_SCALE}, run: {duration: .5, speed: 4.14 * GLB_SCALE}};   // 反坦克兵步态参考速度：素材 README 没给 1.8 尺度的数，按步兵同步幅估的【未验证】
-// 弹尽 / 打步兵时：火箭筒竖着背在背包左侧的相对变换（素材 README §6，< 0.01 mm 校验过）
-const LAUNCHER_STRAP = {pos: [-.01109, -.08771, .18820], quat: [-.087797, .023553, -.143050, .985532]};
+// 持枪时火箭筒背在 WeaponSocket_Back 上的相对变换（素材补丁 v2.1，他在 Blender 里按动作逐个调过，< 0.005 mm）：稍息（idle_stand / idle_stand_alt）和战斗（idle_aim / fire_stand）各一组；quat = (x, y, z, w)
+const BACK_LAUNCHER_OFFSETS = {
+  idle: {pos: [0.05385, -0.03675, -0.02691], quat: [0.027645, -0.067057, -0.052484, 0.995984]},
+  combat: {pos: [-0.00545, -0.10951, -0.02656], quat: [-0.076809, 0.016713, -0.064170, 0.994838]},
+};
+const STRAP_BLEND = .12;   // 稍息 ↔ 战斗换挂靠位置时，和动作交叉淡入同步用 0.12 秒平滑过渡（位置 lerp + 旋转 slerp），不跳
 export const glbRocketMesh = () => { if (!TA) return null; const m = TA.rocket.mesh.clone(); m.material = TA.rocket.mat; m.frustumCulled = false; return m; };
 
 const pool = {}, all = [];
@@ -109,6 +114,7 @@ export function createGlbInfantryActor(team, kind = 'inf') {
       if (own) setMatGray(own, v);
     },
   }};
+  const applyStrap = () => { const n = actor._strapNow; if (!n) return; for (const l of launchers) { l.position.copy(n.pos); l.quaternion.copy(n.quat); } };
   const actor = {
     glb: true, kind, weapon: 'launcher', root, unit, key, released: false, mode: 'idle', phase: 0, dead: false, tris: 0,
     clip: name => (at ? AT_CLIP_INFO : CLIP_INFO)[name === 'walk' ? 'walk' : 'run'],
@@ -119,11 +125,12 @@ export function createGlbInfantryActor(team, kind = 'inf') {
     },
     setMode(mode) {
       if (actor.dead) return;
-      if (at && !actor._keepW) actor.setWeapon('launcher');   // 任何换姿势（战场同步警戒 / 走路 / 待机…）都意味着结束「步枪站姿」：先换回火箭筒（1.82 修：之前只有开火正常结束才换回，被中途打断就卡在步枪姿态）
+      if (at && (mode === 'walk' || mode === 'run')) actor.setWeapon('launcher', true);   // 1.83 武器是持续状态：只有开始移动才换回火箭筒（瞄准 / 开火 / 稍息之间不变）
       actor.mode = mode; actor._fire = null; flash.visible = false; if (blast) blast.visible = false;
       const a = actor.anim;
       if (mode === 'kneel') { const act = a.play(a.names.fireCrouch, {fade: .2, loop: false}); act.time = .02; act.timeScale = 0; a.base = 'kneel'; a.state = 'kneel'; }
       else a.setState(mode === 'walk' ? 'walk' : mode === 'run' ? 'run' : mode === 'aim' ? 'aim' : 'idle', {rate: 1, fade: mode === 'walk' || mode === 'run' ? .15 : .22});
+      if (at && actor.weapon === 'rifle') actor.setStrap(mode === 'idle' ? 'idle' : 'combat');   // 持枪：稍息 / 战斗两组挂靠位置，切换时 0.12 秒平滑
       actor._settle = .25;
     },
     // world 每帧调：移动中把播放倍率换成「世界速度 / 片段原速」；真正步进在 update 里
@@ -131,27 +138,42 @@ export function createGlbInfantryActor(team, kind = 'inf') {
     // opts（反坦克兵）：rifle = 这次用步枪（打步兵 / 弹尽）——火箭筒背到身后、步枪换到右手；launch(枪口世界坐标) = 火箭筒开火第 3 帧（约 0.067 秒）调一次，战场在这里放出火箭弹
     shoot(shots = 1, delay = 0, opts = {}) {
       if (actor.dead) return;
-      if (at) { const rifle = !!opts.rifle && actor.mode !== 'kneel'; actor.setWeapon(rifle ? 'rifle' : 'launcher'); if (rifle) { actor._keepW = true; actor.mode = ''; actor.setMode('aim'); actor._keepW = false; } }
+      if (at) { const want = opts.rifle && actor.mode !== 'kneel' ? 'rifle' : 'launcher', changed = actor.weapon !== want; actor.setWeapon(want, true); if (changed) actor.mode = ''; }   // 换了武器要重播瞄准片段；之后保持这把，不自动换回
       if (actor.mode !== 'aim' && actor.mode !== 'kneel') actor.setMode('aim');
       actor._fire = {left: shots, wait: delay, t: 0, started: false, launch: opts.launch || null, lt: 0};
     },
-    setWeapon(w) {   // 'launcher'（默认：筒在右手、枪在背后）| 'rifle'（枪在右手、筒竖着背在背包左侧；只在瞄准 / 开火两个站姿用，片段换成步兵的 idle_aim / fire_stand）
+    setWeapon(w, noApply = false) {   // 'launcher'（默认：筒在右手、枪在背后）| 'rifle'（枪在右手、筒斜背在背包上；片段换成步兵的 idle_aim / fire_stand / idle_stand*）。持续状态，换了之后若在待机 / 瞄准且没开火，立刻按新武器重播当前姿势
       if (!at || actor.weapon === w) return; actor.weapon = w; const rifle = w === 'rifle';
       for (const r of rifles) { (rifle ? sock : sockB).add(r); r.position.set(0, 0, 0); r.quaternion.identity(); }
-      for (const l of launchers) { (rifle ? sockB : sock).add(l); if (rifle) { l.position.set(...LAUNCHER_STRAP.pos); l.quaternion.set(...LAUNCHER_STRAP.quat); } else { l.position.set(0, 0, 0); l.quaternion.identity(); } }
+      sockB.position.set(0, 0, 0); sockB.quaternion.identity();   // 换枪时背挂点复位（at_death_right 可能留下残余旋转）
+      for (const l of launchers) { (rifle ? sockB : sock).add(l); if (!rifle) { l.position.set(0, 0, 0); l.quaternion.identity(); } }
+      if (!rifle) { actor._strapGroup = null; actor._strapK = 1; }   // 回到右手：清掉挂靠状态，下次持枪重新按姿势取组
+      if (rifle) actor.setStrap(actor.mode === 'idle' ? 'idle' : 'combat', true);   // 刚换上枪：直接用当前姿势那一组；之后 setMode 切姿势时再平滑过渡
       flash.position.copy(rifle ? d.rifleMuzzle : d.muzzle); blast.visible = false;
-      actor.anim.names = {...actor.anim.names, aim: rifle ? 'idle_aim' : AT_NAMES.aim, fire: rifle ? 'fire_stand' : AT_NAMES.fire};
+      actor.anim.names = {...actor.anim.names, ...(rifle ? RIFLE_NAMES : {idle: AT_NAMES.idle, idleAlt: AT_NAMES.idleAlt, aim: AT_NAMES.aim, fire: AT_NAMES.fire})};
+      if (!noApply && !actor._fire && !actor.dead && (actor.mode === 'idle' || actor.mode === 'aim')) { const m = actor.mode; actor.mode = ''; actor.setMode(m); }
+    },
+    // 持枪时火箭筒在背后的位置：按姿势选组（稍息 = idle，瞄准 / 开火 = combat）；instant = false 时 0.12 秒平滑过渡（和动作交叉淡入同步）
+    setStrap(group, instant = false) {
+      const t = BACK_LAUNCHER_OFFSETS[group]; if (!t || actor._strapGroup === group) return; actor._strapGroup = group;
+      actor._strapTo = {pos: new THREE.Vector3(...t.pos), quat: new THREE.Quaternion(...t.quat)};
+      if (instant || !actor._strapNow) { actor._strapNow = {pos: actor._strapTo.pos.clone(), quat: actor._strapTo.quat.clone()}; actor._strapK = 1; applyStrap(); }
+      else { actor._strapFrom = {pos: actor._strapNow.pos.clone(), quat: actor._strapNow.quat.clone()}; actor._strapK = 0; }
+    },
+    stepStrap(dt) {
+      if (actor._strapK === undefined || actor._strapK >= 1) return; actor._strapK = Math.min(1, actor._strapK + dt / STRAP_BLEND);
+      const k = actor._strapK, f = actor._strapFrom, t = actor._strapTo; actor._strapNow.pos.lerpVectors(f.pos, t.pos, k); actor._strapNow.quat.slerpQuaternions(f.quat, t.quat, k); applyStrap();
     },
     muzzleWorld(out = new THREE.Vector3()) { root.updateWorldMatrix(true, true); return sock.localToWorld(out.copy(flash.position)); },
     // 每帧（移动 / 作战中）由 world.update 调；返回 true = 开火动画还在播（world 据此保持出帧、等攻击放完）
     update(dt) {
-      if (at && actor.weapon === 'rifle' && !actor._fire && !actor.dead) { const m = actor.mode || 'aim'; actor.mode = ''; actor.setMode(m); }   // 保险：步枪站姿没有开火在进行（被别处清掉了）就一定换回火箭筒
+      actor.stepStrap(dt);
       const f = actor._fire; let busy = false;
       if (f) {
         busy = true;
         if (f.lt > 0 && (f.lt -= dt) <= 0 && f.launch) f.launch(actor.muzzleWorld());
         if (f.wait > 0) { f.wait -= dt; if (f.wait <= 0) startShot(f); }
-        else { f.t -= dt; if (f.t <= 0) { if (--f.left > 0) startShot(f); else { actor._fire = null; const m = actor.mode; if (at) actor.setWeapon('launcher'); actor.mode = ''; actor.setMode(m); actor._settle = .25; } } }
+        else { f.t -= dt; if (f.t <= 0) { if (--f.left > 0) startShot(f); else { actor._fire = null; const m = actor.mode; actor.mode = ''; actor.setMode(m); actor._settle = .25; } } }
       }
       if (flash.visible && (flash._t -= dt) <= 0) flash.visible = false;
       if (blast && blast.visible && (blast._t -= dt) <= 0) blast.visible = false;
@@ -162,12 +184,12 @@ export function createGlbInfantryActor(team, kind = 'inf') {
     // 待机动画（world.animate 约 15 帧/秒调）：站立 / 瞄准 / 蹲姿循环
     idleTick(t) {
       if (actor.dead || actor.mode === 'walk' || actor.mode === 'run') { actor._t = t; return false; }
-      const dt = actor._t === undefined ? 0 : Math.min(.25, Math.max(0, t - actor._t)); actor._t = t; if (dt > 0) actor.anim.update(dt); return true;
+      const dt = actor._t === undefined ? 0 : Math.min(.25, Math.max(0, t - actor._t)); actor._t = t; if (dt > 0) { actor.anim.update(dt); actor.stepStrap(dt); } return true;
     },
     // 阵亡：relDeg = 攻击者相对本单位朝向的方位（0 前，+90 右，±180 后），kind = 'normal' | 'blast' | 'head'；返回要等多久再开始缩小消失
     die(relDeg = 0, kind = 'normal') {
       if (actor.dead) return 0; actor._fire = null; flash.visible = false; if (blast) blast.visible = false;
-      if (at) actor.setWeapon('launcher');   // 阵亡一律拿着火箭筒（素材说明：death 用 at_death_*，筒在右手）
+      if (at) actor.setWeapon('launcher', true);   // 阵亡一律拿着火箭筒（素材说明：death 用 at_death_*，筒在右手）
       const d = actor.anim.die(relDeg, kind); actor.dead = true; actor.mode = 'dead';
       return d ? actor.anim.deathDur + DEATH_HOLD : 0;
     },

@@ -954,14 +954,17 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     } else disposeUnit(u);
   }
   // 1.21 步兵邻格有敌军：站立瞄准、朝向敌人（敌人没了 / 自己走了恢复平时姿势）；cell = 敌人所在的世界格或 null
-  function setThreat(id, cell) {
+  function setThreat(id, cell, wpn) {
     const u = units.find(o => o.spec.id === id && !o.dying); if (!u || !u.actors) return;
+    if (wpn && !u.path && !u.atk) for (const a of u.actors) if (a.setWeapon) { const ch = a.weapon !== wpn; a.setWeapon(wpn, true); if (ch && a.mode === 'aim') a.mode = ''; }   // 已经在瞄准时换了武器：清掉 mode，让下面的 setMode('aim') 按新武器重播片段   // 1.83 反坦克兵：瞄准对象是步兵 / 反坦克兵就拿步枪，是车辆（且有弹）就拿火箭筒；下面 setMode('aim') 会按这把武器播片段
     const was = !!u.threat; u.threat = cell ? [...cell] : null;
     if (u.path || u.atk) return;
     if (cell) { u.yaw = Math.atan2(cell[0] * 2 - u.x, cell[1] * 2 - u.z); for (const a of u.actors) if (a.mode !== 'aim') a.setMode('aim'); syncUnit(u); }
     else if (was) for (const a of u.actors) a.setMode(state.infPose);
   }
   // 1.22 释放炮塔锁定：目标被歼灭后，坦克 / 自行火炮的炮塔缓缓回正（没歼灭就继续朝着，直到下次移动）
+  // 1.83 反坦克兵当前手里的武器（'rifle' | 'launcher'）：存档读回 / 同步时用；移动中不动（开始移动已经换回火箭筒）
+  function setWeapon(id, wpn) { const u = units.find(o => o.spec.id === id && !o.dying); if (!u || !u.actors || u.path) return; for (const a of u.actors) if (a.setWeapon) a.setWeapon(wpn); }
   function releaseAim(id) { const u = units.find(o => o.spec.id === id && !o.dying); if (u) u.aimLock = false; }
   // 1.21 多管火箭车：射程环里有敌人就自动架起炮箱、转向最近的那个（敌人跑了也不自动收，下次行驶时才收）。cell = 目标的世界格
   function readyArt(id, cell) {
@@ -1460,7 +1463,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     scene, units, trees, state, mountain, water, roadMerge, sunFollow, setShadowRadius, fitShadow, shadowRadius: () => shadowR, preset: mapPreset, get ground() { return ground; }, rings, groundY, baseY, surfaceY, mireDepth, MIRE,
     // 测试用：假定所有站在沼泽格上的单位已经停留了 n 个回合（引擎接入后由引擎按单位维护 mireTurns）
     setMireTurns(n) { for (const u of units) u.mireTurns = SWAMP_SET.has(u.cell.join(',')) ? n : 0; return this.apply(state.camA); },
-    setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, closeDoors, loadInto, unloadFrom, setThreat, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
+    setOnFire: fn => { onFire = fn; }, setOnMove: fn => { onMove = fn; }, unitById, busy, fxStats: () => ({...shellFx.stats}), hlCount: name => name ? hl.children.filter(o => o.name === name).length : hl.children.length, showRange, showPreview, moveAlong, placeAt, openDoors, closeDoors, loadInto, unloadFrom, setThreat, setWeapon, readyArt, releaseAim, pulseRange, setHp, setHpView, setCapStyle, setBuildingOwner, setCaptureMarks, playCapture, showTargets, clearRange, playAttack, removeUnit,   // 0.67：引擎驱动的选中 / 范围 / 走位
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
     TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, swampTick, setWaterStyle, setFx, setGlint, setPrecip, precipTick, precipBegin, precipEnd, fxInfo: () => contact.info(), wfx, setUnitLod: setInfantryLod, unitLod: infantryLod, setMountainLod: setMtnLod, mountainLod: () => mtnLod, setVegLod, vegLod: () => vegLod, setVehicleLod: setVehLod, vehicleLod: () => vehLod, setCloud, cloudTick, cloudBegin, cloudEnd, cloudAmt: () => CLOUD_U.uCloudA.value.x, cloudInfo: () => weather.info(), setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,

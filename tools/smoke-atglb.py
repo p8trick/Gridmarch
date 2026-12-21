@@ -26,31 +26,78 @@ with sync_playwright() as p:
     assert all(x == 'WeaponSocket_R' for x in w['la']) and all(x == 'WeaponSocket_Back' for x in w['ri']), ('火箭筒在右手、步枪在背后', w)
     assert w['lv'] == {'0': '100/100/100', '1': '010/010/010', '2': '001/001/001', '3': '001/001/001'}, w['lv']
     assert w['clip'] in ('at_idle', 'at_idle_alt'), ('待机应播 at_idle', w['clip'])
-    # ② 换枪
-    sw = pg.evaluate('''()=>{const u=%s,a=u.actors[0],par=o=>o.parent&&o.parent.name;
-        a.setMode('aim');a.shoot(1,0,{rifle:true});
-        const mid={w:a.weapon,la:par(a._launchers[0]),ri:par(a._rifles[0]),aim:a.anim.names.aim,fire:a.anim.names.fire,pos:a._launchers[0].position.toArray().map(v=>+v.toFixed(3)),clip:a.anim.cur._clip.name};
-        for(let i=0;i<300&&a._fire;i++){a.update(.02)}
-        const end={w:a.weapon,la:par(a._launchers[0]),ri:par(a._rifles[0]),aim:a.anim.names.aim,clip:a.anim.cur._clip.name};return {mid,end}}''' % FIND_AT)
+    # ② 武器是持续状态（1.83）：持枪开火 → 打完仍持枪瞄准 → 稍息仍持枪（步兵的 idle_stand*）→ 开始移动才换回火箭筒 → 之后稍息是火箭筒
+    ST = "par=o=>o.parent&&o.parent.name,st=()=>({w:a.weapon,la:par(a._launchers[0]),ri:par(a._rifles[0]),aim:a.anim.names.aim,clip:a.anim.cur._clip.name,lp:a._launchers[0].position.toArray().map(v=>+v.toFixed(3))})"
+    sw = pg.evaluate('''()=>{const u=%s,a=u.actors[0],%s;const r={};
+        a.setMode('aim');a.shoot(1,0,{rifle:true});r.mid=st();r.mid.pos=a._launchers[0].position.toArray().map(v=>+v.toFixed(3));r.fire=a.anim.names.fire;
+        for(let i=0;i<300&&a._fire;i++)a.update(.02);r.afterFire=st();
+        a.setMode('idle');r.idleStart=st();a.stepStrap(.06);r.idleMid=st();a.stepStrap(.2);r.idle=st();   // 战斗 → 稍息：0.12 秒平滑过渡，不跳
+        a.setMode('walk');r.walk=st();
+        a.setMode('idle');r.idle2=st();return r}''' % (FIND_AT, ST))
     print(sw)
-    m, e = sw['mid'], sw['end']
-    assert m['w'] == 'rifle' and m['ri'] == 'WeaponSocket_R' and m['la'] == 'WeaponSocket_Back' and m['aim'] == 'idle_aim' and m['fire'] == 'fire_stand', ('换枪站姿', m)
-    assert m['pos'] == [-0.011, -0.088, 0.188], ('火箭筒背带位置', m)
-    assert e['w'] == 'launcher' and e['la'] == 'WeaponSocket_R' and e['ri'] == 'WeaponSocket_Back' and e['aim'] == 'at_aim_stand', ('开火结束应换回火箭筒', e)
-    # ②b 步枪站姿被中途打断（战场同步警戒 setThreat / 换姿势 / 阵亡）：一定换回火箭筒，不能卡在步枪姿态（1.82 修）
-    it = pg.evaluate('''()=>{const W=window.battle.world,u=%s,a=u.actors[0],par=o=>o.parent&&o.parent.name,st=()=>({w:a.weapon,la:par(a._launchers[0]),ri:par(a._rifles[0]),aim:a.anim.names.aim,clip:a.anim.cur._clip.name});const r={};
-        a.setMode('aim');a.shoot(2,0,{rifle:true});for(let i=0;i<3;i++)a.update(.02);r.mid=st();
-        W.setThreat(u.spec.id,window.battle.toWorld([4,4]));r.duringThreat=st();for(let i=0;i<300&&a._fire;i++)a.update(.02);r.afterThreat=st();   // 战场每次操作后 syncThreats 会走这里：开火不被打断，正常打完再换回
-        a.setMode('aim');a.shoot(2,0,{rifle:true});for(let i=0;i<3;i++)a.update(.02);a.setMode('idle');r.afterIdle=st();
-        a.setMode('aim');a.shoot(2,0,{rifle:true});a._fire=null;a.update(.02);r.watchdog=st();   // 开火状态被别处清掉：保险在下一帧换回
+    m = sw['mid']
+    assert m['w'] == 'rifle' and m['ri'] == 'WeaponSocket_R' and m['la'] == 'WeaponSocket_Back' and m['aim'] == 'idle_aim' and sw['fire'] == 'fire_stand', ('换枪站姿', m)
+    assert m['pos'] == [-0.005, -0.11, -0.027], ('战斗组（idle_aim / fire_stand）火箭筒背带位置 v2.1', m)
+    for k, clip in (('afterFire', ('idle_aim',)), ('idle', ('idle_stand', 'idle_stand_alt'))):
+        x = sw[k]; assert x['w'] == 'rifle' and x['ri'] == 'WeaponSocket_R' and x['la'] == 'WeaponSocket_Back' and x['clip'] in clip, (k, '开火 / 回稍息后应仍持枪', x)
+    xs = [sw['idleStart']['lp'][0], sw['idleMid']['lp'][0], sw['idle']['lp'][0]]
+    assert xs[0] < xs[1] < xs[2], ('稍息 ↔ 战斗换挂靠要平滑过渡（x 逐步变化）', xs)
+    assert sw['idle']['lp'] == [0.054, -0.037, -0.027], ('稍息组（idle_stand*）火箭筒背带位置 v2.1', sw['idle'])
+    assert sw['afterFire']['lp'] == [-0.005, -0.11, -0.027], ('开火后瞄准仍是战斗组', sw['afterFire'])
+    x = sw['walk']; assert x['w'] == 'launcher' and x['la'] == 'WeaponSocket_R' and x['ri'] == 'WeaponSocket_Back' and x['clip'] == 'at_walk', ('开始移动应换回火箭筒', x)
+    x = sw['idle2']; assert x['w'] == 'launcher' and x['clip'].startswith('at_idle'), ('移动后稍息应是火箭筒', x)
+    # ②b 世界层接口：setWeapon（读档 / 同步）、setThreat 带武器（面向步兵 = 步枪、面向车辆 = 火箭筒）、阵亡一律火箭筒
+    it = pg.evaluate('''()=>{const W=window.battle.world,u=%s,a=u.actors[0],%s,r={};
+        W.setWeapon(u.spec.id,'rifle');r.set=st();
+        W.setThreat(u.spec.id,window.battle.toWorld([4,4]),'launcher');r.threatL=st();
+        W.setThreat(u.spec.id,window.battle.toWorld([4,4]),'rifle');r.threatR=st();
+        W.setThreat(u.spec.id,null);r.relax=st();
         const u2=W.units.filter(o=>o.actors&&o.spec.type==='at'&&o.actors[0].glb)[1],b=u2.actors[0];   // 阵亡用第二个反坦克兵（第一个后面还要放火箭）
-        b.setMode('aim');b.shoot(2,0,{rifle:true});for(let i=0;i<3;i++)b.update(.02);b.die(0,'normal');r.dead={w:b.weapon,la:par(b._launchers[0]),ri:par(b._rifles[0]),aim:b.anim.names.aim,clip:b.anim.cur._clip.name};return r}''' % FIND_AT)
+        b.setMode('aim');b.shoot(2,0,{rifle:true});for(let i=0;i<3;i++)b.update(.02);b.die(0,'normal');r.dead={w:b.weapon,la:par(b._launchers[0]),clip:b.anim.cur._clip.name};return r}''' % (FIND_AT, ST))
     print(it)
-    assert it['mid']['w'] == 'rifle', it['mid']
-    for k in ('afterThreat', 'afterIdle', 'watchdog', 'dead'):
-        x = it[k]; assert x['w'] == 'launcher' and x['la'] == 'WeaponSocket_R' and x['ri'] == 'WeaponSocket_Back', (k, '应换回火箭筒', x)
-    assert it['afterThreat']['clip'] == 'at_aim_stand' and it['watchdog']['clip'] == 'at_aim_stand' and it['afterIdle']['clip'].startswith('at_idle'), it
-    assert it['dead']['clip'].startswith('at_death'), it['dead']
+    assert it['set']['w'] == 'rifle' and it['set']['clip'] in ('idle_stand', 'idle_stand_alt'), ('读档 / 同步设成持枪稍息', it['set'])
+    assert it['threatL']['w'] == 'launcher' and it['threatL']['clip'] == 'at_aim_stand', it['threatL']
+    assert it['threatR']['w'] == 'rifle' and it['threatR']['clip'] == 'idle_aim', it['threatR']
+    assert it['relax']['w'] == 'rifle' and it['relax']['clip'] in ('idle_stand', 'idle_stand_alt'), ('警戒解除（目标歼灭 / 离开）回稍息，武器保持', it['relax'])
+    assert it['dead']['w'] == 'launcher' and it['dead']['la'] == 'WeaponSocket_R' and it['dead']['clip'].startswith('at_death'), it['dead']
+    # ②c 战场逻辑（main.js）：邻格是步兵 / 反坦克兵 → 警戒瞄准持枪；邻格是车辆（有弹）→ 火箭筒；弹尽打车辆 → 步枪；两个都邻 → 跟着「面向的那个」走
+    lg = pg.evaluate('''async()=>{const B=window.battle,g=B.game,W=B.world,D=await import('/src/rules/data.js');
+        const at=g.units.find(o=>o.owner===0&&o.type==='mech'),act=W.unitById(at.id);
+        const free=(x,y)=>{const t=g.terrain[y]&&g.terrain[y][x];return t&&D.TERRAINS[t].cost.foot!=null&&!g.units.some(o=>o.x===x&&o.y===y)};
+        const put=(u,x,y)=>{u.x=x;u.y=y;W.placeAt(W.unitById(u.id),B.toWorld([x,y]))};
+        const foes=g.units.filter(o=>o.owner===1),inf=foes.find(o=>o.type==='inf'),tank=foes.find(o=>o.type==='tank'),far=[[1,1],[1,3],[3,1],[3,3],[5,5],[7,7]];
+        // 先把所有红军挪远，再按需要摆到 at 旁边
+        let k=0;for(const f of foes){while(k<far.length*3){const x=2+(k%9)*2,y=2+((k/9|0)%9)*2;k++;if(free(x,y)&&Math.abs(x-at.x)+Math.abs(y-at.y)>3){put(f,x,y);break}}}
+        const nb=[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>[at.x+dx,at.y+dy]).filter(([x,y])=>free(x,y));
+        const res={nb:nb.length};if(nb.length<2)return res;
+        const rd=()=>({wpn:at.wpn||'launcher',actor:act.actors[0].weapon,clip:act.actors[0].anim.cur._clip.name});
+        put(inf,...nb[0]);B.alerts.delete(at.id);B.engage(at);res.vsInf=rd();
+        put(inf,at.x+99>0?far[0][0]:0,far[0][1]);put(tank,...nb[0]);B.alerts.delete(at.id);B.engage(at);res.vsTank=rd();
+        at.ammo=0;B.engage(at);res.vsTankEmpty=rd();at.ammo=3;
+        put(inf,...nb[1]);put(tank,...nb[0]);B.alerts.delete(at.id);B.engage(at);res.both=rd();res.bothTarget=B.alerts.get(at.id);res.tankCell=[tank.x,tank.y];
+        return res}''')
+    print(lg)
+    if lg.get('nb', 0) >= 2:
+        assert lg['vsInf']['wpn'] == 'rifle' and lg['vsInf']['actor'] == 'rifle' and lg['vsInf']['clip'] == 'idle_aim', ('面向步兵应持枪瞄准', lg)
+        assert lg['vsTank']['wpn'] == 'launcher' and lg['vsTank']['actor'] == 'launcher' and lg['vsTank']['clip'] == 'at_aim_stand', ('面向车辆（有弹）应持火箭筒瞄准', lg)
+        assert lg['vsTankEmpty']['wpn'] == 'rifle' and lg['vsTankEmpty']['actor'] == 'rifle', ('弹尽面对车辆应持枪', lg)
+        faced_tank = lg['bothTarget'] == lg['tankCell']   # 步兵 + 坦克都在邻格：威胁最大的（坦克）优先 → 火箭筒
+        assert (lg['both']['wpn'] == 'launcher') == faced_tank and lg['both']['wpn'] == lg['both']['actor'], ('两个都邻：武器跟着面向的目标走', lg)
+    # ②d 真实攻击流程（doAttack）：反坦克兵打步兵 → 用步枪并保持；再打车辆 → 火箭筒并保持（弹药 −1）；然后开始移动 → 火箭筒
+    at2 = pg.evaluate('''async()=>{const B=window.battle,g=B.game,W=B.world,D=await import('/src/rules/data.js');
+        const at=g.units.find(o=>o.owner===0&&o.type==='mech'),act=W.unitById(at.id),foes=g.units.filter(o=>o.owner===1),inf=foes.find(o=>o.type==='inf'),tank=foes.find(o=>o.type==='tank');
+        const free=(x,y)=>{const t=g.terrain[y]&&g.terrain[y][x];return t&&D.TERRAINS[t].cost.foot!=null&&!g.units.some(o=>o.x===x&&o.y===y)};
+        const put=(u,x,y)=>{u.x=x;u.y=y;W.placeAt(W.unitById(u.id),B.toWorld([x,y]))};
+        let k=0;for(const f of foes){while(k<400){const x=2+(k%9)*2,y=2+((k/9|0)%9)*2;k++;if(free(x,y)&&Math.abs(x-at.x)+Math.abs(y-at.y)>3){put(f,x,y);break}}}   // 先把红军都挪远
+        const nb=[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>[at.x+dx,at.y+dy]).filter(([x,y])=>free(x,y));
+        const wait=async()=>{const t0=performance.now();while((W.busy&&W.busy())&&performance.now()-t0<25000)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,300))};
+        const rd=()=>({wpn:at.wpn||'launcher',actor:act.actors[0].weapon,clip:act.actors[0].anim.cur._clip.name,ammo:at.ammo});
+        put(inf,...nb[0]);inf.hp=100;B.alerts.delete(at.id);B.testAttack(at.id,inf.id);await wait();const vsInf=rd();
+        at.acted=false;at.moved=false;put(inf,1,1);put(tank,...nb[1]);tank.hp=100;B.alerts.delete(at.id);B.testAttack(at.id,tank.id);await wait();const vsTank=rd();
+        return {vsInf,vsTank}}''')
+    print(at2)
+    assert at2['vsInf']['wpn'] == 'rifle' and at2['vsInf']['actor'] == 'rifle' and at2['vsInf']['clip'] in ('idle_aim', 'idle_stand', 'idle_stand_alt'), ('打步兵后应持枪保持', at2)
+    assert at2['vsTank']['wpn'] == 'launcher' and at2['vsTank']['actor'] == 'launcher' and at2['vsTank']['ammo'] == 2, ('打车辆后应持火箭筒（弹药 3→2）', at2)
     # ③ 火箭筒开火 + 阵亡
     rk = pg.evaluate('''async()=>{const W=window.battle.world,at=%s;
         const alive=u=>!(u.actors&&u.actors[0].dead),foe=W.units.find(u=>u.spec.team!==at.spec.team&&!u.actors)||W.units.find(u=>u.spec.team!==at.spec.team&&alive(u));   // 别选已被前面测试弄死的那个
