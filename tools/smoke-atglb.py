@@ -101,13 +101,18 @@ with sync_playwright() as p:
     assert at2['vsTank']['wpn'] == 'launcher' and at2['vsTank']['actor'] == 'launcher' and at2['vsTank']['ammo'] == 2, ('打车辆后应持火箭筒（弹药 3→2）', at2)
     # ②e 持枪状态下原地点一下（弹出攻击 / 待命菜单）不能换回火箭筒；真的走到别的格才换回（1.85 修）
     ip = pg.evaluate('''async()=>{const B=window.battle,g=B.game,W=B.world,at=g.units.find(o=>o.owner===0&&o.type==='mech'),act=W.unitById(at.id),a=act.actors[0];
-        at.acted=false;at.moved=false;B.alerts.delete(at.id);at.wpn='rifle';B.syncActed();W.setWeapon(at.id,'rifle');
+        const free=(x,y)=>{const tt=g.terrain[y]&&g.terrain[y][x];return tt&&g.units.every(o=>!(o.x===x&&o.y===y))&&tt!=='sea'&&tt!=='deepsea'};
+        const foe=g.units.find(o=>o.owner===1&&o.type==='inf'),nb=[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>[at.x+dx,at.y+dy]).find(([x,y])=>free(x,y));
+        const put=(u,x,y)=>{u.x=x;u.y=y;W.placeAt(W.unitById(u.id),B.toWorld([x,y]))};
+        let k=0;for(const f of g.units.filter(o=>o.owner===1&&o!==foe)){while(k<400){const x=2+(k%9)*2,y=2+((k/9|0)%9)*2;k++;if(free(x,y)&&Math.abs(x-at.x)+Math.abs(y-at.y)>3){put(f,x,y);break}}}   // 先把其他红军挪远，免得面向的不是这个步兵
+        const nb2=[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>[at.x+dx,at.y+dy]).find(([x,y])=>free(x,y));put(foe,...nb2);
+        at.acted=false;at.moved=false;B.alerts.delete(at.id);B.engage(at);   // 邻格有步兵：进入持枪瞄准（idle_aim）
         const rd=()=>({wpn:at.wpn||'launcher',actor:a.weapon,clip:a.anim.cur._clip.name});const r={before:rd()};
-        B.pickUnit(at);B.startMove(at.x,at.y);await new Promise(x=>setTimeout(x,600));r.inPlace=rd();
-        delete at.wpn;at.acted=false;at.moved=false;W.setWeapon(at.id,'launcher');return r}   // 复原，别影响后面直接调 playAttack 的火箭测试''')
+        B.pickUnit(at);B.startMove(at.x,at.y);await new Promise(x=>setTimeout(x,600));r.inPlace=rd();r.inPlace.alert=B.alerts.has(at.id);
+        delete at.wpn;at.acted=false;at.moved=false;B.alerts.delete(at.id);W.setThreat(at.id,null);W.setWeapon(at.id,'launcher');return r}   // 复原，别影响后面直接调 playAttack 的火箭测试''')
     print(ip)
-    assert ip['before']['wpn'] == 'rifle' and ip['before']['actor'] == 'rifle', ip
-    assert ip['inPlace']['wpn'] == 'rifle' and ip['inPlace']['actor'] == 'rifle' and ip['inPlace']['clip'] in ('idle_stand', 'idle_stand_alt', 'idle_aim'), ('原地点一下不能把持枪换回火箭筒', ip)
+    assert ip['before']['wpn'] == 'rifle' and ip['before']['actor'] == 'rifle' and ip['before']['clip'] == 'idle_aim', ('前置：邻格有步兵时应持枪瞄准', ip)
+    assert ip['inPlace'] == {**ip['before'], 'alert': True}, ('原地点一下不改变任何姿势 / 警戒 / 武器（1.86）', ip)
     # ③ 火箭筒开火 + 阵亡
     rk = pg.evaluate('''async()=>{const W=window.battle.world,at=%s;
         const alive=u=>!(u.actors&&u.actors[0].dead),foe=W.units.find(u=>u.spec.team!==at.spec.team&&!u.actors)||W.units.find(u=>u.spec.team!==at.spec.team&&alive(u));   // 别选已被前面测试弄死的那个

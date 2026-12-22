@@ -258,7 +258,8 @@ function pickUnit(eu) {
 function startMove(ex, ey) {
   const u = sel, inPlace = ex === u.x && ey === u.y, path = pathOf(game, u, ex, ey), w = world.unitById(u.id);   // inPlace：点自己所在的格 = 原地待命 / 开火，并没有真的移动
   if (!path || !engineMove(game, u.id, ex, ey).ok) { clearSel(); return; }
-  alerts.delete(u.id); world.setThreat(u.id, null); if (u.type === 'mech' && !inPlace) delete u.wpn;   // 1.22 开始移动 = 解除警戒；1.83 反坦克兵真的离开原格才换回火箭筒（1.85 修：原地点一下弹出菜单也算「移动」，持枪被换回火箭筒）
+  // 1.86 原地点一下（弹出「攻击 / 待命」菜单）不改变单位的任何姿势 / 警戒 / 武器，等玩家选了攻击或待命再按选择做动作；只有真的离开原格才：1.22 解除警戒、1.83 反坦克兵换回火箭筒
+  if (!inPlace) { alerts.delete(u.id); world.setThreat(u.id, null); if (u.type === 'mech') delete u.wpn; }
   clearSel(); acting = u; hideBar(); syncCaps();   // 离开正在占领的建筑 = 进度清零，建筑恢复本色
   world.moveAlong(w, path.map(toWorld), () => { syncThreats(); if (acting === u) { showBar(); mark(); } });
 }
