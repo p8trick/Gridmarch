@@ -256,9 +256,9 @@ function pickUnit(eu) {
   world.showRange([...engineFoot(game, eu)].map(k => toWorld(k.split(',').map(Number))), world.unitById(eu.id));   // 1.14 底色铺到被单位占着的格子（点友军单位 = 重新选它；这些格子不在 reach 里，所以不会被当成落点）
 }
 function startMove(ex, ey) {
-  const u = sel, path = pathOf(game, u, ex, ey), w = world.unitById(u.id);
+  const u = sel, inPlace = ex === u.x && ey === u.y, path = pathOf(game, u, ex, ey), w = world.unitById(u.id);   // inPlace：点自己所在的格 = 原地待命 / 开火，并没有真的移动
   if (!path || !engineMove(game, u.id, ex, ey).ok) { clearSel(); return; }
-  alerts.delete(u.id); world.setThreat(u.id, null); if (u.type === 'mech') delete u.wpn;   // 1.22 开始移动 = 解除警戒；1.83 反坦克兵同时换回火箭筒
+  alerts.delete(u.id); world.setThreat(u.id, null); if (u.type === 'mech' && !inPlace) delete u.wpn;   // 1.22 开始移动 = 解除警戒；1.83 反坦克兵真的离开原格才换回火箭筒（1.85 修：原地点一下弹出菜单也算「移动」，持枪被换回火箭筒）
   clearSel(); acting = u; hideBar(); syncCaps();   // 离开正在占领的建筑 = 进度清零，建筑恢复本色
   world.moveAlong(w, path.map(toWorld), () => { syncThreats(); if (acting === u) { showBar(); mark(); } });
 }
@@ -932,7 +932,7 @@ resize(); applyView(); hud(); raf = requestAnimationFrame(loop);
 saveBuildMs(performance.now() - buildT0);   // 记下这次生成花了多久，下次进度条按它缓动
 requestAnimationFrame(() => requestAnimationFrame(() => ld.done()));   // 第一帧画出来之后补满进度条并淡出
 host.addEventListener('pointerdown', e => { if (orbitOn && result.minimized && !e.target.closest('.res-tag')) orbitOn = false; }, true);   // 0.91：看战场时一碰棋盘就停下绕场
-window.battle = {perf: () => ({...pm}), precipMode: () => precipMode, renderer, pick: id => { const u = game.units.find(o => o.id === id); if (u) pickUnit(u); }, camMem, saveGame, gid, resumed, intel, result, world, cam, preset, THREE, game, describe, detail, ars, produce: (type, x, y) => produceHere(type, toWorld([x, y])), hud, mark, toWorld, toEngine, toast, state: () => ({sel: sel && sel.id, acting: acting && acting.id, targeting: !!targeting, unloading: !!unloading, picked}), syncActed, engage, alerts, testAttack: (aid, tid) => { acting = game.units.find(o => o.id === aid); doAttack(game.units.find(o => o.id === tid)); }};   // describe：旧的单行说明文字，0.55 起不再显示，留作调试   // 调试：控制台可直接读取
+window.battle = {perf: () => ({...pm}), precipMode: () => precipMode, renderer, pick: id => { const u = game.units.find(o => o.id === id); if (u) pickUnit(u); }, camMem, saveGame, gid, resumed, intel, result, world, cam, preset, THREE, game, describe, detail, ars, produce: (type, x, y) => produceHere(type, toWorld([x, y])), hud, mark, toWorld, toEngine, toast, state: () => ({sel: sel && sel.id, acting: acting && acting.id, targeting: !!targeting, unloading: !!unloading, picked}), syncActed, engage, alerts, pickUnit, startMove, testAttack: (aid, tid) => { acting = game.units.find(o => o.id === aid); doAttack(game.units.find(o => o.id === tid)); }};   // describe：旧的单行说明文字，0.55 起不再显示，留作调试   // 调试：控制台可直接读取
 
 // ── 拆除：退出 / 换图时调用。停循环、摘监听、释放显存（世界、渲染器、WebGL 上下文），主页和下一局才不会越用越卡 ──
 function destroy() {

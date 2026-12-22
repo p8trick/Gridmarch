@@ -62,6 +62,7 @@ npm run stamp                 # 新增 / 删除 / 重命名 src/ 下的 js 后�
 ## 文档
 
 - `docs/HANDOFF.md`：现状 + 已定决策 + 待决 + 下一步（新窗口唯一必读）
+- `docs/BUILDING_TERRAIN_HANDOFF.md`：建筑 / 地形新模型的移交顺序、每包内容、命名接口、验收分工
 - `docs/CROSS_PLATFORM.md`：跨平台协作指南（换 PC 客户端 / 换 AI 时的工作习惯、固定流程、开场白模板）
 - `docs/ARCHITECTURE.md`：分层、模块解析、世界约定、集成契约、测试
 - `docs/ART_PACKAGES.md`：美术包版本表与换包流程　`docs/HOME.md`：主页开发文档

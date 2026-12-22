@@ -99,6 +99,15 @@ with sync_playwright() as p:
     print(at2)
     assert at2['vsInf']['wpn'] == 'rifle' and at2['vsInf']['actor'] == 'rifle' and at2['vsInf']['clip'] in ('idle_aim', 'idle_stand', 'idle_stand_alt'), ('打步兵后应持枪保持', at2)
     assert at2['vsTank']['wpn'] == 'launcher' and at2['vsTank']['actor'] == 'launcher' and at2['vsTank']['ammo'] == 2, ('打车辆后应持火箭筒（弹药 3→2）', at2)
+    # ②e 持枪状态下原地点一下（弹出攻击 / 待命菜单）不能换回火箭筒；真的走到别的格才换回（1.85 修）
+    ip = pg.evaluate('''async()=>{const B=window.battle,g=B.game,W=B.world,at=g.units.find(o=>o.owner===0&&o.type==='mech'),act=W.unitById(at.id),a=act.actors[0];
+        at.acted=false;at.moved=false;B.alerts.delete(at.id);at.wpn='rifle';B.syncActed();W.setWeapon(at.id,'rifle');
+        const rd=()=>({wpn:at.wpn||'launcher',actor:a.weapon,clip:a.anim.cur._clip.name});const r={before:rd()};
+        B.pickUnit(at);B.startMove(at.x,at.y);await new Promise(x=>setTimeout(x,600));r.inPlace=rd();
+        delete at.wpn;at.acted=false;at.moved=false;W.setWeapon(at.id,'launcher');return r}   // 复原，别影响后面直接调 playAttack 的火箭测试''')
+    print(ip)
+    assert ip['before']['wpn'] == 'rifle' and ip['before']['actor'] == 'rifle', ip
+    assert ip['inPlace']['wpn'] == 'rifle' and ip['inPlace']['actor'] == 'rifle' and ip['inPlace']['clip'] in ('idle_stand', 'idle_stand_alt', 'idle_aim'), ('原地点一下不能把持枪换回火箭筒', ip)
     # ③ 火箭筒开火 + 阵亡
     rk = pg.evaluate('''async()=>{const W=window.battle.world,at=%s;
         const alive=u=>!(u.actors&&u.actors[0].dead),foe=W.units.find(u=>u.spec.team!==at.spec.team&&!u.actors)||W.units.find(u=>u.spec.team!==at.spec.team&&alive(u));   // 别选已被前面测试弄死的那个
