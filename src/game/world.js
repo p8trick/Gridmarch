@@ -73,6 +73,7 @@ const ACCENT_COL = {neutral: 0xc4c8cc, blue: 0x2368cb, red: 0xc4402f};
 const OWNER_NEXT = {neutral: 'blue', blue: 'red', red: 'neutral'};
 export const TREE_LABELS = ['树木:现状', '树木:挤开', '树木:透视'];
 export const SIZE_LABELS = ['尺寸:原始比例', '尺寸:战棋比例'];
+export const TANK_K = {light: .9, medium: .864, heavy: .827};   // 1.89 坦克车长（世界单位）：轻 1.65 / 中 1.90 / 重 2.10（一格 2.0）
 export const CLS_DEFAULT = {inf: 1.3, light: 1.0, medium: .92, heavy: .8, art: 1.0, scout: 1.0, apc: 1.0, mlrs: 1.0};     // 战棋比例：各兵种独立缩放（不强求和坦克成比例）
 
 
@@ -433,7 +434,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     }
     else if (tr) { v = new THREE.Group(); v.name = b.type + '_display'; v.add(tr()); v.userData.transport = true; }
     else if (b.type === 'bld_hq' && glbHqReady()) {   // 1.87 新总部
-      v = createGlbHq(b.owner); acc = v.userData.hqGlb.props;
+      v = createGlbHq(b.owner); acc = v.userData.hqGlb.moving;
       for (const p of acc) p.userData.cur = [...p.userData.home], p.userData.tgt = [...p.userData.home];
     }
     else { v = createBuildingDisplay(b.type); acc = getBuildingAccessories(v); for (const p of acc) p.userData.cur = [p.position.x, p.position.z], p.userData.tgt = [p.position.x, p.position.z]; }
@@ -522,9 +523,9 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       if (!hq) setBuildingAccent(b.visual, b.capMat || accentOf(b.owner));   // 0.77：占领中的建筑用渐变色的专属材质
       if (hq) {   // 新总部：整栋换阵营贴图；占领进度只看头顶条
         hq.setOwner(b.owner); b.visual.rotation.y = bTheta(b);
-        const was = hq.props.map(p => [p.position.x, p.position.z]);
+        const was = hq.moving.map(p => [p.position.x, p.position.z]);
         layoutHqProps(b.visual, occ, state.annexPush && !!ou?.actors);
-        hq.props.forEach((p, i) => { const d = p.userData; d.tgt = [p.position.x, p.position.z]; d.cur = was[i]; if (p.visible) p.position.set(was[i][0], 0, was[i][1]); else d.cur = [...d.tgt]; });
+        hq.moving.forEach((p, i) => { const d = p.userData; d.tgt = [p.position.x, p.position.z]; d.cur = was[i]; if (p.visible) p.position.set(was[i][0], 0, was[i][1]); else d.cur = [...d.tgt]; });
       } else if (b.visual.userData.transport) {
         if (b.type === 'bld_airport') b.visual.rotation.y = bTheta(b);
         else setDockyardState(b.visual.userData.dock ? b.visual : b.visual.children[0], {landOccupied: occ});
@@ -788,7 +789,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
   function applyUnits() {
     for (const u of units) {
-      u.baseScale = S * state.unitK * (u.spec.k === 'art' && !u.spec.type ? state.artK : 1) * (WHEEL_K[u.spec.type] || 1) * (state.sizeMode === 1 ? state.clsK[tkey(u)] : 1);
+      u.baseScale = S * state.unitK * (u.spec.k === 'art' && !u.spec.type ? state.artK : 1) * (WHEEL_K[u.spec.type] || 1) * (state.sizeMode === 1 ? state.clsK[tkey(u)] : u.spec.k === 'tank' ? TANK_K[tkey(u)] || 1 : 1);
       u.fw = u.msz.x * u.baseScale; u.fl = u.msz.z * u.baseScale;
       if (!u.path) { [u.x, u.z] = standPos(u.cell[0], u.cell[1]); }
       u.baseY = u.path ? u.curY : groundY(u.cell[0], u.cell[1], u);
@@ -1232,7 +1233,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     b.beacon = {core, halo};
   }
   for (const b of buildings) {
-    if (b.visual.userData.hqGlb) addBeacon(b, b.visual, new THREE.Vector3(.606, 1.58, -.45));
+    if (b.visual.userData.hqGlb) addBeacon(b, b.visual.userData.hqGlb.body, new THREE.Vector3(.606, 1.58, -.45));
     else if (b.type === 'bld_factory') b.chimney = b.visual.getObjectByName('chimney_top') || null;
     else if (b.type === 'bld_city_small' || b.type === 'bld_city_large' || b.type === 'bld_hq') {
       const body = b.visual.getObjectByName('building'), win = body && body.userData.windows; if (!win || !win.length) continue;

@@ -6,6 +6,7 @@ import {loadGlb, loadTexture} from './units/glb-lite.js';
 const BASE = new URL('../../assets/hq/', import.meta.url).href;
 const VER = '?v=' + (globalThis.GM_VERSION || 'dev');   // 换素材时手机不能继续用缓存里的旧文件
 const TEAM_TEX = {blue: 'arctic', red: 'crimson', green: 'jungle', yellow: 'desert', neutral: 'arctic'};
+const RETREAT = .2;   // 有单位时主楼后退的距离（楼背面离格边约 .25）
 const PUSH = .1;   // 步兵进驻时围墙 / 树向两侧挤开的距离（再大就出格）
 let A = null, loading = null, enabled = true;
 export const setGlbHqEnabled = on => { enabled = !!on; };
@@ -47,16 +48,18 @@ export function createGlbHq(owner = 'neutral') {
   const part = (src, name) => { const m = new THREE.Mesh(src.geometry, mat); m.name = name; m.position.copy(src.position); m.castShadow = m.receiveShadow = true; return m; };
   const root = new THREE.Group(); root.name = 'bld_hq_glb';
   const body = part(A.body, 'building'), props = [part(A.l, 'HQ_Props_L'), part(A.r, 'HQ_Props_R')];
-  for (const p of props) p.userData.home = [p.position.x, p.position.z];
+  for (const p of [body, ...props]) p.userData.home = [p.position.x, p.position.z];
   root.add(body, ...props);
   root.userData.hqGlb = {
-    body, props, mat,
+    body, props, mat, moving: [body, ...props],
     setOwner(o) { mat.map = A.tex[TEAM_TEX[o] || 'arctic']; },
   };
   return root;
 }
 // 驻军时附件的摆放：步兵 = 向两侧挤开；车辆（或关掉了「挤开」）= 隐藏
 export function layoutHqProps(root, occupied, small) {
+  const body = root.userData.hqGlb.body, [bx, bz] = body.userData.home;
+  body.position.set(bx, 0, bz - (occupied ? RETREAT : 0));
   for (const p of root.userData.hqGlb.props) {
     const [x, z] = p.userData.home;
     p.visible = !occupied || small;
