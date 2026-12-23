@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {loadGlb, loadTexture} from './units/glb-lite.js';
 
 const BASE = new URL('../../assets/hq/', import.meta.url).href;
+const VER = '?v=' + (globalThis.GM_VERSION || 'dev');   // 换素材时手机不能继续用缓存里的旧文件
 const TEAM_TEX = {blue: 'arctic', red: 'crimson', green: 'jungle', yellow: 'desert', neutral: 'arctic'};
 const PUSH = .1;   // 步兵进驻时围墙 / 树向两侧挤开的距离（再大就出格）
 let A = null, loading = null, enabled = true;
@@ -15,7 +16,7 @@ function moveDoorGlass(geo) {
   const p = geo.attributes.position, uv = geo.attributes.uv;
   for (let i = 0; i < p.count; i++) {
     const x = uv.getX(i) * 64, y = uv.getY(i) * 64;
-    if (x < 8 && y >= 16 && y < 24 && Math.abs(p.getX(i)) < .14 && p.getY(i) < .3 && p.getZ(i) > -.2) uv.setXY(i, .5 / 64, 16.5 / 64);
+    if (x < 8 && y >= 16 && y < 24 && Math.abs(p.getX(i)) < .14 && p.getY(i) < .5 && p.getZ(i) > -.2) uv.setXY(i, .5 / 64, 16.5 / 64);
   }
   uv.needsUpdate = true;
 }
@@ -31,8 +32,8 @@ export function preloadGlbHq() {
   if (A) return Promise.resolve(true);
   return loading || (loading = (async () => {
     try {
-      const [hq, props] = await Promise.all([loadGlb(BASE + 'hq.glb'), loadGlb(BASE + 'hq_props.glb')]);
-      const tex = {}; await Promise.all([...new Set(Object.values(TEAM_TEX))].map(async v => { tex[v] = await loadTexture(BASE + 'tex_hq_' + v + '.png'); }));
+      const [hq, props] = await Promise.all([loadGlb(BASE + 'hq.glb' + VER), loadGlb(BASE + 'hq_props.glb' + VER)]);
+      const tex = {}; await Promise.all([...new Set(Object.values(TEAM_TEX))].map(async v => { tex[v] = await loadTexture(BASE + 'tex_hq_' + v + '.png' + VER); }));
       const body = meshOf(hq.scene, 'HQ_Building'), l = meshOf(props.scene, 'HQ_Props_L'), r = meshOf(props.scene, 'HQ_Props_R');
       if (!body || !l || !r) throw new Error('总部模型节点缺失');
       moveDoorGlass(body.geometry);

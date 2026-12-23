@@ -1232,7 +1232,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     b.beacon = {core, halo};
   }
   for (const b of buildings) {
-    if (b.visual.userData.hqGlb) addBeacon(b, b.visual, new THREE.Vector3(.613, .915, -.45));
+    if (b.visual.userData.hqGlb) addBeacon(b, b.visual, new THREE.Vector3(.606, 1.58, -.45));
     else if (b.type === 'bld_factory') b.chimney = b.visual.getObjectByName('chimney_top') || null;
     else if (b.type === 'bld_city_small' || b.type === 'bld_city_large' || b.type === 'bld_hq') {
       const body = b.visual.getObjectByName('building'), win = body && body.userData.windows; if (!win || !win.length) continue;
