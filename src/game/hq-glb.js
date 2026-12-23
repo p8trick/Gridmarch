@@ -8,8 +8,10 @@ const VER = '?v=' + (globalThis.GM_VERSION || 'dev');   // 换素材时手机不
 const TEAM_TEX = {blue: 'arctic', red: 'crimson', green: 'jungle', yellow: 'desert', neutral: 'neutral'};
 // retreat：有单位时主楼后退；push：步兵进驻时附件向两侧挤开；squash：车辆进驻时主楼纵深压到几成（背面不动，楼背离格边太近、退不动时用）
 const KIND = {
-  hq: {node: 'HQ', neutral: 'arctic', retreat: .2, push: .1},
-  factory: {node: 'Factory', neutral: 'neutral', squash: .8, back: -.915, chimney: [.515, 1.62, -.602]},
+  // file / tex = 素材文件名前缀；glass = 调色板里玻璃区域 [x, y, 宽, 高]（有它才亮灯）；hide = 任何单位进驻都隐藏附件
+  hq: {node: 'HQ', file: 'hq', tex: 'hq', neutral: 'arctic', retreat: .2, push: .1, glass: [0, 16, 8, 8]},
+  factory: {node: 'Factory', file: 'factory', tex: 'factory', neutral: 'neutral', squash: .8, back: -.915, chimney: [.515, 1.62, -.602]},
+  city_large: {node: 'MajorCity', file: 'major_city', tex: 'city', neutral: 'neutral', retreat: .1, squash: .75, back: -.9, hide: true, glass: [0, 16, 16, 16]},
 };
 let A = null, loading = null, enabled = true;
 export const setGlbHqEnabled = on => { enabled = !!on; };
@@ -24,11 +26,22 @@ function moveDoorGlass(geo) {
   }
   uv.needsUpdate = true;
 }
-function emissiveTex() {
+// 大城市：落到地面的玻璃块就是门（按相连的三角形分块），挪到不发光的像素上
+function moveGroundGlass(geo, [gx, gy, gw, gh]) {
+  const p = geo.attributes.position, uv = geo.attributes.uv, idx = geo.index;
+  const up = Array.from({length: p.count}, (_, i) => i), find = i => up[i] === i ? i : (up[i] = find(up[i]));
+  const n = idx ? idx.count : p.count, at = i => idx ? idx.getX(i) : i;
+  for (let t = 0; t < n; t += 3) { const a = find(at(t)); up[find(at(t + 1))] = a; up[find(at(t + 2))] = a; }
+  const isGlass = i => { const x = uv.getX(i) * 64, y = uv.getY(i) * 64; return x >= gx && x < gx + gw && y >= gy && y < gy + gh; };
+  const low = new Set(); for (let i = 0; i < p.count; i++) if (isGlass(i) && p.getY(i) < .06) low.add(find(i));
+  for (let i = 0; i < p.count; i++) if (isGlass(i) && low.has(find(i))) uv.setXY(i, (gx + .5) / 64, (gy + .5) / 64);
+  uv.needsUpdate = true;
+}
+function emissiveTex([gx, gy, gw, gh]) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 64;
   const c = cv.getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, 64, 64);
-  c.fillStyle = '#fff'; c.fillRect(0, 16, 8, 8);
-  c.fillStyle = '#000'; c.fillRect(0, 16, 1, 1);
+  c.fillStyle = '#fff'; c.fillRect(gx, gy, gw, gh);
+  c.fillStyle = '#000'; c.fillRect(gx, gy, 1, 1);
   const t = new THREE.CanvasTexture(cv); t.flipY = false; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
   return t;
 }
@@ -39,15 +52,16 @@ export function preloadGlbHq() {
       const out = {};
       await Promise.all(Object.entries(KIND).map(async ([kind, k]) => {
         const dir = ROOT + kind + '/';
-        const [main, props] = await Promise.all([loadGlb(dir + kind + '.glb' + VER), loadGlb(dir + kind + '_props.glb' + VER)]);
+        const [main, props] = await Promise.all([loadGlb(dir + k.file + '.glb' + VER), loadGlb(dir + k.file + '_props.glb' + VER)]);
         const tex = {};
-        await Promise.all([...new Set(Object.values({...TEAM_TEX, neutral: k.neutral}))].map(async v => { tex[v] = await loadTexture(dir + 'tex_' + kind + '_' + v + '.png' + VER); }));
+        await Promise.all([...new Set(Object.values({...TEAM_TEX, neutral: k.neutral}))].map(async v => { tex[v] = await loadTexture(dir + 'tex_' + k.tex + '_' + v + '.png' + VER); }));
         const body = meshOf(main.scene, k.node + '_Building'), l = meshOf(props.scene, k.node + '_Props_L'), r = meshOf(props.scene, k.node + '_Props_R');
         if (!body || !l || !r) throw new Error(kind + ' 模型节点缺失');
         if (kind === 'hq') moveDoorGlass(body.geometry);
-        out[kind] = {body, l, r, tex};
+        if (kind === 'city_large') for (const m of [body, l, r]) moveGroundGlass(m.geometry, k.glass);
+        out[kind] = {body, l, r, tex, emissive: k.glass ? emissiveTex(k.glass) : null};
       }));
-      out.hq.emissive = emissiveTex(); A = out;
+      A = out;
       return true;
     } catch (e) { console.warn('新建筑素材加载失败，继续用旧模型：', e); loading = null; return false; }
   })());
@@ -72,7 +86,7 @@ export function layoutHqProps(root, occupied, small) {
   body.position.set(bx, 0, bz - (occupied ? k.retreat || 0 : 0) + (k.back || 0) * (1 - sz));
   for (const p of props) {
     const [x, z] = p.userData.home;
-    p.visible = !occupied || small;
+    p.visible = !occupied || (small && !k.hide);
     p.position.set(x + (occupied && small ? Math.sign(x) * (k.push || 0) : 0), 0, z);
   }
 }

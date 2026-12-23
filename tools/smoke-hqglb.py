@@ -29,6 +29,12 @@ async def main():
         print(fac)
         assert fac['n'] > 0 and fac['chim'] and fac['inf'] == {'sz': 1, 'vis': [True, True]} and fac['tank'] == {'sz': .8, 'vis': [False, False]} and fac['after'] == fac['empty']
         await pg.wait_for_timeout(3000)
+        city = await pg.evaluate("""()=>{const w=battle.world, L=w.scene.children.filter(o=>o.name==='bld_city_large_glb'), o=L[0], c=[Math.floor(o.position.x/2),Math.floor(o.position.z/2)], g=o.userData.hqGlb;
+          const st=()=>({sz:g.body.scale.z, vis:g.props.map(p=>p.visible)}), out={n:L.length, empty:st()};
+          w.addUnit({k:'inf',type:'inf',team:'red',c,face:0,id:'c1',name:'c1'}); out.inf=st(); w.removeUnit('c1',false);
+          w.addUnit({k:'tank',type:'heavy',team:'red',c,face:0,id:'c2',name:'c2'}); out.tank=st(); w.removeUnit('c2',false); return out}""")
+        print(city)
+        assert city['n'] > 0 and city['inf'] == {'sz': 1, 'vis': [False, False]} and city['tank'] == {'sz': .75, 'vis': [False, False]}
         assert not errs, errs
         await pg.goto(URL + '&glbb=0'); await pg.wait_for_function('window.battle && window.battle.world', timeout=60000)
         assert await pg.evaluate("()=>{let n=0;battle.world.scene.traverse(o=>{if(o.name==='bld_hq_glb')n++});return n}") == 0
