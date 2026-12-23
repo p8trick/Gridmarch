@@ -120,7 +120,7 @@ function build(tid, owner) {
     case 'cliff': topObj = grassTop(P.rock); [[-.35, -.2, 3], [.4, .35, 2], [.05, .1, 5]].forEach(([x, z, v], i) => { const t = tryMake(() => createMtnRock(v, i + 1)); if (t) props.push(place(t, x, z, 0, 1)); }); break;
     case 'hq': case 'city_large': case 'city_small': case 'factory': {
       topObj = grassTop(0xb9b7a0);
-      const v = tryMake(() => { if (tid === 'hq' && glbHqReady()) return createGlbHq(ownKey); const b = createBuildingDisplay(BUILD[tid]); setBuildingAccent(b, accentOf(ownKey)); return b; }); if (v) props.push(v); break; }
+      const v = tryMake(() => { if ((tid === 'hq' || tid === 'factory') && glbHqReady()) return createGlbHq(ownKey, tid); const b = createBuildingDisplay(BUILD[tid]); setBuildingAccent(b, accentOf(ownKey)); return b; }); if (v) props.push(v); break; }
     case 'airport': topObj = grassTop(0xb9b7a0); { const v = tryMake(() => createAirport()); if (v) props.push(v); } break;
     case 'port': topObj = grassTop(0xb9b7a0); { const v = tryMake(() => createDockyard()); if (v) props.push(v); } break;
     default: topObj = grassTop(grass);

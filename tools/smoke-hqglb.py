@@ -14,7 +14,7 @@ async def main():
         assert len(info) == 2 and info[0]['map'] != info[1]['map']
         st = await pg.evaluate("""()=>{const w=battle.world, get=()=>{let r;w.scene.traverse(o=>{if(o.name==='bld_hq_glb'&&o.position.x>0)r=o});return r};
           const h=get(), P=h.userData.hqGlb.props, c=[8,-2], xs=()=>P.map(p=>[p.visible,+p.userData.tgt[0].toFixed(3)]), out={empty:xs()};
-          let u=w.addUnit({k:'inf',type:'inf',team:'red',c,face:0,name:'t1'}); out.inf=xs(); w.removeUnit(u.spec.name,false);
+          let u=w.addUnit({k:'inf',type:'inf',team:'red',c,face:0,id:'t1',name:'t1'}); out.inf=xs(); w.removeUnit(u.spec.id,false);
           const m0=h.userData.hqGlb.mat.map.uuid; w.setBuildingOwner(c,'blue'); out.swap=m0!==h.userData.hqGlb.mat.map.uuid; w.setBuildingOwner(c,'red');
           w.playCapture(c,{team:'blue',from:'red',f0:0,f1:.5,need:20,done:false}); return out}""")
         print(st)
@@ -22,6 +22,12 @@ async def main():
         await pg.reload(); await pg.wait_for_function('window.battle && window.battle.world', timeout=60000)
         hid = await pg.evaluate("""()=>{const w=battle.world; w.addUnit({k:'tank',type:'medium',team:'red',c:[8,-2],face:0,name:'t2'});let r;w.scene.traverse(o=>{if(o.name==='bld_hq_glb'&&o.position.x>0)r=o});return r.userData.hqGlb.props.every(p=>!p.visible)}""")
         assert hid
+        fac = await pg.evaluate("""()=>{const w=battle.world, L=[]; w.scene.children.forEach(o=>{if(o.name==='bld_factory_glb')L.push(o)});
+          const f=L[0], c=[Math.floor(f.position.x/2), Math.floor(f.position.z/2)], g=f.userData.hqGlb, st=()=>({sz:g.body.scale.z, vis:g.props.map(p=>p.visible)}), out={n:L.length, chim:!!f.getObjectByName('chimney_top'), empty:st()};
+          let u=w.addUnit({k:'inf',type:'inf',team:'red',c,face:0,id:'f1',name:'f1'}); out.inf=st(); w.removeUnit(u.spec.id,false);
+          u=w.addUnit({k:'tank',type:'heavy',team:'red',c,face:0,id:'f2',name:'f2'}); out.tank=st(); w.removeUnit(u.spec.id,false); out.after=st(); return out}""")
+        print(fac)
+        assert fac['n'] > 0 and fac['chim'] and fac['inf'] == {'sz': 1, 'vis': [True, True]} and fac['tank'] == {'sz': .8, 'vis': [False, False]} and fac['after'] == fac['empty']
         await pg.wait_for_timeout(3000)
         assert not errs, errs
         await pg.goto(URL + '&glbb=0'); await pg.wait_for_function('window.battle && window.battle.world', timeout=60000)

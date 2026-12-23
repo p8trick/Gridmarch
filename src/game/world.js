@@ -433,8 +433,8 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       const g = placement.anchors.ground; dockAnchor = {x: g.x ?? g[0], y: g.y ?? g[1], z: g.z ?? g[2]};
     }
     else if (tr) { v = new THREE.Group(); v.name = b.type + '_display'; v.add(tr()); v.userData.transport = true; }
-    else if (b.type === 'bld_hq' && glbHqReady()) {   // 1.87 新总部
-      v = createGlbHq(b.owner); acc = v.userData.hqGlb.moving;
+    else if ((b.type === 'bld_hq' || b.type === 'bld_factory') && glbHqReady()) {   // Blender 新建筑：总部 / 兵工厂
+      v = createGlbHq(b.owner, b.type.slice(4)); acc = v.userData.hqGlb.moving;
       for (const p of acc) p.userData.cur = [...p.userData.home], p.userData.tgt = [...p.userData.home];
     }
     else { v = createBuildingDisplay(b.type); acc = getBuildingAccessories(v); for (const p of acc) p.userData.cur = [p.position.x, p.position.z], p.userData.tgt = [p.position.x, p.position.z]; }
@@ -1233,7 +1233,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     b.beacon = {core, halo};
   }
   for (const b of buildings) {
-    if (b.visual.userData.hqGlb) addBeacon(b, b.visual.userData.hqGlb.body, new THREE.Vector3(.606, 1.58, -.45));
+    if (b.type === 'bld_hq' && b.visual.userData.hqGlb) addBeacon(b, b.visual.userData.hqGlb.body, new THREE.Vector3(.606, 1.58, -.45));
     else if (b.type === 'bld_factory') b.chimney = b.visual.getObjectByName('chimney_top') || null;
     else if (b.type === 'bld_city_small' || b.type === 'bld_city_large' || b.type === 'bld_hq') {
       const body = b.visual.getObjectByName('building'), win = body && body.userData.windows; if (!win || !win.length) continue;
