@@ -10,6 +10,7 @@ import {createForestRegion, disposeForest} from '../art/terrain/forest/forest-pe
 import {createMountainRegion, createRoadStraight, createRoadBend, createRoadT, createRoadCross, createRoadEnd} from '../art/terrain/terrain-nature.js';
 // 六建筑 V1.6 R3 双版本 + P1 性能版 + D1 港口地形接入（性能版：同一建筑的多个部件合成少量 Mesh；直接改部件 Group 的位置 / 可见性后要 syncBuildingPerformance）
 import {createBuildingDisplay, setBuildingDisplayState, setBuildingAccent, getBuildingAccessories, createAirport, createDockyard, setDockyardState, syncBuildingPerformance, createDockyardTerrainSampler, mountDockyardOnTerrain} from '../art/terrain/buildings-index.js';
+import {glbHqReady, createGlbHq, layoutHqProps} from './hq-glb.js';
 import {PALETTE as P, MAT_TERRAIN, MAT_ACCENT} from 'palette';
 import {PRESETS, createWaterWorld, boardGrass, validateLayout, bridgeCellsOf} from './map-builder.js';
 import {createRiverBridgeRun, createSeaBridgeHead, createSeaBridgeModule, BRIDGE_SPEC, seaBridgeHeadHeight, getBridgeSurfaceY} from '../art/terrain/bridges/bridge-performance.js';
@@ -431,10 +432,14 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       const g = placement.anchors.ground; dockAnchor = {x: g.x ?? g[0], y: g.y ?? g[1], z: g.z ?? g[2]};
     }
     else if (tr) { v = new THREE.Group(); v.name = b.type + '_display'; v.add(tr()); v.userData.transport = true; }
+    else if (b.type === 'bld_hq' && glbHqReady()) {   // 1.87 新总部
+      v = createGlbHq(b.owner); acc = v.userData.hqGlb.props;
+      for (const p of acc) p.userData.cur = [...p.userData.home], p.userData.tgt = [...p.userData.home];
+    }
     else { v = createBuildingDisplay(b.type); acc = getBuildingAccessories(v); for (const p of acc) p.userData.cur = [p.position.x, p.position.z], p.userData.tgt = [p.position.x, p.position.z]; }
     if (!dockAnchor) v.position.set(b.cell[0] * 2, 0, b.cell[1] * 2);
     v.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(v);
-    return {...b, visual: v, acc, dockAnchor, front0: tr ? 0 : measureFront(v)};
+    return {...b, visual: v, acc, dockAnchor, front0: tr || v.userData.hqGlb ? 0 : measureFront(v)};
   });
   const bq = () => state.bldFollow ? state.viewQuarter : 0;
   const bTheta = b => b.follow === false ? 0 : bq() * Math.PI / 2;
@@ -513,8 +518,14 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     syncMountains();   // 1.75：单位出生 / 开始走 / 到达 / 被消灭 / 撤销移动 都会走到这里，山格的驻扎顶面要同步切换（原来只在转相机 apply() 里同步，镜头不动时单位站在没切驻扎的自然山顶上，靴子埋进山里，转一下镜头才好）
     for (const b of buildings) {
       const ou = units.find(u => !u.path && u.cell[0] === b.cell[0] && u.cell[1] === b.cell[1]), occ = !!ou;
-      setBuildingAccent(b.visual, b.capMat || accentOf(b.owner));   // 0.77：占领中的建筑用渐变色的专属材质
-      if (b.visual.userData.transport) {
+      const hq = b.visual.userData.hqGlb;
+      if (!hq) setBuildingAccent(b.visual, b.capMat || accentOf(b.owner));   // 0.77：占领中的建筑用渐变色的专属材质
+      if (hq) {   // 新总部：整栋换阵营贴图；占领进度只看头顶条
+        hq.setOwner(b.owner); b.visual.rotation.y = bTheta(b);
+        const was = hq.props.map(p => [p.position.x, p.position.z]);
+        layoutHqProps(b.visual, occ, state.annexPush && !!ou?.actors);
+        hq.props.forEach((p, i) => { const d = p.userData; d.tgt = [p.position.x, p.position.z]; d.cur = was[i]; if (p.visible) p.position.set(was[i][0], 0, was[i][1]); else d.cur = [...d.tgt]; });
+      } else if (b.visual.userData.transport) {
         if (b.type === 'bld_airport') b.visual.rotation.y = bTheta(b);
         else setDockyardState(b.visual.userData.dock ? b.visual : b.visual.children[0], {landOccupied: occ});
       } else {
@@ -632,7 +643,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
   function capTint(b, from, to, f) {
     if (!b.capMat) b.capMat = accentOf('neutral').clone();
-    b.capMat.color.setHex(ACCENT_COL[from]).lerp(_cc.setHex(ACCENT_COL[to]), f); setBuildingAccent(b.visual, b.capMat);
+    b.capMat.color.setHex(ACCENT_COL[from]).lerp(_cc.setHex(ACCENT_COL[to]), f); if (!b.visual.userData.hqGlb) setBuildingAccent(b.visual, b.capMat);
   }
   function capClear(b) {
     const v = capVis.get(b);
@@ -642,7 +653,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       if (v.wipe) { for (const o of [v.wipe.ov, v.wipe.edge]) { scene.remove(o); o.geometry.dispose(); o.material.dispose(); } for (const g of v.wipe.ghosts) { scene.remove(g); g.material.dispose(); } }
       capVis.delete(b);
     }
-    b.capMat = null; setBuildingAccent(b.visual, accentOf(b.owner));
+    b.capMat = null; const hq = b.visual.userData.hqGlb; if (hq) hq.setOwner(b.owner); else setBuildingAccent(b.visual, accentOf(b.owner));
   }
   function setCapStyle(st) { if (state.capStyle === st) return; state.capStyle = st; for (const b of [...capVis.keys()]) capClear(b); }   // 换样式：全部清掉，调用方再 setCaptureMarks 重建
   function setBuildingOwner(cell, owner) { const b = capB(cell); if (!b) return false; b.owner = owner; if (!capFx.some(e => e.b === b)) capClear(b); refreshBuildings(); return true; }
@@ -670,7 +681,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       capTint(b, o.from, o.team, f);
       if (!o.done) { capRender(v); if (e.t >= tEnd + (v.bar ? CAP_POST : .2)) { v.pulse = 0; capRender(v); fin.push(e); } continue; }
       if (e.t < tEnd) { capRender(v); continue; }
-      if (!e.shock) { e.shock = new THREE.Mesh(new THREE.RingGeometry(.9, 1.02, 72).rotateX(-Math.PI / 2), capMatOf(o.team)); e.shock.renderOrder = 8; e.shock.position.set(v.cx, v.gy + .1, v.cz); scene.add(e.shock); b.owner = o.team; }
+      if (!e.shock) { e.shock = new THREE.Mesh(new THREE.RingGeometry(.9, 1.02, 72).rotateX(-Math.PI / 2), capMatOf(o.team)); e.shock.renderOrder = 8; e.shock.position.set(v.cx, v.gy + .1, v.cz); scene.add(e.shock); b.owner = o.team; b.visual.userData.hqGlb?.setOwner(o.team); }
       const k2 = Math.min(1, (e.t - tEnd) / CAP_DONE);
       b.capMat.color.copy(_cw).lerp(_cc.setHex(ACCENT_COL[o.team]), Math.min(1, k2 * 1.6));   // 灯带：白 → 新主人色
       e.shock.scale.setScalar(1 + 1.4 * easeOut(k2)); e.shock.material.opacity = (1 - k2) * .9;
@@ -1169,7 +1180,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
           if (Math.abs(ex) + Math.abs(ez) > .004) { d.cur[0] += ex * k; d.cur[1] += ez * k; moving = true; } else { d.cur[0] = d.tgt[0]; d.cur[1] = d.tgt[1]; }
           if (nd.position.x !== d.cur[0] || nd.position.z !== d.cur[1]) { nd.position.set(d.cur[0], 0, d.cur[1]); ch = true; }
         }
-        if (ch) syncBuildingPerformance(b.visual);   // 性能版：部件 Group 位置变了要同步（只在真的变化的帧）
+        if (ch && !b.visual.userData.hqGlb) syncBuildingPerformance(b.visual);   // 性能版：部件 Group 位置变了要同步（只在真的变化的帧）
       }
     }
     if (moving || treeEasing) { info = refreshTrees(camAngle, dt); treeEasing = info.easing; if (treeEasing) moving = true; }
@@ -1215,17 +1226,19 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // 1.28 建筑动画：① 兵工厂烟囱冒烟（有主的才冒；本回合生产过的冒得更勤更浓 = 全力生产）② 大小城市窗灯忽明忽暗（两组窗户各自慢速明灭，同一时刻只亮一部分，不闪）
   const builtNow = new Set(), tmpV = new THREE.Vector3();
   const glowMat = () => new THREE.MeshBasicMaterial({color: 0xffd27d, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide});
+  function addBeacon(b, parent, at) {
+    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(.03, 1), new THREE.MeshBasicMaterial({color: 0xff3b30, transparent: true, opacity: 0, depthWrite: false})), halo = new THREE.Mesh(new THREE.IcosahedronGeometry(.1, 1), new THREE.MeshBasicMaterial({color: 0xff5a4a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending}));
+    for (const m of [core, halo]) { m.position.copy(at); m.userData.unitVisual = true; m.raycast = () => {}; m.renderOrder = 6; m.visible = false; parent.add(m); }
+    b.beacon = {core, halo};
+  }
   for (const b of buildings) {
-    if (b.type === 'bld_factory') b.chimney = b.visual.getObjectByName('chimney_top') || null;
+    if (b.visual.userData.hqGlb) addBeacon(b, b.visual, new THREE.Vector3(.613, .915, -.45));
+    else if (b.type === 'bld_factory') b.chimney = b.visual.getObjectByName('chimney_top') || null;
     else if (b.type === 'bld_city_small' || b.type === 'bld_city_large' || b.type === 'bld_hq') {
       const body = b.visual.getObjectByName('building'), win = body && body.userData.windows; if (!win || !win.length) continue;
       b.glow = []; b.hq = b.type === 'bld_hq'; b.large = b.type === 'bld_city_large';
       const bt = b.hq && body.getObjectByName('beacon_top');   // 1.29 总部屋顶通信塔的红色信号灯：小亮核 + 淡光晕，约 2.5 秒一闪
-      if (bt) {
-        const core = new THREE.Mesh(new THREE.IcosahedronGeometry(.03, 1), new THREE.MeshBasicMaterial({color: 0xff3b30, transparent: true, opacity: 0, depthWrite: false})), halo = new THREE.Mesh(new THREE.IcosahedronGeometry(.1, 1), new THREE.MeshBasicMaterial({color: 0xff5a4a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending}));
-        for (const m of [core, halo]) { m.position.copy(bt.position); m.userData.unitVisual = true; m.raycast = () => {}; m.renderOrder = 6; m.visible = false; body.add(m); }
-        b.beacon = {core, halo};
-      }
+      if (bt) addBeacon(b, body, bt.position);
       // 1.30：总部 / 大城市的窗灯整栋一起亮一起灭（只有 1 组，大门玻璃 door 不透光）；小城市仍是两组交替明灭。
       // 大城市前面的两栋附楼小房子（userData.windows）各自挂一块窗灯在部件 Group 上，随附楼一起挪动 / 隐藏，亮灭跟主楼同步
       const groups = b.hq || b.large ? 1 : 2;
@@ -1260,6 +1273,11 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
         const m = b.glow[g], ph = b.cell[0] * 1.7 + b.cell[1] * 2.9 + g * 2.4, x = Math.sin(t * (b.hq ? .7 : .8) + ph), lit = Math.max(0, Math.min(1, (x - (b.hq ? -.5 : .1)) / .45));   // 城市：周期约 8 秒、约 45% 的时间亮；总部：周期约 9 秒、约 65% 的时间亮，更稳更亮；边缘柔和
         m.material.opacity = (b.hq ? .95 : .8) * lit * lit * (3 - 2 * lit); m.visible = shown && m.material.opacity > .01;
         if (b.glowAnnex && g === 0) for (const a of b.glowAnnex) { a.material.opacity = m.material.opacity; a.visible = m.visible; }   // 1.30 附楼窗灯与主楼同步
+      }
+      const hq = b.visual.userData.hqGlb;
+      if (hq) {   // 新总部窗灯：节奏同旧总部（周期约 9 秒、约 65% 的时间亮）
+        const lit = Math.max(0, Math.min(1, (Math.sin(t * .7 + b.cell[0] * 1.7 + b.cell[1] * 2.9) + .5) / .45));
+        hq.mat.emissiveIntensity = .95 * lit * lit * (3 - 2 * lit);
       }
       if (b.beacon) {
         const x = (t + b.cell[0] * .3) % 2.5, v = x < .6 ? Math.sin(Math.PI * x / .6) : 0;
@@ -1315,7 +1333,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     state.idle = !!on; wfx.u.uAct.value = on ? 1 : 0; if (on) return;
     for (const u of units) { u.scanning = false; if (u.idleOn) { neutralize(u); u.idleOn = false; } }
     for (const p of PUFFS) { p.t0 = -1; p.m.visible = false; }
-    for (const b of buildings) { if (b.glow) for (const m of b.glow.concat(b.glowAnnex || [])) { m.material.opacity = 0; m.visible = false; } if (b.beacon) { b.beacon.core.visible = false; b.beacon.halo.visible = false; } }
+    for (const b of buildings) { const hq = b.visual.userData.hqGlb; if (hq) hq.mat.emissiveIntensity = 0; if (b.glow) for (const m of b.glow.concat(b.glowAnnex || [])) { m.material.opacity = 0; m.visible = false; } if (b.beacon) { b.beacon.core.visible = false; b.beacon.halo.visible = false; } }
   }
   const setBuilt = list => { builtNow.clear(); for (const k of list) builtNow.add(k); };   // 本回合生产过的兵工厂（'x,y'）：冒烟更勤更浓
 

@@ -5,7 +5,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
     pg = b.new_page(viewport={'width':874,'height':402}); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-    pg.goto('http://localhost:8099/index.html?go=battle&seed=1&units=1&idle=0'); pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000); pg.wait_for_timeout(800)
+    pg.goto('http://localhost:8099/index.html?go=battle&seed=1&units=1&idle=0&glbb=0'); pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000); pg.wait_for_timeout(800)
     assert abs(pg.evaluate('()=>window.battle.world.state.treeK') - .86) < 1e-6, '树高默认 0.86'
     r = pg.evaluate('''()=>{const w=window.battle.world,an=w.animate;w.animate=()=>{};w.setIdle(true);
       const facs=w.buildings.filter(x=>x.type==='bld_factory'),owned=facs.filter(x=>x.owner&&x.owner!=='neutral'),neut=facs.filter(x=>!x.owner||x.owner==='neutral');

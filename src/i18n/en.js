@@ -73,6 +73,8 @@ export default {
   "menu.back": "Back",
   "menu.combatAnim": "Combat Animation",
   "menu.idleAnim": "Idle Animation",
+  "menu.glbBld": "New Building Models",
+  "toast.glbBldNext": "New building models: take effect next battle",
   "menu.glbInf": "New Infantry Model",
   "toast.glbInfNext": "New infantry model: takes effect next battle",
   "hud.sCloud": "cloud",
