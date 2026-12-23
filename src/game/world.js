@@ -10,6 +10,7 @@ import {createForestRegion, disposeForest} from '../art/terrain/forest/forest-pe
 import {createMountainRegion, createRoadStraight, createRoadBend, createRoadT, createRoadCross, createRoadEnd} from '../art/terrain/terrain-nature.js';
 // 六建筑 V1.6 R3 双版本 + P1 性能版 + D1 港口地形接入（性能版：同一建筑的多个部件合成少量 Mesh；直接改部件 Group 的位置 / 可见性后要 syncBuildingPerformance）
 import {createBuildingDisplay, setBuildingDisplayState, setBuildingAccent, getBuildingAccessories, createAirport, createDockyard, setDockyardState, syncBuildingPerformance, createDockyardTerrainSampler, mountDockyardOnTerrain} from '../art/terrain/buildings-index.js';
+import {glbTreesReady, pickTree, makeGlbTree, glbTreeMats, createFoliage} from './trees-glb.js';
 import {glbHqReady, createGlbHq, layoutHqProps} from './hq-glb.js';
 import {PALETTE as P, MAT_TERRAIN, MAT_ACCENT} from 'palette';
 import {PRESETS, createWaterWorld, boardGrass, validateLayout, bridgeCellsOf} from './map-builder.js';
@@ -73,7 +74,7 @@ const ACCENT_COL = {neutral: 0xc4c8cc, blue: 0x2368cb, red: 0xc4402f};
 const OWNER_NEXT = {neutral: 'blue', blue: 'red', red: 'neutral'};
 export const TREE_LABELS = ['树木:现状', '树木:挤开', '树木:透视'];
 export const SIZE_LABELS = ['尺寸:原始比例', '尺寸:战棋比例'];
-export const TANK_K = {light: .9, medium: .864, heavy: .827};   // 1.89 坦克车长（世界单位）：轻 1.65 / 中 1.90 / 重 2.10（一格 2.0）
+export const TANK_K = {light: .9, medium: .841, heavy: .807};   // 1.93 坦克车长（世界单位）：轻 1.65 / 中 1.85 / 重 2.05（一格 2.0）
 export const CLS_DEFAULT = {inf: 1.3, light: 1.0, medium: .92, heavy: .8, art: 1.0, scout: 1.0, apc: 1.0, mlrs: 1.0};     // 战棋比例：各兵种独立缩放（不强求和坦克成比例）
 
 
@@ -383,11 +384,34 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     return groundY(cx, cz);
   };
   const trees = [], rand = rng(11);
+  // 新树木：相连的树林格算一片，整片一个主题；靠海的片用伞松，其余针叶 / 阔叶轮换
+  const glbTrees = glbTreesReady(), themeAt = new Map();
+  if (glbTrees) {
+    let n = 0;
+    const seen = new Set(), N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (let x = MAP.x[0]; x <= MAP.x[1]; x++) for (let z = MAP.z[0]; z <= MAP.z[1]; z++) {
+      if (!isForest(x, z) || seen.has(x + ',' + z)) continue;
+      const part = [], todo = [[x, z]]; let coast = false; seen.add(x + ',' + z);
+      while (todo.length) {
+        const [a, b] = todo.pop(); part.push(a + ',' + b);
+        for (const [dx, dz] of N4) {
+          const c = a + dx, e = b + dz;
+          if (water.typeAt(c, e) === 'sea') coast = true;
+          if (isForest(c, e) && !seen.has(c + ',' + e)) { seen.add(c + ',' + e); todo.push([c, e]); }
+        }
+      }
+      const th = coast ? 'coast' : n++ % 2 ? 'broadleaf' : 'conifer';
+      for (const k of part) themeAt.set(k, th);
+    }
+  }
   const addTree = (x, z) => {
     const v = Math.floor(rand() * 3), sd = Math.floor(rand() * 9999);
     const pine = rand() < .6, t = (pine ? createTreePine : createTreeBroad)(v, sd), yaw = rand() * 6.28;
-    t.position.set(x, 0, z); t.rotation.y = yaw; scene.add(t);
-    trees.push({obj: t, x, z, cx: x, cz: z, hcx: Math.round(x / 2), hcz: Math.round(z / 2), faded: false, hidden: false, kind: pine ? 'pine' : 'broad', v, sd, yaw});
+    const hcx = Math.round(x / 2), hcz = Math.round(z / 2);
+    const sp = glbTrees ? pickTree(themeAt.get(hcx + ',' + hcz) || 'conifer', sd + trees.length) : null;
+    const obj = sp ? makeGlbTree(sp) : t;
+    obj.position.set(x, 0, z); obj.rotation.y = yaw; if (sp) obj.visible = false; scene.add(obj);
+    trees.push({obj, sp, x, z, cx: x, cz: z, hcx, hcz, faded: false, hidden: false, kind: pine ? 'pine' : 'broad', v, sd, seed: sd + trees.length, yaw});
   };
   for (let x = MAP.x[0] * 2 - 1 + .4; x < MAP.x[1] * 2 + 1; x += .85) for (let z = MAP.z[0] * 2 - 1 + .4; z < MAP.z[1] * 2 + 1; z += .85) {
     const jx = x + (rand() - .5) * .35, jz = z + (rand() - .5) * .35, cx = Math.round(jx / 2), cz = Math.round(jz / 2);
@@ -1418,10 +1442,12 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const fadeMat = MAT_TERRAIN.clone(); fadeMat.transparent = true; fadeMat.opacity = .3; fadeMat.depthWrite = false;
   function setTreeMat(t, fade) {
     if (t.faded === fade) return; t.faded = fade;
-    t.obj.traverse(m => { if (m.isMesh) m.material = fade ? fadeMat : MAT_TERRAIN; });
+    const own = t.sp && glbTreeMats();
+    t.obj.traverse(m => { if (m.isMesh) m.material = own ? (fade ? own.ghost : own.mat) : fade ? fadeMat : MAT_TERRAIN; });
   }
   // 树林合批（树林包性能版）：树静止时把"不透明、没被隐藏"的树按 3×3 地块分块合成少量 Mesh；
   // 有树在挤开缓动、或树被隐藏 / 变半透明时，签名变化就重建；缓动期间回到逐棵实时。半透明的树始终逐棵显示（材质不同，不进合批）。
+  const foliage = glbTrees && trees.length ? createFoliage(scene, trees) : null;
   const forest = {region: null, sig: ''};
   // 1.40 森林 / 沼泽细节档（0 原样 / 1 约 -29% 面 / 2 约 -48% ~ -57% 面）：森林区域整片重建（只在缩放跨档时发生一次），沼泽换挂另一份缓存好的模型
   let vegLod = 0;
@@ -1468,7 +1494,10 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       if (st === 1) { o.visible = false; cleared++; }
       else { o.visible = true; o.scale.set(1, state.treeK, 1); if (st === 3) faded++; }
     }
-    if (easing) { if (forest.region) forest.region.visible = false; }   // 缓动中：逐棵实时
+    if (foliage) {   // 新树：实例矩阵直接更新，缓动中也不用拆成单棵
+      foliage.update(trees, state.treeK);
+      for (const t of trees) t.obj.visible = t.faded && !t.hidden;
+    } else if (easing) { if (forest.region) forest.region.visible = false; }   // 缓动中：逐棵实时
     else {
       const sig = trees.map(t => t.hidden ? 'h' : t.faded ? 'f' : t.cx.toFixed(3) + ',' + t.cz.toFixed(3)).join('|');
       if (!forest.region || sig !== forest.sig) { rebuildForest(); forest.sig = sig; }
