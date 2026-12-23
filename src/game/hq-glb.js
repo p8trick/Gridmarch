@@ -12,6 +12,7 @@ const KIND = {
   hq: {node: 'HQ', file: 'hq', tex: 'hq', neutral: 'arctic', retreat: .2, push: .1, glass: [0, 16, 8, 8]},
   factory: {node: 'Factory', file: 'factory', tex: 'factory', neutral: 'neutral', squash: .8, back: -.915, chimney: [.515, 1.62, -.602]},
   city_large: {node: 'MajorCity', file: 'major_city', tex: 'city', neutral: 'neutral', retreat: .1, squash: .75, back: -.9, hide: true, glass: [0, 16, 16, 16]},
+  city_small: {node: 'SmallCity', file: 'small_city', tex: 'city', texDir: 'city_large', neutral: 'neutral', retreat: .4, squash: .8, back: -.52, noProps: true, glass: [0, 16, 16, 16]},
 };
 let A = null, loading = null, enabled = true;
 export const setGlbHqEnabled = on => { enabled = !!on; };
@@ -52,13 +53,13 @@ export function preloadGlbHq() {
       const out = {};
       await Promise.all(Object.entries(KIND).map(async ([kind, k]) => {
         const dir = ROOT + kind + '/';
-        const [main, props] = await Promise.all([loadGlb(dir + k.file + '.glb' + VER), loadGlb(dir + k.file + '_props.glb' + VER)]);
+        const [main, props] = await Promise.all([loadGlb(dir + k.file + '.glb' + VER), k.noProps ? null : loadGlb(dir + k.file + '_props.glb' + VER)]);
         const tex = {};
-        await Promise.all([...new Set(Object.values({...TEAM_TEX, neutral: k.neutral}))].map(async v => { tex[v] = await loadTexture(dir + 'tex_' + k.tex + '_' + v + '.png' + VER); }));
-        const body = meshOf(main.scene, k.node + '_Building'), l = meshOf(props.scene, k.node + '_Props_L'), r = meshOf(props.scene, k.node + '_Props_R');
-        if (!body || !l || !r) throw new Error(kind + ' 模型节点缺失');
+        await Promise.all([...new Set(Object.values({...TEAM_TEX, neutral: k.neutral}))].map(async v => { tex[v] = await loadTexture(ROOT + (k.texDir || kind) + '/tex_' + k.tex + '_' + v + '.png' + VER); }));
+        const body = meshOf(main.scene, k.node + '_Building'), l = props && meshOf(props.scene, k.node + '_Props_L'), r = props && meshOf(props.scene, k.node + '_Props_R');
+        if (!body || (props && (!l || !r))) throw new Error(kind + ' 模型节点缺失');
         if (kind === 'hq') moveDoorGlass(body.geometry);
-        if (kind === 'city_large') for (const m of [body, l, r]) moveGroundGlass(m.geometry, k.glass);
+        if (k.tex === 'city') for (const m of [body, l, r].filter(Boolean)) moveGroundGlass(m.geometry, k.glass);
         out[kind] = {body, l, r, tex, emissive: k.glass ? emissiveTex(k.glass) : null};
       }));
       A = out;
@@ -71,7 +72,7 @@ export function createGlbHq(owner = 'neutral', kind = 'hq') {
   const mat = new THREE.MeshStandardMaterial({map: texOf(owner), roughness: .78, metalness: .05, side: THREE.DoubleSide, ...(src.emissive ? {emissive: 0xffb454, emissiveMap: src.emissive, emissiveIntensity: 0} : {})});
   const part = (s, name) => { const m = new THREE.Mesh(s.geometry, mat); m.name = name; m.position.copy(s.position); m.castShadow = m.receiveShadow = true; return m; };
   const root = new THREE.Group(); root.name = 'bld_' + kind + '_glb';
-  const body = part(src.body, 'building'), props = [part(src.l, 'Props_L'), part(src.r, 'Props_R')];
+  const body = part(src.body, 'building'), props = src.l ? [part(src.l, 'Props_L'), part(src.r, 'Props_R')] : [];
   for (const p of [body, ...props]) p.userData.home = [p.position.x, p.position.z];
   if (k.chimney) { const c = new THREE.Object3D(); c.name = 'chimney_top'; c.position.set(...k.chimney); body.add(c); }   // 挂在主楼下：压扁时冒烟点跟着走
   root.add(body, ...props);

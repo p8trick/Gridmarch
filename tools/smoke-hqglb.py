@@ -34,6 +34,10 @@ async def main():
           w.addUnit({k:'inf',type:'inf',team:'red',c,face:0,id:'c1',name:'c1'}); out.inf=st(); w.removeUnit('c1',false);
           w.addUnit({k:'tank',type:'heavy',team:'red',c,face:0,id:'c2',name:'c2'}); out.tank=st(); w.removeUnit('c2',false); return out}""")
         print(city)
+        small = await pg.evaluate("""()=>{const w=battle.world, L=w.scene.children.filter(o=>o.name==='bld_city_small_glb'), o=L[0], c=[Math.floor(o.position.x/2),Math.floor(o.position.z/2)], g=o.userData.hqGlb;
+          w.addUnit({k:'tank',type:'heavy',team:'red',c,face:0,id:'s1',name:'s1'}); const out={n:L.length, sz:g.body.scale.z}; w.removeUnit('s1',false); out.after=g.body.scale.z; return out}""")
+        print(small)
+        assert small['n'] > 0 and small['sz'] == .8 and small['after'] == 1
         assert city['n'] > 0 and city['inf'] == {'sz': 1, 'vis': [False, False]} and city['tank'] == {'sz': .75, 'vis': [False, False]}
         assert not errs, errs
         await pg.goto(URL + '&glbb=0'); await pg.wait_for_function('window.battle && window.battle.world', timeout=60000)

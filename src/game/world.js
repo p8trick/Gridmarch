@@ -433,7 +433,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       const g = placement.anchors.ground; dockAnchor = {x: g.x ?? g[0], y: g.y ?? g[1], z: g.z ?? g[2]};
     }
     else if (tr) { v = new THREE.Group(); v.name = b.type + '_display'; v.add(tr()); v.userData.transport = true; }
-    else if ((b.type === 'bld_hq' || b.type === 'bld_factory' || b.type === 'bld_city_large') && glbHqReady()) {   // Blender 新建筑：总部 / 兵工厂 / 大城市
+    else if ((b.type === 'bld_hq' || b.type === 'bld_factory' || b.type === 'bld_city_large' || b.type === 'bld_city_small') && glbHqReady()) {   // Blender 新建筑：总部 / 兵工厂 / 大小城市
       v = createGlbHq(b.owner, b.type.slice(4)); acc = v.userData.hqGlb.moving;
       for (const p of acc) p.userData.cur = [...p.userData.home], p.userData.tgt = [...p.userData.home];
     }
