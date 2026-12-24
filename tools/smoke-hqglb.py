@@ -27,7 +27,7 @@ async def main():
           let u=w.addUnit({k:'inf',type:'inf',team:'red',c,face:0,id:'f1',name:'f1'}); out.inf=st(); w.removeUnit(u.spec.id,false);
           u=w.addUnit({k:'tank',type:'heavy',team:'red',c,face:0,id:'f2',name:'f2'}); out.tank=st(); w.removeUnit(u.spec.id,false); out.after=st(); return out}""")
         print(fac)
-        assert fac['n'] > 0 and fac['chim'] and fac['inf'] == {'sz': 1, 'vis': [True, True]} and fac['tank'] == {'sz': .8, 'vis': [False, False]} and fac['after'] == fac['empty']
+        assert fac['n'] > 0 and fac['chim'] and fac['inf'] == {'sz': 1, 'vis': []} and fac['tank'] == {'sz': .8, 'vis': []} and fac['after'] == fac['empty']
         await pg.wait_for_timeout(3000)
         city = await pg.evaluate("""()=>{const w=battle.world, L=w.scene.children.filter(o=>o.name==='bld_city_large_glb'), o=L[0], c=[Math.floor(o.position.x/2),Math.floor(o.position.z/2)], g=o.userData.hqGlb;
           const st=()=>({sz:g.body.scale.z, vis:g.props.map(p=>p.visible)}), out={n:L.length, empty:st()};

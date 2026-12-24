@@ -10,7 +10,7 @@ const TEAM_TEX = {blue: 'arctic', red: 'crimson', green: 'jungle', yellow: 'dese
 const KIND = {
   // file / tex = 素材文件名前缀；glass = 调色板里玻璃区域 [x, y, 宽, 高]（有它才亮灯）；hide = 任何单位进驻都隐藏附件
   hq: {node: 'HQ', file: 'hq', tex: 'hq', neutral: 'arctic', retreat: .2, push: .1, glass: [0, 16, 8, 8]},
-  factory: {node: 'Factory', file: 'factory', tex: 'factory', neutral: 'neutral', squash: .8, back: -.915, chimney: [.515, 1.62, -.602]},
+  factory: {node: 'Factory', file: 'factory', tex: 'factory', neutral: 'neutral', noProps: true, squash: .8, back: -.915, chimney: [.515, 1.62, -.602]},
   city_large: {node: 'MajorCity', file: 'major_city', tex: 'city', neutral: 'neutral', retreat: .1, squash: .75, back: -.9, hide: true, glass: [0, 16, 16, 16]},
   city_small: {node: 'SmallCity', file: 'small_city', tex: 'city', texDir: 'city_large', neutral: 'neutral', retreat: .4, squash: .8, back: -.52, noProps: true, glass: [0, 16, 16, 16]},
 };
