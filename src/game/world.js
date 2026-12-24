@@ -12,6 +12,9 @@ import {createMountainRegion, createRoadStraight, createRoadBend, createRoadT, c
 import {createBuildingDisplay, setBuildingDisplayState, setBuildingAccent, getBuildingAccessories, createAirport, createDockyard, setDockyardState, syncBuildingPerformance, createDockyardTerrainSampler, mountDockyardOnTerrain} from '../art/terrain/buildings-index.js';
 import {glbTreesReady, pickTree, makeGlbTree, glbTreeMats, createFoliage, scaleTree} from './trees-glb.js';
 import {glbMountainsReady, createGlbMountains} from './mountains-glb.js';
+import {glbSwampReady, createGlbSwamp} from './swamp-glb.js';
+import {swampSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
+import {EXPANSION_SPEC} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {glbHqReady, createGlbHq, layoutHqProps} from './hq-glb.js';
 import {PALETTE as P, MAT_TERRAIN, MAT_ACCENT} from 'palette';
 import {PRESETS, createWaterWorld, boardGrass, validateLayout, bridgeCellsOf} from './map-builder.js';
@@ -261,6 +264,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const syncMountains = () => {
     const occ = new Set();
     for (const u of units) { if (u.path) for (const c of u.path) occ.add(c.join(',')); else occ.add(u.cell.join(',')); }
+    swampGlb?.bend(units, 0, true);
     if (glbMtn) glbMtn.setOccupied(occ);
     else for (const [k, m] of hills) { const o = occ.has(k); if (o !== m.occ) { setMountainOccupied(m.hill, o); m.occ = o; } }
   };
@@ -278,12 +282,15 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const sand = DESERT.length ? createDesertRegion(DESERT, {...SAND, seed: dSeed}) : null;
   const dry = new Map();   // 沼泽和公路 / 地面可能共用材质，必须复制一份再打「不积水」标记
   const dryMat = m => { let c = dry.get(m); if (!c) { c = m.clone(); for (const k of ['onBeforeCompile', 'customProgramCacheKey']) if (Object.prototype.hasOwnProperty.call(m, k)) c[k] = m[k]; c.userData.noPud = 1; dry.set(m, c); } return c; };
-  const marshBuild = L => { const g = createSwampRegion(SWAMP, {variant: 'standard', seed: dSeed, propVariant: marshProp, detail: L});
+  const useGlbSwamp = glbSwampReady() && SWAMP.length > 0;   // 1.97 Blender 沼泽道具；地表固定用最省的 2 档
+  const marshBuild = L => { const g = createSwampRegion(SWAMP, {variant: 'standard', seed: dSeed, propVariant: marshProp, props: !useGlbSwamp, detail: useGlbSwamp ? 2 : L});
     g.traverse(o => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map(dryMat) : dryMat(o.material); }); return g; };   // 1.65 沼泽本来就是水，雨天不再叠积水
   const marshLv = [SWAMP.length ? marshBuild(0) : null, null, null];   // 1.40 沼泽细节档：0 档开局建好，1 / 2 档第一次用到时再建，之后缓存（只是换哪一份挂在场景里）
   let marsh = marshLv[0];
   if (sand) { sand.name = 'desert'; scene.add(sand); }
   if (marsh) { marsh.name = 'swamp'; scene.add(marsh); }
+  const swampGlb = useGlbSwamp ? createGlbSwamp(SWAMP, swampSampler(SWAMP, {variant: 'standard', seed: dSeed}).field, EXPANSION_SPEC.swampWaterY, hash2) : null;
+  if (swampGlb) scene.add(swampGlb.mesh);
   const sandH = DESERT.length ? desertSampler(DESERT, {...SAND, seed: dSeed}).sample : null;
   // 沼泽站位：脚下是不透明的泥面，把单位往下放，沉进去的部分（靴子 / 履带下缘）就被地面遮住。每格深浅不同（0.02–0.09）；
   // 单位带有 mireTurns（在沼泽里停了几个回合）时再每回合多沉 MIRE.perTurn，封顶（MIRE.capInf / capVeh）—— 规则引擎接入后由它维护这个数，离开沼泽清零
@@ -1377,7 +1384,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // waterTick 由 main.js 约 20 帧/秒调用：海在镜头里且待机动画开着才返回 true
   // 1.56 沼泽冒泡：main.js 约 25 帧/秒调用，待机动画开着才动
   const bubbles = createSwampBubbles({scene, cells: SWAMP, seed: dSeed});
-  function swampTick(t) { if (!state.idle) { bubbles.hide(); return false; } return bubbles.tick(t); }
+  function swampTick(t) { const bent = swampGlb ? swampGlb.bend(units, t) : false; if (!state.idle) { bubbles.hide(); return bent; } return bubbles.tick(t) || bent; }
   function waterTick(t) { wfx.u.uTime.value = t; return wfx.on && state.idle && wfx.vis; }
   // 1.45 云影 / 1.46 随机天气（见 cloud-fx.js）：每局开战随机一种天气；cloudTick 推进云的时钟并返回「是否需要重画」（和「待机动画」开关无关，有自己的三档：关 / 自然 / 测试）；
   // cloudBegin / cloudEnd 只包住主画面那一次 render——兵工厂转台 / 详细面板用同一套材质画别的相机，强度必须为 0

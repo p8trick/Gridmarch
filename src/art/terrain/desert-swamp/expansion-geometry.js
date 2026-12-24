@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {MAT_TERRAIN} from 'palette';
 
-export const COLORS={sand:0xf5be56,sandLight:0xffd579,sandDark:0xe6a344,cactus:0x7fae24,cactusLight:0x9cbe28,cactusDark:0x608a21,moss:0x929f30,mossLight:0xa7b43b,mud:0x666e3b,bank:0x7a813b,water:0x287f7c,waterLight:0x39978c,lily:0x7caf47,reed:0x8fae27,reedLight:0xc8ce39,reedDark:0x66882b,wood:0x8e6036,cutwood:0xc49558};
+export const COLORS={sand:0xf5be56,sandLight:0xffd579,sandDark:0xe6a344,cactus:0x7fae24,cactusLight:0x9cbe28,cactusDark:0x608a21,moss:0x738731,mossLight:0xa7b43b,mud:0x4e4926,bank:0x5e5830,water:0x2b574c,waterLight:0x35685c,lily:0x7caf47,reed:0x8fae27,reedLight:0xc8ce39,reedDark:0x66882b,wood:0x8e6036,cutwood:0xc49558};
 export const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 export function hash(x,z,s=1){let h=Math.imul(x|0,374761393)^Math.imul(z|0,668265263)^Math.imul(s|0,1442695041);h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967296;}
 export function rng(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)|0;return (seed>>>0)/4294967296;};}
