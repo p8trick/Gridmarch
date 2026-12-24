@@ -1,15 +1,15 @@
-// 1.93 新树木（Blender，素材 assets/foliage/，14 个模型共用一张调色板）。
+// 1.93 新树木（Blender，素材 assets/foliage/，14 个模型共用一张调色板）。1.95 起素材 v2：按游戏尺寸建模，不再放大 / 压扁。
 // 一个树种一个 InstancedMesh：挤开 / 隐藏只改这棵树的实例矩阵，不需要单独拆出来渲染。
 import * as THREE from 'three';
 import {loadGlb} from './units/glb-lite.js';
 
 const URL_ = new URL('../../assets/foliage/gridmarch_foliage_pack.glb', import.meta.url).href;
-export const TREE_SCALE = 1.25;   // 素材高 .75~1.16，旧树是 1.2~1.8
-// 每片相连的树林只用一个主题（不让画面太杂）；权重按出现概率。秋色枫树先不用（金黄 / 赤褐容易和黄、红两队混）
+const BASE_K = .86;   // world 的树高系数默认值（旧树用）；新树按它归一，默认就是素材原尺寸
+// 每片相连的树林只用一个主题（不让画面太杂）；权重按出现概率。两款 Maple（网格名沿用）v2 已改成深绿层叠阔叶
 export const THEMES = {
-  conifer: [['Tree_Spruce_Tall_A', 38], ['Tree_Spruce_Tall_B', 30], ['Tree_Pine_Compact_A', 24], ['Prop_Forest_StumpRock', 8]],
-  broadleaf: [['Tree_Oak_Broad_A', 40], ['Tree_Oak_Broad_B', 30], ['Tree_Birch_Slender_A', 20], ['Prop_Bush_Lush', 10]],
-  coast: [['Tree_Umbrella_Pine_A', 36], ['Tree_Umbrella_Pine_B', 28], ['Tree_Pine_Compact_A', 28], ['Prop_Forest_StumpRock', 8]],
+  conifer: [['Tree_Spruce_Tall_A', 32], ['Tree_Spruce_Tall_B', 26], ['Tree_Pine_Compact_A', 18], ['Tree_Pine_Compact_B', 16], ['Prop_Forest_StumpRock', 8]],
+  broadleaf: [['Tree_Oak_Broad_A', 22], ['Tree_Oak_Broad_B', 18], ['Tree_Autumn_Maple_A', 16], ['Tree_Autumn_Maple_B', 14], ['Tree_Birch_Slender_A', 12], ['Tree_Birch_Slender_B', 10], ['Prop_Bush_Lush', 8]],
+  coast: [['Tree_Umbrella_Pine_A', 36], ['Tree_Umbrella_Pine_B', 28], ['Tree_Pine_Compact_A', 14], ['Tree_Pine_Compact_B', 14], ['Prop_Forest_StumpRock', 8]],
 };
 let A = null, loading = null;
 export const glbTreesReady = () => !!A;
@@ -43,6 +43,11 @@ export function pickTree(theme, seed) {
 export const makeGlbTree = name => { const m = new THREE.Mesh(A.geo[name], A.mat); m.castShadow = m.receiveShadow = true; return m; };
 export const glbTreeMats = () => ({mat: A.mat, ghost: A.ghost});
 
+// 单棵大小浮动：总高约 0.92~1.08 倍
+export function scaleTree(obj, t, treeK) {
+  const s = .94 + rnd(t.seed ?? t.sd, 2) * .12;
+  obj.scale.set(s, s * (treeK / BASE_K) * (.98 + rnd(t.seed ?? t.sd, 3) * .04), s);
+}
 // trees: [{sp, seed, cx, cz, yaw, hidden, faded}]
 export function createFoliage(scene, trees) {
   const meshes = new Map(), d = new THREE.Object3D(), col = new THREE.Color();
@@ -58,8 +63,8 @@ export function createFoliage(scene, trees) {
       for (const m of meshes.values()) m.count = 0;
       for (const t of list) {
         if (t.hidden || t.faded) continue;
-        const m = meshes.get(t.sp), i = m.count++, s = TREE_SCALE * (.88 + rnd(t.seed, 2) * .24);
-        d.position.set(t.cx, 0, t.cz); d.rotation.set(0, t.yaw, 0); d.scale.set(s, s * treeK * (.9 + rnd(t.seed, 3) * .2), s); d.updateMatrix();
+        const m = meshes.get(t.sp), i = m.count++;
+        d.position.set(t.cx, 0, t.cz); d.rotation.set(0, t.yaw, 0); scaleTree(d, t, treeK); d.updateMatrix();
         m.setMatrixAt(i, d.matrix);
         const l = .93 + rnd(t.seed, 4) * .14; m.setColorAt(i, col.setRGB(l, l, l));
       }

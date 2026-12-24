@@ -10,7 +10,7 @@ import {createForestRegion, disposeForest} from '../art/terrain/forest/forest-pe
 import {createMountainRegion, createRoadStraight, createRoadBend, createRoadT, createRoadCross, createRoadEnd} from '../art/terrain/terrain-nature.js';
 // 六建筑 V1.6 R3 双版本 + P1 性能版 + D1 港口地形接入（性能版：同一建筑的多个部件合成少量 Mesh；直接改部件 Group 的位置 / 可见性后要 syncBuildingPerformance）
 import {createBuildingDisplay, setBuildingDisplayState, setBuildingAccent, getBuildingAccessories, createAirport, createDockyard, setDockyardState, syncBuildingPerformance, createDockyardTerrainSampler, mountDockyardOnTerrain} from '../art/terrain/buildings-index.js';
-import {glbTreesReady, pickTree, makeGlbTree, glbTreeMats, createFoliage} from './trees-glb.js';
+import {glbTreesReady, pickTree, makeGlbTree, glbTreeMats, createFoliage, scaleTree} from './trees-glb.js';
 import {glbHqReady, createGlbHq, layoutHqProps} from './hq-glb.js';
 import {PALETTE as P, MAT_TERRAIN, MAT_ACCENT} from 'palette';
 import {PRESETS, createWaterWorld, boardGrass, validateLayout, bridgeCellsOf} from './map-builder.js';
@@ -1492,7 +1492,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       setTreeMat(t, st === 3);
       t.hidden = st === 1;
       if (st === 1) { o.visible = false; cleared++; }
-      else { o.visible = true; o.scale.set(1, state.treeK, 1); if (st === 3) faded++; }
+      else { o.visible = true; if (t.sp) scaleTree(o, t, state.treeK); else o.scale.set(1, state.treeK, 1); if (st === 3) faded++; }
     }
     if (foliage) {   // 新树：实例矩阵直接更新，缓动中也不用拆成单棵
       foliage.update(trees, state.treeK);

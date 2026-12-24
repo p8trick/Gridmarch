@@ -1,3 +1,5 @@
+> **v2（1.95 起，以此段为准）**：按游戏尺寸建模，接入缩放 1.0。高度：云杉 1.45/1.60、白桦 1.45/1.55、橡树 1.35/1.45、伞松 1.30/1.45、矮松 1.10/1.08、层叠阔叶（`Tree_Autumn_Maple_A/B`，已改深绿）1.32/1.24、灌木 .35、树桩 .28。14 个网格、3628 面、1 张内嵌调色板。树池权重见 `src/game/trees-glb.js`。下文的尺寸和金黄枫树描述是 v1 旧内容。
+
 # Gridmarch (《方寸战线》) — Stylized Trees & Undergrowth 14-Asset Pack (v1.0)
 
 Stylized hard-edge low-poly foliage library built in Blender 4.5 for Three.js (`55°` tactical top-down camera), designed for **`2.00 × 2.00`** board tiles with **single-draw-call `THREE.BatchedMesh` rendering** and **per-tree radial push-aside when units enter a forest tile**.
