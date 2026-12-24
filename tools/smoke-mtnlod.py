@@ -5,7 +5,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
     pg = b.new_page(viewport={'width':874,'height':402}); errs=[]
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-    pg.goto('http://localhost:8099/index.html?go=battle&seed=1&units=1&idle=0'); pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000); pg.wait_for_timeout(1200)
+    pg.goto('http://localhost:8099/index.html?go=battle&seed=1&units=1&idle=0&glbb=0'); pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000); pg.wait_for_timeout(1200)
     ev = lambda js, a=None: pg.evaluate(js, a)
     tri = lambda: ev('''()=>{let n=0;window.battle.world.scene.traverse(o=>{if(o.isMesh&&o.name==='mountain_body_and_summit'){const g=o.geometry;n+=(g.index?g.index.count:g.attributes.position.count)/3}});return Math.round(n)}''')
     snap = lambda: ev('''()=>{const o=[];window.battle.world.scene.traverse(x=>{if(/^mountain_[AB]$/.test(x.name)){const u=x.userData,s=new window.battle.world.scene.position.constructor();o.push([u.occupied?1:0,+u.heightScale.toFixed(3),u.quarter,+x.position.x.toFixed(2),+x.position.z.toFixed(2)])}});return o}''')

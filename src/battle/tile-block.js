@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {glbTreesReady, makeGlbTree} from '../game/trees-glb.js';
+import {glbMountainsReady, makeGlbMountain} from '../game/mountains-glb.js';
 import {glbHqReady, createGlbHq} from '../game/hq-glb.js';
 import {PALETTE as P, MAT_TERRAIN, MAT_ACCENT} from 'palette';
 import {boardGrass} from '../game/map-builder.js';
@@ -111,7 +112,7 @@ function build(tid, owner) {
   switch (tid) {
     case 'plain': topObj = grassTop(grass); [[-.55, -.4, 0], [.5, .45, 1], [.1, -.7, 0], [-.3, .6, 1]].forEach(([x, z, v], i) => { const t = tryMake(() => createGrassTuft(v, i + 1)); if (t) props.push(place(t, x, z, 0, 1.3)); }); { const b = tryMake(() => createBush(0, 2)); if (b) props.push(place(b, .55, -.45, 0, 1.1)); } break;
     case 'forest': { topObj = grassTop(0x4c8a2c); [[-.5, -.45], [.45, -.5], [-.1, .1], [.5, .45], [-.55, .5]].forEach(([x, z], i) => { const gl = glbTreesReady(), t = tryMake(() => gl ? makeGlbTree(['Tree_Spruce_Tall_A', 'Tree_Pine_Compact_A', 'Tree_Spruce_Tall_B', 'Tree_Spruce_Tall_A', 'Tree_Pine_Compact_A'][i]) : i % 2 ? createTreeBroad(i, i + 3) : createTreePine(i, i + 3)); if (t) props.push(place(t, x, z, 0, gl ? 1 : 1.15, i * 1.7)); }); break; }
-    case 'mountain': topObj = grassTop(grass); { const m = tryMake(() => createMountain('A', 1)); if (m) props.push(m); } break;
+    case 'mountain': topObj = grassTop(grass); { const m = tryMake(() => glbMountainsReady() ? makeGlbMountain('A') : createMountain('A', 1)); if (m) props.push(m); } break;
     case 'desert': { const t = tryMake(() => createDesertTile({cell: [0, 0], variant: 'varied', heightScale: .6, seed: 3})); if (t) { topObj = t; } else topObj = grassTop(0xe3cf8f); break; }
     case 'swamp': { const t = tryMake(() => createSwampTile({cell: [0, 0], variant: 'standard', seed: 3, propVariant: () => 'standard'})); topObj = t || grassTop(0x5f7a3c); break; }
     case 'road': topObj = grassTop(grass); { const r = tryMake(() => createRoadStraight()); if (r) props.push(r); } break;

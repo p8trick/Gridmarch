@@ -11,6 +11,7 @@ import {createMountainRegion, createRoadStraight, createRoadBend, createRoadT, c
 // 六建筑 V1.6 R3 双版本 + P1 性能版 + D1 港口地形接入（性能版：同一建筑的多个部件合成少量 Mesh；直接改部件 Group 的位置 / 可见性后要 syncBuildingPerformance）
 import {createBuildingDisplay, setBuildingDisplayState, setBuildingAccent, getBuildingAccessories, createAirport, createDockyard, setDockyardState, syncBuildingPerformance, createDockyardTerrainSampler, mountDockyardOnTerrain} from '../art/terrain/buildings-index.js';
 import {glbTreesReady, pickTree, makeGlbTree, glbTreeMats, createFoliage, scaleTree} from './trees-glb.js';
+import {glbMountainsReady, createGlbMountains} from './mountains-glb.js';
 import {glbHqReady, createGlbHq, layoutHqProps} from './hq-glb.js';
 import {PALETTE as P, MAT_TERRAIN, MAT_ACCENT} from 'palette';
 import {PRESETS, createWaterWorld, boardGrass, validateLayout, bridgeCellsOf} from './map-builder.js';
@@ -245,23 +246,27 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // 每格再带一点点固定的山高抖动（±MTN_JIT），整体山高由滑条在 0.90–1.10 内微调
   const mountain = new THREE.Group(); mountain.name = 'mountains'; scene.add(mountain);
   const MTN_JIT = .04, hills = new Map();
-  for (const [cx, cz] of MOUNTAIN) {
+  const glbMtn = glbMountainsReady() && MOUNTAIN.length ? createGlbMountains(MOUNTAIN, hash2) : null;   // 1.96 Blender 山脉；加载失败 / &glbb=0 用旧山
+  if (glbMtn) { mountain.add(glbMtn.group); for (const c of MOUNTAIN) hills.set(c.join(','), {hill: {position: new THREE.Vector3(c[0] * 2, 0, c[1] * 2)}}); }   // hill.position 给接触阴影用
+  else for (const [cx, cz] of MOUNTAIN) {
     const nb = [[cx - 1, cz], [cx, cz - 1]].map(c => hills.get(c.join(','))?.face);
     let f = Math.floor(hash2(cx * 7.3 + cz * 3.1, 11.7) * 8) % 8;
     for (let i = 0; i < 8 && nb.includes(f); i++) f = (f + 1) % 8;
     const hill = createMountain(f < 4 ? 'A' : 'B', f % 4); hill.position.set(cx * 2, 0, cz * 2); mountain.add(hill);
     hills.set(cx + ',' + cz, {hill, face: f, jit: 1 + (hash2(cx * 5.1 - cz * 2.3, 3.9) - .5) * 2 * MTN_JIT, occ: false});
   }
-  const applyMountainHeights = () => { for (const m of hills.values()) setMountainHeight(m.hill, Math.min(1.1, Math.max(.9, state.mtnK * m.jit))); mountain.updateMatrixWorld(true); };
+  const mtnStand = k => glbMtn ? glbMtn.standPoint(k) : getMountainStandPoint(hills.get(k).hill);
+  const applyMountainHeights = () => { if (glbMtn) glbMtn.setHeight(state.mtnK); else for (const m of hills.values()) setMountainHeight(m.hill, Math.min(1.1, Math.max(.9, state.mtnK * m.jit))); mountain.updateMatrixWorld(true); };
   // 驻扎：有单位停在（或正在走向）的山格切成驻扎顶面，其余恢复自然山顶
   const syncMountains = () => {
     const occ = new Set();
     for (const u of units) { if (u.path) for (const c of u.path) occ.add(c.join(',')); else occ.add(u.cell.join(',')); }
-    for (const [k, m] of hills) { const o = occ.has(k); if (o !== m.occ) { setMountainOccupied(m.hill, o); m.occ = o; } }
+    if (glbMtn) glbMtn.setOccupied(occ);
+    else for (const [k, m] of hills) { const o = occ.has(k); if (o !== m.occ) { setMountainOccupied(m.hill, o); m.occ = o; } }
   };
   // 1.40 山的细节档（0 原样 / 1 约 -29% 面 / 2 约 -60% 面）：只换共用几何，驻扎状态、山高、朝向都保持；由镜头缩放按档位切换（见 main.js applyLod）
   let mtnLod = 0;
-  const setMtnLod = L => { L = Math.max(0, Math.min(2, L | 0)); if (L === mtnLod) return; mtnLod = L; for (const m of hills.values()) setMountainLod(m.hill, L); mountain.updateMatrixWorld(true); };
+  const setMtnLod = L => { L = Math.max(0, Math.min(2, L | 0)); if (L === mtnLod) return; mtnLod = L; if (!glbMtn) for (const m of hills.values()) setMountainLod(m.hill, L); mountain.updateMatrixWorld(true); };
   const mtnSet = new Set(MOUNTAIN.map(c => c.join(',')));
   // 沙漠 / 沼泽：整格地块，自带地表（沙丘最高 0.35，沼泽有浅水洼和芦苇）。连片的格子一次传入，沙丘和水洼才连续；
   // 沙漠取"半高沙丘"，让单位站在上面不会被沙丘埋住。模型本身是性能版：按 3×3 格分区合批。
@@ -337,7 +342,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const WADE_DEPTH = .27;   // 涉水深度定稿：水面落在身高 27% 处（膝盖）；再深不好看
   const groundY = (cx, cz, u) => {
     { const k = cx + ',' + cz; if (bridgeInfo.has(k)) return getBridgeSurfaceY(bridgeByCell.get(k), cx * 2, cz * 2) ?? bridgeInfo.get(k); }   // 桥面高度（必须最先判断：桥格底下是河，否则会被当成涉水而陷进水里）：静止时取格心处的实际桥面
-    { const m = hills.get(cx + ',' + cz); if (m) return getMountainStandPoint(m.hill).y; }
+    if (hills.has(cx + ',' + cz)) return mtnStand(cx + ',' + cz).y;
     if (sandH && SAND_SET.has(cx + ',' + cz)) return sandH(cx * 2, cz * 2);   // 沙漠：格心处的沙丘高度（每格不同）
     if (SWAMP_SET.has(cx + ',' + cz)) return -mireDepth(cx, cz, u);          // 沼泽：陷进泥里一点（每格深浅不同）
     if (water.typeAt(cx, cz) === 'river') return WATER_Y - WADE_DEPTH * (u?.topOff || 1.8);   // 河里没有河床几何：水面不透明，沉下去的下半身被水面遮住
@@ -471,7 +476,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // 海岸格站位：尽量贴格心的合格点（coastOffset；0.83）；不再用 MT2 的 anchorAt（它偏向最高处、不居中）
   const standPos = (cx, cz) => {
     const b = bldMap.get(cx + ',' + cz), mh = hills.get(cx + ',' + cz);
-    if (mh) { const p = getMountainStandPoint(mh.hill); return [p.x, p.z]; }   // 山格：驻扎锚点（随朝向旋转，偏离格心一点）
+    if (mh) { const p = mtnStand(cx + ',' + cz); return [p.x, p.z]; }   // 山格：驻扎锚点（随朝向旋转，偏离格心一点）
     if (!b) { if (isCoast(cx, cz) && !bridgeInfo.has(cx + ',' + cz)) { const o = coastOffset(cx, cz); return [cx * 2 + o[0], cz * 2 + o[1]]; } return [cx * 2, cz * 2]; }
     if (b.dockAnchor) return [b.dockAnchor.x, b.dockAnchor.z];   // 船坞：陆军站位用 D1 给的陆地锚点
     const th = bTheta(b), [lx, lz] = b.stand || [0, .45];

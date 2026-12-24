@@ -199,4 +199,4 @@ docs/  本文 ARCHITECTURE ART_PACKAGES HOME CHANGELOG manifests/ archive/      
 - 兵工厂 v2.2：单文件单节点，无附件（见 `assets/factory/README.md`）。
 - 树木 v2【1.95 已接入】：素材按游戏尺寸建模（高 1.1~1.6），不放大不压扁，单棵浮动约 ±8%；两款 Maple 改深绿，进阔叶池。
 - 坦克 Blender 重构：只锁总长 1.65 / 1.85 / 2.05、宽上限 .95 / 1.10 / 1.35，轮廓比例按好看做，不照抄代码模型；建议先做中型。
-
+- 山脉 v1【1.96 已接入】：见 `assets/mountain/README.md`。1.95（树）、1.96（山）都还没真机验收；验收通过后可删旧山代码和旧山 LOD。
