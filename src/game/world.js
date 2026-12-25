@@ -268,10 +268,15 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const dSeed = mapPreset.seed ?? 7;
   // 沙漠 'varied'：每格一座沙丘，高度从 30% / 50% / 70% / 95% 里随机、朝向和长度各不相同，约三分之一的格子有仙人掌；整体再压到 60%（最高约 0.40）
   const SAND = {variant: 'varied', heightScale: .6};
-  const dunes = DESERT.length ? desertSampler(DESERT, {...SAND, seed: dSeed}).sample : null;
+  // 2.02 沙漠柔边：只在挨着草地的边收出草边；挨着水 / 公路 / 沼泽和棋盘外缘保持直边（算进 contextCells）
+  const straight = (x, z) => x < MAP.x[0] || x > MAP.x[1] || z < MAP.z[0] || z > MAP.z[1] || water.typeAt(x, z) !== 'land' || SWAMP_SET.has(x + ',' + z) || ROAD_NET.some(c => c[0] === x && c[1] === z);
+  const sandCtx = DESERT.concat(DESERT.flatMap(([x, z]) => [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]]).filter(([x, z]) => straight(x, z)));
+  const sandOpts = {...SAND, seed: dSeed, contextCells: sandCtx};
+  const desert = DESERT.length ? desertSampler(DESERT, sandOpts) : null, dunes = desert?.sample || null;
+  if (desert) setSnowMask([...SAND_SET, ...SWAMP_SET], {cells: SAND_SET, field: desert.edgeField});   // 草边照常积雪
   const desertGlb = DESERT.length ? createGlbDesert(DESERT, hash2, dunes) : null;
   if (desertGlb) scene.add(desertGlb.mesh);
-  const sand = DESERT.length ? createDesertRegion(DESERT, {...SAND, seed: dSeed, props: false}) : null;
+  const sand = DESERT.length ? createDesertRegion(DESERT, {...sandOpts, props: false, grassColorOf: boardGrass}) : null;
   const dry = new Map();   // 沼泽和公路 / 地面可能共用材质，必须复制一份再打「不积水」标记
   const dryMat = m => { let c = dry.get(m); if (!c) { c = m.clone(); for (const k of ['onBeforeCompile', 'customProgramCacheKey']) if (Object.prototype.hasOwnProperty.call(m, k)) c[k] = m[k]; c.userData.noPud = 1; dry.set(m, c); } return c; };
   const marsh = SWAMP.length ? createSwampRegion(SWAMP, {variant: 'standard', seed: dSeed, props: false, detail: 2}) : null;

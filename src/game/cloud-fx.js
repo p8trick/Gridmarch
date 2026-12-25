@@ -246,10 +246,19 @@ export const weather = {
 
 // 1.78 积雪许可图：blocked 是不许积雪的格子（'x,z' 字符串集合：沙漠、沼泽）；换关卡时重建。图外一律允许。
 const SNOW_N = 66, SNOW_ORG = -33;
-export function setSnowMask(blocked) {
-  const d = new Uint8Array(SNOW_N * SNOW_N * 4).fill(255);
-  for (const k of blocked) { const [x, z] = k.split(',').map(Number), i = x - SNOW_ORG, j = z - SNOW_ORG; if (i >= 0 && j >= 0 && i < SNOW_N && j < SNOW_N) { const o = (j * SNOW_N + i) * 4; d[o] = d[o + 1] = d[o + 2] = 0; } }
+// sand = {cells, field}：这些格里 field <= 0 的部分是草边，照常积雪（所以图按每格 8×8 像素存）
+export function setSnowMask(blocked, sand = null) {
+  const K = 8, W = SNOW_N * K, d = new Uint8Array(W * W * 4).fill(255);
+  for (const k of blocked) {
+    const [x, z] = k.split(',').map(Number), i = x - SNOW_ORG, j = z - SNOW_ORG;
+    if (!(i >= 0 && j >= 0 && i < SNOW_N && j < SNOW_N)) continue;
+    const soft = sand?.field && sand.cells.has(k);
+    for (let b = 0; b < K; b++) for (let a = 0; a < K; a++) {
+      if (soft && sand.field(x * 2 - 1 + (a + .5) * 2 / K, z * 2 - 1 + (b + .5) * 2 / K) <= 0) continue;
+      const o = ((j * K + b) * W + i * K + a) * 4; d[o] = d[o + 1] = d[o + 2] = 0;
+    }
+  }
   if (CU.uSnowMask.value) CU.uSnowMask.value.dispose();
-  const t = new THREE.DataTexture(d, SNOW_N, SNOW_N, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true;
+  const t = new THREE.DataTexture(d, W, W, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true;
   CU.uSnowMask.value = t;
 }

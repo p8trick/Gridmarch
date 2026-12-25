@@ -1,6 +1,4 @@
-# Blender 沙漠（1.98 起）
+# 沙漠装饰 v2（2.02 起）
 
-`gridmarch_desert_pack.glb`：16 个网格（沙丘 6、仙人掌 4、砂岩 3、植物枯木 3），原点底面中心，1 张内嵌调色板，共 3088 面。
-1.99 起只用装饰模型（仙人掌为主，约 20% 的格子）；沙丘网格不再使用，地表是旧版沙丘。
-接入代码：`src/game/desert-glb.js`（一个 BatchedMesh，单位靠近时挤开）。
-未做：原说明 §5 的草沙有机边缘（边界仍是方格）。
+`gridmarch_desert_props_10pack.glb`：10 件道具（仙人掌 4、砂岩 3、植物 / 枯木 3），单件 142–532 面，内嵌 64×64 调色板。
+接入代码：`src/game/desert-glb.js`。沙丘地表与草沙柔边：`src/art/terrain/desert-swamp/`。

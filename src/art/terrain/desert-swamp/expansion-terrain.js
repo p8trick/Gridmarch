@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {MAT_WATER} from 'palette';
+import {createDesertEdgeField,clipPolyByField} from './desert-organic-edge.js';
 import {COLORS as C,GeometryBuilder,clamp,hash,rgb,geometryStats} from './expansion-geometry.js';
 
 export const EXPANSION_SPEC=Object.freeze({version:'V1.0 Final R3',tileSize:2,landY:0,swampWaterY:-.055,bottom:-.38,duneHeightCeiling:.70,reedHeightDefault:.80,reedHeightMin:.25,reedHeightMax:.90,forestTreeMin:1.2,desertVariants:['flat','cactus','dunes','mixed','low_dunes','double_dunes','ripples','varied'],swampVariants:['standard','muddy','reeds','deadwood']});
@@ -32,7 +33,7 @@ function finishTile(root,terrain,water,cell,type,variant){
  if(water?.positions.length){const m=water.mesh(MAT_WATER);m.castShadow=false;tile.add(m);}
  tile.userData={type,variant,cell:cell.slice(),bounds:[-1,1,-1,1],landY:0,waterY:type==='swamp'?EXPANSION_SPEC.swampWaterY:null};root.add(tile);return tile;
 }
-export function desertSampler(input,{variant='mixed',seed=7,heightScale=1}={}){
+export function desertSampler(input,{variant='mixed',seed=7,heightScale=1,contextCells=input,organicEdge=true}={}){
  if(!Number.isFinite(heightScale)||heightScale<.25||heightScale>1)throw Error('Dune heightScale must be between 0.25 and 1; R1 height is the ceiling');
  const cells=cellsChecked(input),d=domain(cells),peaks=cells.flatMap(([x,z])=>{
   const a=hash(x,z,seed+5)*1.15-.60;
@@ -41,6 +42,7 @@ export function desertSampler(input,{variant='mixed',seed=7,heightScale=1}={}){
   if(variant==='varied'){const t=hash(x,z,seed+41);p.h*=t<.25?.30:t<.55?.5:t<.8?.70:.95;p.a+=(hash(x,z,seed+42)-.5)*.9;p.wind*=.85+hash(x,z,seed+43)*.2;p.length*=.8+hash(x,z,seed+44)*.3;}
   return [p];
  });
+ const edge=organicEdge?createDesertEdgeField(cells,{contextCells,seed}):null;
  const sample=(x,z)=>{
   if(variant==='flat'||variant==='cactus')return 0;
   let h=0;for(const p of peaks){
@@ -50,23 +52,29 @@ export function desertSampler(input,{variant='mixed',seed=7,heightScale=1}={}){
    h=Math.max(h,p.h*clamp(profile));
   }
   if(variant==='ripples')h=.035+.105*Math.pow(.5+.5*Math.sin(x*4.1+z*1.55+seed*.23),1.35)+.025*(.5+.5*Math.sin(z*2.2-x*.6));
-  return Math.min(EXPANSION_SPEC.duneHeightCeiling,h,d.distance(x,z)*.92)*(variant==='low_dunes'?.5:1)*heightScale;
- };return {sample,domain:d,heightScale};
+  return Math.min(EXPANSION_SPEC.duneHeightCeiling,h,edge?Math.max(0,edge.field(x,z))*1.05:d.distance(x,z)*.92)*(variant==='low_dunes'?.5:1)*heightScale;
+ };return {sample,domain:d,heightScale,edgeField:edge?.field||null};
 }
-export function createDesertRegion(input,{variant='mixed',seed=7,heightScale=1,cutaway=false,bottom=EXPANSION_SPEC.bottom,contextCells=input,props=true,propFreeCells=[]}={}){
+export function createDesertRegion(input,{variant='mixed',seed=7,heightScale=1,cutaway=false,bottom=EXPANSION_SPEC.bottom,contextCells=input,props=true,propFreeCells=[],organicEdge=true,grassColorOf=null}={}){
  const cells=cellsChecked(input);if(!EXPANSION_SPEC.desertVariants.includes(variant))throw Error('Unknown desert variant');
- const {sample}=desertSampler(cells,{variant,seed,heightScale}),root=new T.Group(),free=new Set(propFreeCells.map(key));root.name='desert_region_r2';
+ const {sample,edgeField}=desertSampler(cells,{variant,seed,heightScale,contextCells,organicEdge}),root=new T.Group(),free=new Set(propFreeCells.map(key));root.name='desert_region_r2';
  for(const cell of cells){
   const [cx,cz]=cell,b=new GeometryBuilder('desert_surface_and_props'),N=8;
-  const p=(i,j)=>{const x=-1+i*2/N,z=-1+j*2/N;return [x,sample(cx*2+x,cz*2+z),z];};
+  const p=(i,j)=>{const x=-1+i*2/N,z=-1+j*2/N;return [x,sample(cx*2+x,cz*2+z),z,edgeField?edgeField(cx*2+x,cz*2+z):1];};
+  const grass=grassColorOf?grassColorOf(cx,cz):((cx+cz)&1)?0x8cc63f:0x7db836;
   for(let j=0;j<N;j++)for(let i=0;i<N;i++){
    const a=p(i,j),c=p(i,j+1),d=p(i+1,j+1),e=p(i+1,j);
    const tris=(i+j+cx+cz)%2?[[a,c,e],[c,d,e]]:[[a,c,d],[a,d,e]];
-   for(const tri of tris){
+   for(const raw of tris){
+    // 格内柔边：线外铺本格草色（贴地），线内才是沙
+    const fan=(poly,fn)=>{for(let k=1;k<poly.length-1;k++)fn([poly[0],poly[k],poly[k+1]].map(v=>v.slice(0,3)));};
+    if(edgeField)fan(clipPolyByField(raw,0,false),t=>b.up(...t.map(v=>[v[0],0,v[2]]),grass,1));
+    fan(edgeField?clipPolyByField(raw,0,true):raw,tri=>{
     const y=tri.reduce((s,p)=>s+p[1],0)/3,shade=.98+hash(cx*8+i,cz*8+j,seed)*.025;
     let color=y>.36?C.sandLight:C.sand;
     if(['low_dunes','double_dunes','ripples','varied'].includes(variant)){const x=tri.reduce((s,p)=>s+p[0],0)/3+cx*2,z=tri.reduce((s,p)=>s+p[2],0)/3+cz*2,patch=.5+.25*Math.sin(x*1.7+z*.9+seed*.2)+.25*Math.cos(z*1.8-x*.6);color=rgb(C.sand).clone().lerp(rgb(C.sandLight),.08+patch*.26);}
     b.up(...tri,color,shade);
+    });
    }
   }
   if(cutaway)tileSides(b,cell,contextCells,bottom,C.sandDark,(x,z)=>sample(cx*2+x,cz*2+z));

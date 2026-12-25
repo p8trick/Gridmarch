@@ -1,8 +1,8 @@
-// 1.99 Blender 沙漠装饰（素材 assets/desert/）：只用点缀模型，全在一个 BatchedMesh；沙丘地表用旧版（1.98 的 Blender 沙丘已撤）。
+// 2.02 Blender 沙漠装饰 v2（10 件轻量道具）：全在一个 BatchedMesh；沙丘地表是代码生成（带柔边）。
 import * as THREE from 'three';
 import {loadGlb} from './units/glb-lite.js';
 
-const URL_ = new URL('../../assets/desert/gridmarch_desert_pack.glb', import.meta.url).href;
+const URL_ = new URL('../../assets/desert/gridmarch_desert_props_10pack.glb', import.meta.url).href;
 const D = 'Desert_';
 const PROPS = [['Cactus_Saguaro_Tall', 28], ['Cactus_Saguaro_Compact', 24], ['Cactus_Cluster', 22], ['Cactus_Prickly', 11], ['Rock_Mesa_A', 3], ['Rock_Slab_B', 3], ['Rock_Cairn_C', 3], ['Agave_Lush', 2], ['Scrub_Dry', 2], ['Deadwood_Log', 2]];
 const NAMES = PROPS.map(e => D + e[0]);
@@ -76,7 +76,7 @@ export function createGlbDesert(cells, hash, height) {
         const dx = p.bx - u.x, dz = p.bz - u.z, d = Math.hypot(dx, dz), clear = Math.max(u.fw || 0, u.fl || 0) * .5 + .34;
         if (d >= clear) continue;
         const nx = d > 1e-4 ? dx / d : 1, nz = d > 1e-4 ? dz / d : 0;
-        tx = clamp(u.x + nx * clear, p.cx * 2 - .88, p.cx * 2 + .88); tz = clamp(u.z + nz * clear, p.cz * 2 - .88, p.cz * 2 + .88);
+        tx = clamp(u.x + nx * clear, p.cx * 2 - .8, p.cx * 2 + .8); tz = clamp(u.z + nz * clear, p.cz * 2 - .8, p.cz * 2 + .8);
         break;
       }
       if (Math.abs(tx - p.x) > .002 || Math.abs(tz - p.z) > .002) { p.x += (tx - p.x) * k; p.z += (tz - p.z) * k; place(p); moving = true; }
