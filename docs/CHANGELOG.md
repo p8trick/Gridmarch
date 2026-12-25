@@ -627,3 +627,8 @@
 - 沼泽道具换 Blender 模型（`assets/swamp/`，`src/game/swamp-glb.js`，一个 BatchedMesh）：芦苇、枯木、泥包、岸石、浮叶按低密度摆放；单位靠近时芦苇向外压弯、离开回弹。
 - 沼泽配色按素材说明调成深色泥水；有新素材时地表固定用 2 档细节。
 - 长按详细面板里的沼泽同步更换。`&glbb=0` 或加载失败时退回旧道具（配色仍是新的）。新增冒烟 `tools/smoke-swampglb.py`。
+
+## 1.98
+- 沙漠换 Blender 模型（`assets/desert/`，`src/game/desert-glb.js`，沙丘与点缀合为一个 BatchedMesh）：平沙底面上铺 3D 沙丘（缩到不出沙漠范围），约 30% 的格子放仙人掌 / 砂岩 / 植物，单位靠近时挤开。
+- 单位站位与范围格跟随新沙丘表面高度；沙色改为 #F5BE56；长按详细面板同步。
+- 未做草沙有机边缘。`&glbb=0` 或加载失败退回旧沙漠（沙色仍是新的）。新增冒烟 `tools/smoke-desertglb.py`。

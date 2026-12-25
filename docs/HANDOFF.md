@@ -202,3 +202,4 @@ docs/  本文 ARCHITECTURE ART_PACKAGES HOME CHANGELOG manifests/ archive/      
 - 山脉 v1【1.96 已接入】：见 `assets/mountain/README.md`。1.95（树）、1.96（山）都还没真机验收；验收通过后可删旧山代码和旧山 LOD。
 - 真机验收：1.95 树（挤开可视度还行）、1.96 山（站位、穿越没问题）通过。相邻山之间步兵快速移动时略浮空，他决定不修。
 - 沼泽 v1【1.97 已接入，待验收】：见 `assets/swamp/README.md`；密度在 `swamp-glb.js`（岸上每格 .85 概率、水面 .55）。
+- 沙漠 v1【1.98 已接入，待验收】：见 `assets/desert/README.md`。1.97 沼泽也还没验收。可选后续：草沙有机边缘（素材说明 §5，需在沙漠格下补草地）。

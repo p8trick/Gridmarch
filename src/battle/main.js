@@ -4,6 +4,7 @@ import {preloadGlbInfantry, setGlbInfantryEnabled, glbInfantryLoaded} from '../g
 import {preloadGlbTrees} from '../game/trees-glb.js';
 import {preloadGlbMountains} from '../game/mountains-glb.js';
 import {preloadGlbSwamp} from '../game/swamp-glb.js';
+import {preloadGlbDesert} from '../game/desert-glb.js';
 import {preloadGlbHq, setGlbHqEnabled} from '../game/hq-glb.js';
 import {makeLevel1, TEST_ARMY} from '../game/levels/level1.js';
 import {TacticalCamera, CAMERA} from './camera.js';
@@ -116,7 +117,7 @@ ld.attach(host).label(tr('loading.building'));
   // 1.87 新建筑模型（目前只有总部）：默认开；网址加 &glbb=0 强制关。
   try { glbBldOn = localStorage.getItem('gridmarch.glbBld') !== '0'; } catch (e) {}
   if (/[?&]glbb=0\b/.test(location.search)) glbBldOn = false;
-  if (glbBldOn) await Promise.race([Promise.all([preloadGlbHq(), preloadGlbTrees(), preloadGlbMountains(), preloadGlbSwamp()]), new Promise(r => setTimeout(r, 8000))]);
+  if (glbBldOn) await Promise.race([Promise.all([preloadGlbHq(), preloadGlbTrees(), preloadGlbMountains(), preloadGlbSwamp(), preloadGlbDesert()]), new Promise(r => setTimeout(r, 8000))]);
   setGlbHqEnabled(glbBldOn); bldRender();
   const buildT0 = performance.now(); ld.to(92, lastBuildMs());
   await new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));

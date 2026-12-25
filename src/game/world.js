@@ -13,6 +13,7 @@ import {createBuildingDisplay, setBuildingDisplayState, setBuildingAccent, getBu
 import {glbTreesReady, pickTree, makeGlbTree, glbTreeMats, createFoliage, scaleTree} from './trees-glb.js';
 import {glbMountainsReady, createGlbMountains} from './mountains-glb.js';
 import {glbSwampReady, createGlbSwamp} from './swamp-glb.js';
+import {glbDesertReady, createGlbDesert} from './desert-glb.js';
 import {swampSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {EXPANSION_SPEC} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {glbHqReady, createGlbHq, layoutHqProps} from './hq-glb.js';
@@ -265,6 +266,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     const occ = new Set();
     for (const u of units) { if (u.path) for (const c of u.path) occ.add(c.join(',')); else occ.add(u.cell.join(',')); }
     swampGlb?.bend(units, 0, true);
+    desertGlb?.push(units, 0, true);
     if (glbMtn) glbMtn.setOccupied(occ);
     else for (const [k, m] of hills) { const o = occ.has(k); if (o !== m.occ) { setMountainOccupied(m.hill, o); m.occ = o; } }
   };
@@ -279,7 +281,10 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // 沼泽：每格水洼位置不同；道具按格随机（标准 55% / 芦苇丛 25% / 枯木 20%），芦苇高矮本来就是每丛随机
   const SAND = {variant: 'varied', heightScale: .6};
   const marshProp = ([cx, cz]) => { const t = hash2(cx * 3.7 + cz * 1.9, 5.3); return t < .55 ? 'standard' : t < .8 ? 'reeds' : 'deadwood'; };
-  const sand = DESERT.length ? createDesertRegion(DESERT, {...SAND, seed: dSeed}) : null;
+  const useGlbDesert = glbDesertReady() && DESERT.length > 0;   // 1.98 Blender 沙丘：底面改平沙
+  const desertGlb = useGlbDesert ? createGlbDesert(DESERT, hash2) : null;
+  if (desertGlb) scene.add(desertGlb.mesh);
+  const sand = DESERT.length ? createDesertRegion(DESERT, useGlbDesert ? {variant: 'flat', props: false, seed: dSeed} : {...SAND, seed: dSeed}) : null;
   const dry = new Map();   // 沼泽和公路 / 地面可能共用材质，必须复制一份再打「不积水」标记
   const dryMat = m => { let c = dry.get(m); if (!c) { c = m.clone(); for (const k of ['onBeforeCompile', 'customProgramCacheKey']) if (Object.prototype.hasOwnProperty.call(m, k)) c[k] = m[k]; c.userData.noPud = 1; dry.set(m, c); } return c; };
   const useGlbSwamp = glbSwampReady() && SWAMP.length > 0;   // 1.97 Blender 沼泽道具；地表固定用最省的 2 档
@@ -291,7 +296,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   if (marsh) { marsh.name = 'swamp'; scene.add(marsh); }
   const swampGlb = useGlbSwamp ? createGlbSwamp(SWAMP, swampSampler(SWAMP, {variant: 'standard', seed: dSeed}).field, EXPANSION_SPEC.swampWaterY, hash2) : null;
   if (swampGlb) scene.add(swampGlb.mesh);
-  const sandH = DESERT.length ? desertSampler(DESERT, {...SAND, seed: dSeed}).sample : null;
+  const sandH = desertGlb ? desertGlb.height : DESERT.length ? desertSampler(DESERT, {...SAND, seed: dSeed}).sample : null;
   // 沼泽站位：脚下是不透明的泥面，把单位往下放，沉进去的部分（靴子 / 履带下缘）就被地面遮住。每格深浅不同（0.02–0.09）；
   // 单位带有 mireTurns（在沼泽里停了几个回合）时再每回合多沉 MIRE.perTurn，封顶（MIRE.capInf / capVeh）—— 规则引擎接入后由它维护这个数，离开沼泽清零
   const MIRE = {inf: [.38, .52], veh: [.08, .13], perTurn: .03, capInf: .56, capVeh: .2};   // 1.76：深度按「身高比例」算。步兵 38–52%（约胯部，每格深浅不同），战车 8–13%（轮子 / 履带陷进去一截，当作「这里掉血」的警示）；mireTurns 每回合再加 3%，封顶 步兵 56%（腰）/ 战车 20%
@@ -1384,7 +1389,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // waterTick 由 main.js 约 20 帧/秒调用：海在镜头里且待机动画开着才返回 true
   // 1.56 沼泽冒泡：main.js 约 25 帧/秒调用，待机动画开着才动
   const bubbles = createSwampBubbles({scene, cells: SWAMP, seed: dSeed});
-  function swampTick(t) { const bent = swampGlb ? swampGlb.bend(units, t) : false; if (!state.idle) { bubbles.hide(); return bent; } return bubbles.tick(t) || bent; }
+  function swampTick(t) { const bent = (swampGlb ? swampGlb.bend(units, t) : false) | (desertGlb ? desertGlb.push(units, t) : false); if (!state.idle) { bubbles.hide(); return !!bent; } return !!(bubbles.tick(t) || bent); }
   function waterTick(t) { wfx.u.uTime.value = t; return wfx.on && state.idle && wfx.vis; }
   // 1.45 云影 / 1.46 随机天气（见 cloud-fx.js）：每局开战随机一种天气；cloudTick 推进云的时钟并返回「是否需要重画」（和「待机动画」开关无关，有自己的三档：关 / 自然 / 测试）；
   // cloudBegin / cloudEnd 只包住主画面那一次 render——兵工厂转台 / 详细面板用同一套材质画别的相机，强度必须为 0
