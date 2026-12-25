@@ -4,16 +4,14 @@ import {createShellFx} from './shell-fx.js';
 import {glbRocketMesh} from './units/infantry-glb-actors.js';
 import {createArtillery} from '../art/units/artillery/artillery-performance.js';   // 自行火炮 V2.1.1 性能版（1.07）：静止外形同 V2.0，另带行进 / 开火动画，接口和坦克一致
 import {patchGrayTree, setMatGray} from '../art/gray.js';
-import {createInfantryActor, releaseInfantryActor, resetInfantryBatches, syncInfantryBatches, infantryTriCount, setInfantryLod, infantryLod} from './units/infantry-actors.js';
-import {createTreePine, createTreeBroad} from '../art/terrain/forest/forest-original.js';   // 树林包 V1.0：与原树型逐面一致
-import {createForestRegion, disposeForest} from '../art/terrain/forest/forest-performance.js';
+import {createInfantryActor, releaseInfantryActor, infantryTriCount, setInfantryLod, infantryLod} from './units/infantry-actors.js';
 import {createMountainRegion, createRoadStraight, createRoadBend, createRoadT, createRoadCross, createRoadEnd} from '../art/terrain/terrain-nature.js';
 // 六建筑 V1.6 R3 双版本 + P1 性能版 + D1 港口地形接入（性能版：同一建筑的多个部件合成少量 Mesh；直接改部件 Group 的位置 / 可见性后要 syncBuildingPerformance）
 import {createBuildingDisplay, setBuildingDisplayState, setBuildingAccent, getBuildingAccessories, createAirport, createDockyard, setDockyardState, syncBuildingPerformance, createDockyardTerrainSampler, mountDockyardOnTerrain} from '../art/terrain/buildings-index.js';
-import {glbTreesReady, pickTree, makeGlbTree, glbTreeMats, createFoliage, scaleTree} from './trees-glb.js';
-import {glbMountainsReady, createGlbMountains} from './mountains-glb.js';
-import {glbSwampReady, createGlbSwamp} from './swamp-glb.js';
-import {glbDesertReady, createGlbDesert} from './desert-glb.js';
+import {pickTree, makeGlbTree, glbTreeMats, createFoliage, scaleTree} from './trees-glb.js';
+import {createGlbMountains} from './mountains-glb.js';
+import {createGlbSwamp} from './swamp-glb.js';
+import {createGlbDesert} from './desert-glb.js';
 import {swampSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {EXPANSION_SPEC} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {glbHqReady, createGlbHq, layoutHqProps} from './hq-glb.js';
@@ -22,7 +20,6 @@ import {PRESETS, createWaterWorld, boardGrass, validateLayout, bridgeCellsOf} fr
 import {createRiverBridgeRun, createSeaBridgeHead, createSeaBridgeModule, BRIDGE_SPEC, seaBridgeHeadHeight, getBridgeSurfaceY} from '../art/terrain/bridges/bridge-performance.js';
 import {createDesertRegion, createSwampRegion} from '../art/terrain/desert-swamp/expansion-performance.js';
 import {desertSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
-import {createMountain, setMountainHeight, setMountainOccupied, setMountainLod, getMountainStandPoint} from '../art/terrain/mountain/terrain-mountain-performance.js';
 import {createWaterFx, WATER_GLSL} from './water-fx.js';
 import {collectGear, setGearLevel} from './vehicle-lod.js';
 import {installCloud, CU as CLOUD_U, weather, setSnowMask} from './cloud-fx.js';
@@ -209,7 +206,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const mapPreset = preset || PRESETS[map] || PRESETS.bay;   // preset：直接传入关卡预设（见 game/levels/）
   MAP.x = [...mapPreset.x]; MAP.z = [...mapPreset.z];        // 棋盘范围跟随预设（测试图都是 8×10，关卡可以更大）
   validateLayout(mapPreset); useLayout(mapPreset.layout);   // 先校验：建筑/林/山/路/单位不得与水或彼此重叠
-  const scene = new THREE.Scene(); resetInfantryBatches(scene);   // 反坦克步兵的批量绘制根挂在场景根上
+  const scene = new THREE.Scene();
   scene.background = new THREE.Color('#26333c');
   const sun = new THREE.DirectionalLight(0xfff3d5, 3);
   sun.position.set(-8, 16, 9); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
@@ -249,53 +246,39 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // 山：不再做相邻格自动融合。每格从 8 个面（A 单峰 / B 双峰 × 4 朝向）里随机挑一个，尽量与已摆好的左、上邻格不同；
   // 每格再带一点点固定的山高抖动（±MTN_JIT），整体山高由滑条在 0.90–1.10 内微调
   const mountain = new THREE.Group(); mountain.name = 'mountains'; scene.add(mountain);
-  const MTN_JIT = .04, hills = new Map();
-  const glbMtn = glbMountainsReady() && MOUNTAIN.length ? createGlbMountains(MOUNTAIN, hash2) : null;   // 1.96 Blender 山脉；加载失败 / &glbb=0 用旧山
+  const hills = new Map();
+  const glbMtn = MOUNTAIN.length ? createGlbMountains(MOUNTAIN, hash2) : null;
   if (glbMtn) { mountain.add(glbMtn.group); for (const c of MOUNTAIN) hills.set(c.join(','), {hill: {position: new THREE.Vector3(c[0] * 2, 0, c[1] * 2)}}); }   // hill.position 给接触阴影用
-  else for (const [cx, cz] of MOUNTAIN) {
-    const nb = [[cx - 1, cz], [cx, cz - 1]].map(c => hills.get(c.join(','))?.face);
-    let f = Math.floor(hash2(cx * 7.3 + cz * 3.1, 11.7) * 8) % 8;
-    for (let i = 0; i < 8 && nb.includes(f); i++) f = (f + 1) % 8;
-    const hill = createMountain(f < 4 ? 'A' : 'B', f % 4); hill.position.set(cx * 2, 0, cz * 2); mountain.add(hill);
-    hills.set(cx + ',' + cz, {hill, face: f, jit: 1 + (hash2(cx * 5.1 - cz * 2.3, 3.9) - .5) * 2 * MTN_JIT, occ: false});
-  }
-  const mtnStand = k => glbMtn ? glbMtn.standPoint(k) : getMountainStandPoint(hills.get(k).hill);
-  const applyMountainHeights = () => { if (glbMtn) glbMtn.setHeight(state.mtnK); else for (const m of hills.values()) setMountainHeight(m.hill, Math.min(1.1, Math.max(.9, state.mtnK * m.jit))); mountain.updateMatrixWorld(true); };
+  const mtnStand = k => glbMtn.standPoint(k);
+  const applyMountainHeights = () => { glbMtn?.setHeight(state.mtnK); mountain.updateMatrixWorld(true); };
   // 驻扎：有单位停在（或正在走向）的山格切成驻扎顶面，其余恢复自然山顶
   const syncMountains = () => {
     const occ = new Set();
     for (const u of units) { if (u.path) for (const c of u.path) occ.add(c.join(',')); else occ.add(u.cell.join(',')); }
     swampGlb?.bend(units, 0, true);
     desertGlb?.push(units, 0, true);
-    if (glbMtn) glbMtn.setOccupied(occ);
-    else for (const [k, m] of hills) { const o = occ.has(k); if (o !== m.occ) { setMountainOccupied(m.hill, o); m.occ = o; } }
+    glbMtn?.setOccupied(occ);
   };
-  // 1.40 山的细节档（0 原样 / 1 约 -29% 面 / 2 约 -60% 面）：只换共用几何，驻扎状态、山高、朝向都保持；由镜头缩放按档位切换（见 main.js applyLod）
+  // 山的细节档：Blender 山只有一档，这里只记档位
   let mtnLod = 0;
-  const setMtnLod = L => { L = Math.max(0, Math.min(2, L | 0)); if (L === mtnLod) return; mtnLod = L; if (!glbMtn) for (const m of hills.values()) setMountainLod(m.hill, L); mountain.updateMatrixWorld(true); };
+  const setMtnLod = L => { mtnLod = Math.max(0, Math.min(2, L | 0)); };
   const mtnSet = new Set(MOUNTAIN.map(c => c.join(',')));
   // 沙漠 / 沼泽：整格地块，自带地表（沙丘最高 0.35，沼泽有浅水洼和芦苇）。连片的格子一次传入，沙丘和水洼才连续；
   // 沙漠取"半高沙丘"，让单位站在上面不会被沙丘埋住。模型本身是性能版：按 3×3 格分区合批。
   const dSeed = mapPreset.seed ?? 7;
   // 沙漠 'varied'：每格一座沙丘，高度从 30% / 50% / 70% / 95% 里随机、朝向和长度各不相同，约三分之一的格子有仙人掌；整体再压到 60%（最高约 0.40）
-  // 沼泽：每格水洼位置不同；道具按格随机（标准 55% / 芦苇丛 25% / 枯木 20%），芦苇高矮本来就是每丛随机
   const SAND = {variant: 'varied', heightScale: .6};
-  const marshProp = ([cx, cz]) => { const t = hash2(cx * 3.7 + cz * 1.9, 5.3); return t < .55 ? 'standard' : t < .8 ? 'reeds' : 'deadwood'; };
-  const useGlbDesert = glbDesertReady() && DESERT.length > 0;   // 1.99 沙丘用旧版，Blender 素材只做装饰
   const dunes = DESERT.length ? desertSampler(DESERT, {...SAND, seed: dSeed}).sample : null;
-  const desertGlb = useGlbDesert ? createGlbDesert(DESERT, hash2, dunes) : null;
+  const desertGlb = DESERT.length ? createGlbDesert(DESERT, hash2, dunes) : null;
   if (desertGlb) scene.add(desertGlb.mesh);
-  const sand = DESERT.length ? createDesertRegion(DESERT, {...SAND, seed: dSeed, props: !useGlbDesert}) : null;
+  const sand = DESERT.length ? createDesertRegion(DESERT, {...SAND, seed: dSeed, props: false}) : null;
   const dry = new Map();   // 沼泽和公路 / 地面可能共用材质，必须复制一份再打「不积水」标记
   const dryMat = m => { let c = dry.get(m); if (!c) { c = m.clone(); for (const k of ['onBeforeCompile', 'customProgramCacheKey']) if (Object.prototype.hasOwnProperty.call(m, k)) c[k] = m[k]; c.userData.noPud = 1; dry.set(m, c); } return c; };
-  const useGlbSwamp = glbSwampReady() && SWAMP.length > 0;   // 1.97 Blender 沼泽道具；地表固定用最省的 2 档
-  const marshBuild = L => { const g = createSwampRegion(SWAMP, {variant: 'standard', seed: dSeed, propVariant: marshProp, props: !useGlbSwamp, detail: useGlbSwamp ? 2 : L});
-    g.traverse(o => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map(dryMat) : dryMat(o.material); }); return g; };   // 1.65 沼泽本来就是水，雨天不再叠积水
-  const marshLv = [SWAMP.length ? marshBuild(0) : null, null, null];   // 1.40 沼泽细节档：0 档开局建好，1 / 2 档第一次用到时再建，之后缓存（只是换哪一份挂在场景里）
-  let marsh = marshLv[0];
+  const marsh = SWAMP.length ? createSwampRegion(SWAMP, {variant: 'standard', seed: dSeed, props: false, detail: 2}) : null;
+  marsh?.traverse(o => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map(dryMat) : dryMat(o.material); });   // 1.65 沼泽本来就是水，雨天不再叠积水
   if (sand) { sand.name = 'desert'; scene.add(sand); }
   if (marsh) { marsh.name = 'swamp'; scene.add(marsh); }
-  const swampGlb = useGlbSwamp ? createGlbSwamp(SWAMP, swampSampler(SWAMP, {variant: 'standard', seed: dSeed}).field, EXPANSION_SPEC.swampWaterY, hash2) : null;
+  const swampGlb = SWAMP.length ? createGlbSwamp(SWAMP, swampSampler(SWAMP, {variant: 'standard', seed: dSeed}).field, EXPANSION_SPEC.swampWaterY, hash2) : null;
   if (swampGlb) scene.add(swampGlb.mesh);
   const sandH = dunes;
   // 沼泽站位：脚下是不透明的泥面，把单位往下放，沉进去的部分（靴子 / 履带下缘）就被地面遮住。每格深浅不同（0.02–0.09）；
@@ -403,8 +386,8 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   };
   const trees = [], rand = rng(11);
   // 新树木：相连的树林格算一片，整片一个主题；靠海的片用伞松，其余针叶 / 阔叶轮换
-  const glbTrees = glbTreesReady(), themeAt = new Map();
-  if (glbTrees) {
+  const themeAt = new Map();
+  {
     let n = 0;
     const seen = new Set(), N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
     for (let x = MAP.x[0]; x <= MAP.x[1]; x++) for (let z = MAP.z[0]; z <= MAP.z[1]; z++) {
@@ -424,11 +407,11 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
   const addTree = (x, z) => {
     const v = Math.floor(rand() * 3), sd = Math.floor(rand() * 9999);
-    const pine = rand() < .6, t = (pine ? createTreePine : createTreeBroad)(v, sd), yaw = rand() * 6.28;
+    const pine = rand() < .6, yaw = rand() * 6.28;
     const hcx = Math.round(x / 2), hcz = Math.round(z / 2);
-    const sp = glbTrees ? pickTree(themeAt.get(hcx + ',' + hcz) || 'conifer', sd + trees.length) : null;
-    const obj = sp ? makeGlbTree(sp) : t;
-    obj.position.set(x, 0, z); obj.rotation.y = yaw; if (sp) obj.visible = false; scene.add(obj);
+    const sp = pickTree(themeAt.get(hcx + ',' + hcz) || 'conifer', sd + trees.length);
+    const obj = makeGlbTree(sp);
+    obj.position.set(x, 0, z); obj.rotation.y = yaw; obj.visible = false; scene.add(obj);
     trees.push({obj, sp, x, z, cx: x, cz: z, hcx, hcz, faded: false, hidden: false, kind: pine ? 'pine' : 'broad', v, sd, seed: sd + trees.length, yaw});
   };
   for (let x = MAP.x[0] * 2 - 1 + .4; x < MAP.x[1] * 2 + 1; x += .85) for (let z = MAP.z[0] * 2 - 1 + .4; z < MAP.z[1] * 2 + 1; z += .85) {
@@ -1460,25 +1443,18 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const fadeMat = MAT_TERRAIN.clone(); fadeMat.transparent = true; fadeMat.opacity = .3; fadeMat.depthWrite = false;
   function setTreeMat(t, fade) {
     if (t.faded === fade) return; t.faded = fade;
-    const own = t.sp && glbTreeMats();
+    const own = glbTreeMats();
     t.obj.traverse(m => { if (m.isMesh) m.material = own ? (fade ? own.ghost : own.mat) : fade ? fadeMat : MAT_TERRAIN; });
   }
   // 树林合批（树林包性能版）：树静止时把"不透明、没被隐藏"的树按 3×3 地块分块合成少量 Mesh；
   // 有树在挤开缓动、或树被隐藏 / 变半透明时，签名变化就重建；缓动期间回到逐棵实时。半透明的树始终逐棵显示（材质不同，不进合批）。
-  const foliage = glbTrees && trees.length ? createFoliage(scene, trees) : null;
-  const forest = {region: null, sig: ''};
+  const foliage = trees.length ? createFoliage(scene, trees) : null;
   // 1.40 森林 / 沼泽细节档（0 原样 / 1 约 -29% 面 / 2 约 -48% ~ -57% 面）：森林区域整片重建（只在缩放跨档时发生一次），沼泽换挂另一份缓存好的模型
   let vegLod = 0;
   const setVegLod = L => {
     L = Math.max(0, Math.min(2, L | 0)); if (L === vegLod) return; vegLod = L;
-    if (marshLv[0]) { if (marsh) scene.remove(marsh); marsh = marshLv[L] || (marshLv[L] = marshBuild(L)); marsh.name = 'swamp'; scene.add(marsh); }
-    if (forest.region) { if (forest.region.visible) rebuildForest(); else forest.sig = ''; }   // 树在缓动中（区域被藏起）就留给缓动结束时按新档重建
+    // 沼泽地表固定用最省的一档，不随缩放重建
   };
-  function rebuildForest() {
-    if (forest.region) { scene.remove(forest.region); disposeForest(forest.region); }
-    const records = trees.filter(t => !t.hidden && !t.faded).map(t => ({kind: t.kind, variant: t.v, seed: t.sd, position: [t.cx, 0, t.cz], yaw: t.yaw}));
-    forest.region = createForestRegion(records, {batchSpan: 3, detail: vegLod}); scene.add(forest.region);
-  }
   function refreshTrees(camAngle, dt = 1) {
     const dx = Math.sin(camAngle), dz = Math.cos(camAngle), mode = state.treeMode;
     let cleared = 0, yielded = 0, faded = 0, moved = 0, easing = false;
@@ -1510,17 +1486,11 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       setTreeMat(t, st === 3);
       t.hidden = st === 1;
       if (st === 1) { o.visible = false; cleared++; }
-      else { o.visible = true; if (t.sp) scaleTree(o, t, state.treeK); else o.scale.set(1, state.treeK, 1); if (st === 3) faded++; }
+      else { o.visible = true; scaleTree(o, t, state.treeK); if (st === 3) faded++; }
     }
-    if (foliage) {   // 新树：实例矩阵直接更新，缓动中也不用拆成单棵
+    if (foliage) {   // 实例矩阵直接更新
       foliage.update(trees, state.treeK);
       for (const t of trees) t.obj.visible = t.faded && !t.hidden;
-    } else if (easing) { if (forest.region) forest.region.visible = false; }   // 缓动中：逐棵实时
-    else {
-      const sig = trees.map(t => t.hidden ? 'h' : t.faded ? 'f' : t.cx.toFixed(3) + ',' + t.cz.toFixed(3)).join('|');
-      if (!forest.region || sig !== forest.sig) { rebuildForest(); forest.sig = sig; }
-      forest.region.visible = true; forest.region.scale.set(1, state.treeK, 1);   // 树高滑条：对整片区域沿 y 缩放（树根在 y=0，与逐棵的 scale.set(1,k,1) 等价）
-      for (const t of trees) t.obj.visible = t.faded && !t.hidden;               // 合批后只有半透明的树保持逐棵显示
     }
     return {cleared, yielded, faded, moved, easing};
   }
@@ -1533,11 +1503,11 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     setActed,   // 0.65：按引擎单位 id 显示 / 取消「已行动」标记
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
     TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, swampTick, setWaterStyle, setFx, setGlint, setPrecip, precipTick, precipBegin, precipEnd, fxInfo: () => contact.info(), wfx, setUnitLod: setInfantryLod, unitLod: infantryLod, setMountainLod: setMtnLod, mountainLod: () => mtnLod, setVegLod, vegLod: () => vegLod, setVehicleLod: setVehLod, vehicleLod: () => vehLod, setCloud, cloudTick, cloudBegin, cloudEnd, cloudAmt: () => CLOUD_U.uCloudA.value.x, cloudInfo: () => weather.info(), setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
-    beforeRender() { syncInfantryBatches(); },   // 渲染前：把反坦克兵占位的世界变换同步给批量绘制
+    beforeRender() {},
     apply(camAngle) { state.camA = camAngle; state.viewQuarter = (((Math.round((camAngle - .08 * Math.PI) / (Math.PI / 2))) % 4) + 4) % 4; if (state.sandbox !== lastSand || state.mtnK !== lastMtnK || state.floorTint !== lastTint) rebuildBoard(); syncMountains(); applyUnits(); rings.visible = state.rings && state.units; return refreshTrees(camAngle); },
     stats() {
       const visTri = o => { let n = 0; o.traverseVisible(m => { if (m.isMesh) { const g = m.geometry; n += (g.index ? g.index.count : g.attributes.position.count) / 3; } }); return Math.round(n); };
-      const t = {buildings: buildings.reduce((n, b) => n + visTri(b.visual), 0), ground: triCount(ground), water: visTri(water.group), bridges: triCount(bridgeGroup), infantry: infantryTriCount(), roads: triCount(roads), desert: sand ? triCount(sand) : 0, swamp: marsh ? triCount(marsh) : 0, mountain: triCount(mountain), trees: trees.reduce((n, x) => n + visTri(x.obj), 0) + (forest.region ? visTri(forest.region) : 0), units: units.reduce((n, u) => n + u.tris, 0)};
+      const t = {buildings: buildings.reduce((n, b) => n + visTri(b.visual), 0), ground: triCount(ground), water: visTri(water.group), bridges: triCount(bridgeGroup), infantry: infantryTriCount(), roads: triCount(roads), desert: sand ? triCount(sand) : 0, swamp: marsh ? triCount(marsh) : 0, mountain: triCount(mountain), trees: trees.reduce((n, x) => n + visTri(x.obj), 0), units: units.reduce((n, u) => n + u.tris, 0)};
       t.total = t.buildings + t.ground + t.water + t.bridges + t.infantry + t.roads + t.desert + t.swamp + t.mountain + t.trees + t.units; return t;
     }
   };

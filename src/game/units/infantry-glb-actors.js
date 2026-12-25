@@ -1,4 +1,4 @@
-// 1.72 新步兵（Blender 蒙皮模型）的战场 actor：接口和 infantry-actors.js 里旧的实例批步兵一致
+// 1.72 新步兵（Blender 蒙皮模型）的战场 actor：对外接口见 infantry-actors.js
 // （root / unit / key / released / mode / phase / clip / setMode / advance / shoot / update），world.js 基本不用区分。
 // 区别：新步兵是带骨骼的普通网格（不能合批），每个单位自己一套骨骼；贴图是 4 张阵营调色板；动画来自 infantry_anims.glb。
 //   - 三档细节（LOD0/1/2）三个蒙皮网格共用一套骨骼，按细节档切显示；步枪两档同理。
@@ -21,11 +21,8 @@ const GLB_SCALE = 4.21 / 1.8;
 const CLIP_INFO = {walk: {duration: 1.1333, speed: 0.87 * GLB_SCALE}, run: {duration: 0.5, speed: 4.14 * GLB_SCALE}};
 const DEATH_RATE = 1.8, DEATH_HOLD = .3;   // 阵亡加速 1.8 倍（原片 2.8–3.8 秒 → 约 1.6–2.1 秒）；倒地后停 0.3 秒再由 world 缩小消失
 
-let T = null, TA = null, loading = null, enabled = true;   // T = 步兵素材，TA = 反坦克兵素材（1.81；加载失败只影响反坦克兵，仍用旧模型）
-export const glbInfantryReady = () => !!T && enabled;
-export const glbATReady = () => !!TA && enabled;
-export const setGlbInfantryEnabled = on => { enabled = !!on; };
-export const glbInfantryLoaded = () => !!T;
+let T = null, TA = null, loading = null;
+export const glbInfantryReady = () => !!T && !!TA;
 
 export function preloadGlbInfantry() {
   if (T) return Promise.resolve(true);
@@ -46,9 +43,9 @@ export function preloadGlbInfantry() {
       const muzzle = new THREE.Vector3(); muzzle[ax] = Math.abs(rb.max[ax]) > Math.abs(rb.min[ax]) ? rb.max[ax] : rb.min[ax];
       for (const o of ['x', 'y', 'z']) if (o !== ax) muzzle[o] = (rb.max[o] + rb.min[o]) / 2;
       T = {lods: [l0, l1, l2], geoms, tris: [l0, l1, l2].map(a => a.stats.tris), rifles: [r0, r1, r2], rifleTris: [r0.stats.tris, r1.stats.tris, r2.stats.tris], clips: an.clips, teamMat, size, ctr, muzzle};
-      try { await loadAT(); } catch (e) { console.warn('反坦克兵素材加载失败，继续用旧模型：', e); TA = null; }   // 反坦克兵素材单独兜底：失败只让反坦克兵退回旧模型
+      await loadAT();
       return true;
-    } catch (e) { console.warn('新步兵素材加载失败，继续用旧模型：', e); T = null; return false; }
+    } catch (e) { console.warn('步兵素材加载失败：', e); T = TA = null; loading = null; return false; }
   })();
   return loading;
 }

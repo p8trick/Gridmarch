@@ -11,14 +11,6 @@ function cone(b,y0,yt,r,hex,seed){
  const rim=rr.map((v,i)=>[Math.cos(i*2*Math.PI/n+phase)*v,y0,Math.sin(i*2*Math.PI/n+phase)*v]);
  for(let i=0;i<n;i++){let j=(i+1)%n;b.tri(rim[i],[0,yt,0],rim[j],hex,.13);b.tri([0,y0,0],rim[i],rim[j],new THREE.Color(hex).multiplyScalar(.72),.04);}
 }
-export function createTreePine(variant=0,seed=1){
- const v=((variant%3)+3)%3,h=[1.2,1.5,1.8][v],b=builder(seed);
- rings(b,[[0,.14],[h*.80,.12]],8,P.trunk,seed);
- const layers=v===0?[[.50,.83,.33],[.71,1,.23]]:[[.47,.78,.38],[.63,.90,.29],[.79,1,.19]];
- layers.forEach(([lo,hi,r],i)=>cone(b,h*lo,h*hi,r,[0x36813c,0x40913e,0x4b9c43][i],seed+i*17));
- return b.done('tree_pine');
-}
-// Baked facet contrast is deliberately subtle on lit faces and stronger on backs.
 function rockTri(b,a,c,d){
  const u=new THREE.Vector3().fromArray(c).sub(new THREE.Vector3().fromArray(a));
  const v=new THREE.Vector3().fromArray(d).sub(new THREE.Vector3().fromArray(a));
@@ -26,15 +18,6 @@ function rockTri(b,a,c,d){
  const shade=.72+.28*Math.max(0,n.dot(sun));
  b.tri(a,c,d,new THREE.Color(P.rock).multiplyScalar(shade),.12);
 }
-export function createTreeBroad(variant=0,seed=1){
- const h=[1.2,1.5,1.8][variant%3],b=builder(seed);
- rings(b,[[0,.14],[h*.73,.105]],7,P.trunk,seed);
- rings(b,[[h*.47,.23],[h*.61,.43],[h*.82,.39],[h*.95,.23],[h,0]],7,0x548a45,seed+19);
- return b.done('tree_broad');
-}
-// A mountain REGION is a set of occupied grid coordinates, not a fused asset.
-// Each cell remains a separate <=2x2 mesh. A shared boundary-distance function
-// gives both sides of every internal edge exactly the same height.
 const MTN_H=.55;
 const MTN_GRID=[-1,-.85,-.65,-.45,0,.45,.65,.85,1];
 function mountainBoundary(cells){
@@ -86,8 +69,6 @@ function rect(b,x0,x1,z0,z1,y,c){b.tri([x0,y,z0],[x0,y,z1],[x1,y,z1],c,0);b.tri(
 export function createRoadStraight(){let b=builder(1);rect(b,-1,1,-.66,.66,.025,P.curb);rect(b,-1,1,-.56,.56,.03,P.road);for(let x=-.8;x<1;x+=.5)rect(b,x,x+.25,-.025,.025,.035,P.mark);return b.done('road_straight');}
 export const PARTS={
  ...BATCH1_PARTS,
- tree_pine:{create:createTreePine,variants:3,height:1.8,role:'prop'},
- tree_broad:{create:createTreeBroad,variants:3,height:1.8,role:'prop'},
  mtn_ledge:{create:createMtnLedge,variants:2,height:.7,role:'prop',standY:.55,standRadius:.45},
  road_straight:{create:createRoadStraight,variants:1,connect:['E','W'],role:'overlay'}
 };

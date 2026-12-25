@@ -1,4 +1,4 @@
-# 1.99 沙漠冒烟（旧沙丘 + Blender 装饰）：单批建立、沙丘高度、单位挤开点缀并归位、&glbb=0 退回旧沙漠。需先在 8099 起静态服务。
+# 1.99 沙漠冒烟（旧沙丘 + Blender 装饰）：单批建立、沙丘高度、单位挤开点缀并归位。需先在 8099 起静态服务。
 from playwright.sync_api import sync_playwright
 import base64
 URL = 'http://127.0.0.1:8099/index.html?go=battle&seed=1&debug=1&weather=off&idle=0'
@@ -13,6 +13,4 @@ with sync_playwright() as p:
       return {props:props.length,moved,back,y,img}}''')
     open('/tmp/ds_s.png', 'wb').write(base64.b64decode(r.pop('img').split(',')[1])); print(r)
     assert r['props'] > 0 and r['moved'] > .05 and r['back'] < .01
-    pg.goto(URL + '&glbb=0'); pg.wait_for_function('window.battle && window.battle.world', timeout=120000)
-    assert not pg.evaluate("()=>!!battle.world.scene.getObjectByName('desert_glb')")
     assert not errs, errs; b.close(); print('smoke-desertglb OK')

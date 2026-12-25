@@ -49,8 +49,8 @@ export function createGlbSwamp(cells, field, waterY, hash) {
         items.push({name, x: ox + x, y: name.includes('FallenLog') ? -.025 : 0, z: oz + z, yaw, s, reed: name.includes('Reed'), bend: 0, ax: 1, az: 0}); break;
       }
     }
-    // 浮叶：每格保底，2–3 丛；水面候选点从随机处起扫，彼此隔开 .42
-    const water = [], want = rnd(6) < .5 ? 2 : 3;
+    // 浮叶：约 25% 的格子没有，其余 1–2 丛；水面候选点从随机处起扫，彼此隔开 .42
+    const water = [], t6 = rnd(6), want = t6 < .25 ? 0 : t6 < .65 ? 1 : 2;
     for (let i = 0; i < 49; i++) { const x = (i % 7 - 3) * .25, z = (Math.floor(i / 7) - 3) * .25; if (field(ox + x, oz + z) < -.03) water.push([x, z, rnd(10 + i)]); }
     water.sort((a, b) => a[2] - b[2]);
     const put = [];

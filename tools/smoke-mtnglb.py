@@ -1,4 +1,4 @@
-# 1.96 Blender 山脉冒烟：实例批建立、步兵进出山格切换驻扎形态、站位高 0.6、&glbb=0 退回旧山。需先在 8099 起静态服务。
+# 1.96 Blender 山脉冒烟：实例批建立、步兵进出山格切换驻扎形态、站位高 0.6。需先在 8099 起静态服务。
 from playwright.sync_api import sync_playwright
 URL = 'http://127.0.0.1:8099/index.html?go=battle&seed=1&debug=1&weather=off&idle=0'
 with sync_playwright() as p:
@@ -14,6 +14,4 @@ with sync_playwright() as p:
     print(r)
     assert r['on'] == [r['before'][0] - 1, r['before'][1] + 1] and r['after'] == r['before'] and abs(r['y'] - .6) < .001
     pg.evaluate('()=>{battle.cam.cells=11; battle.cam.cellsGoal=11}'); pg.wait_for_timeout(5000); pg.screenshot(path='/tmp/mtn.png')
-    pg.goto(URL + '&glbb=0'); pg.wait_for_function('window.battle && window.battle.world', timeout=120000)
-    assert not pg.evaluate("()=>!!battle.world.mountain.getObjectByName('mountains_glb')")
     assert not errs, errs; b.close(); print('smoke-mtnglb OK')

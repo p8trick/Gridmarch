@@ -1,5 +1,5 @@
 # 1.81 新反坦克兵（Blender 蒙皮 glb）冒烟：需要 Playwright + 无头 Chromium，先 python3 -m http.server 8099 放后台。
-# ① 默认反坦克兵走新模型（kind=at），&glb=0 退回旧实例批；火箭筒在 WeaponSocket_R、步枪在 WeaponSocket_Back；3 档 LOD 同时切火箭筒 / 步枪。
+# ① 默认反坦克兵走新模型（kind=at）；火箭筒在 WeaponSocket_R、步枪在 WeaponSocket_Back；3 档 LOD 同时切火箭筒 / 步枪。
 # ② 弹尽 / 打步兵换枪：shoot({rifle:true}) → 枪到右手、筒竖着背到背包、动画换成步兵的 idle_aim / fire_stand；开火结束自动换回。
 # ③ 火箭筒开火（world.playAttack 'rocket'）：第 3 帧放出火箭弹（shellFx launched+1），落地爆炸（landed+1），攻击回调触发；被打死用 at_death_* 阵亡片段。
 # ④ 兵工厂 / 详细面板的特写是带蒙皮的新反坦克兵。
@@ -13,7 +13,6 @@ with sync_playwright() as p:
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
     ready = lambda: pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000)
     kinds = lambda: pg.evaluate('()=>window.battle.world.units.filter(u=>u.actors&&u.spec.type==="at").map(u=>u.actors[0].glb?"glb:"+u.actors[0].kind:"old")')
-    pg.goto(URL + '&glb=0'); ready(); k0 = kinds(); assert k0 and all(x == 'old' for x in k0), ('glb=0 应是旧模型', k0)
     pg.goto(URL); ready(); pg.wait_for_timeout(800); k1 = kinds()
     assert k1 and all(x == 'glb:at' for x in k1), ('默认反坦克兵应是新模型', k1)
     # ① 武器挂点 + LOD

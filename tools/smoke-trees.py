@@ -1,4 +1,4 @@
-"""1.93 新树木冒烟：实例批建立、单位进林时树被挤开 / 离开复原、&glbb=0 退回旧树。需先在 8099 起静态服务。"""
+"""1.93 新树木冒烟：实例批建立、单位进林时树被挤开 / 离开复原。需先在 8099 起静态服务。"""
 import asyncio
 from playwright.async_api import async_playwright
 URL = 'http://127.0.0.1:8099/index.html?go=battle&seed=1&debug=1&weather=off&idle=0'
@@ -24,8 +24,6 @@ async def main():
         print('moved', moved, 'back', back); assert moved > 0 and back < moved
         await pg.set_viewport_size({'width': 874, 'height': 402})
         await pg.evaluate("()=>{battle.cam.cells=11; battle.cam.cellsGoal=11}"); await pg.wait_for_timeout(6000); await pg.screenshot(path='/tmp/far.png')
-        await pg.goto(URL + '&glbb=0'); await pg.wait_for_function('window.battle && window.battle.world', timeout=60000)
-        assert await pg.evaluate("()=>battle.world.scene.children.filter(o=>o.name.startsWith('foliage_')).length") == 0
         assert not errs, errs
         await br.close(); print('smoke-trees OK')
 asyncio.run(main())

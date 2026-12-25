@@ -1,14 +1,12 @@
 import {createTank, createMLRSUnit} from '../game/units/tank-family.js';
 import {createArtillery} from '../art/units/artillery/artillery-performance.js';
-import {createInfantryBaseline} from '../art/units/infantry/infantry-performance.js';
-import {glbInfantryReady, glbATReady, createGlbInfantryPreview, createGlbATPreview} from '../game/units/infantry-glb-actors.js';
-import {createAntiTankBaseline} from '../art/units/infantry/anti-tank-performance.js';
+import {createGlbInfantryPreview, createGlbATPreview} from '../game/units/infantry-glb-actors.js';
 
 // 单位特写模型（0.62 从 arsenal.js 抽出来，兵工厂转台和战场详细面板的小窗共用同一份缓存）。
 // 预览用「原版 / 基线版」高精度模型，不是战场上的批量性能版。目前只有 6 个兵种有模型，其余（侦察车 / 运输车 / 火箭炮 / 防空炮 / 防空导弹）返回 null = 尚未建模。
 const MAKE = {
-  inf: team => { if (glbInfantryReady()) return createGlbInfantryPreview(team); const u = createInfantryBaseline(); u.setFaction(team); u.setPose('idle'); return u; },   // 1.73 起：新步兵模型（Blender）已加载就用它的 LOD0，否则退回旧的纯代码模型
-  mech: team => { if (glbATReady()) return createGlbATPreview(team); const u = createAntiTankBaseline(); u.setFaction(team); u.setPose('idle'); return u; },
+  inf: team => createGlbInfantryPreview(team),
+  mech: team => createGlbATPreview(team),
   tank: team => createTank('light', {faction: team}),
   mdtank: team => createTank('medium', {faction: team}),
   neotank: team => createTank('heavy', {faction: team}),

@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {MAT_WATER} from 'palette';
-import {COLORS as C,GeometryBuilder,clamp,hash,rgb,cactus,reedClump,deadTree,fallenLog,lilyPad,geometryStats} from './expansion-geometry.js';
+import {COLORS as C,GeometryBuilder,clamp,hash,rgb,geometryStats} from './expansion-geometry.js';
 
 export const EXPANSION_SPEC=Object.freeze({version:'V1.0 Final R3',tileSize:2,landY:0,swampWaterY:-.055,bottom:-.38,duneHeightCeiling:.70,reedHeightDefault:.80,reedHeightMin:.25,reedHeightMax:.90,forestTreeMin:1.2,desertVariants:['flat','cactus','dunes','mixed','low_dunes','double_dunes','ripples','varied'],swampVariants:['standard','muddy','reeds','deadwood']});
 const key=([x,z])=>x+','+z;
@@ -31,19 +31,6 @@ function finishTile(root,terrain,water,cell,type,variant){
  const tile=new T.Group();tile.name=type+'_'+variant;tile.position.set(cell[0]*2,0,cell[1]*2);tile.add(terrain.mesh());
  if(water?.positions.length){const m=water.mesh(MAT_WATER);m.castShadow=false;tile.add(m);}
  tile.userData={type,variant,cell:cell.slice(),bounds:[-1,1,-1,1],landY:0,waterY:type==='swamp'?EXPANSION_SPEC.swampWaterY:null};root.add(tile);return tile;
-}
-function decorateDesert(b,variant,cell,seed,sample){
- if(['flat','dunes','low_dunes','double_dunes','ripples'].includes(variant))return;
- const [cx,cz]=cell;
- if(['mixed','varied'].includes(variant)&&hash(cx,cz,seed+8)>(variant==='varied'?.32:.47))return;
- const candidates=[[.43,-.22],[-.43,.22],[.30,.42],[-.35,-.43]];
- const chosen=candidates.slice().sort((a,c)=>sample(cx*2+a[0],cz*2+a[1])-sample(cx*2+c[0],cz*2+c[1]));
- const [x,z]=chosen[0],y=sample(cx*2+x,cz*2+z),temp=new GeometryBuilder();cactus(temp,x,z,.88,hash(cx,cz,seed)*Math.PI*2);
- for(let i=1;i<temp.positions.length;i+=3)temp.positions[i]+=y;b.positions.push(...temp.positions);b.colors.push(...temp.colors);
- if(variant==='cactus'){
-  const sx=-x,sz=-z,h=sample(cx*2+sx,cz*2+sz),small=new GeometryBuilder();cactus(small,sx,sz,.38,1.2);
-  for(let i=1;i<small.positions.length;i+=3)small.positions[i]+=h;b.positions.push(...small.positions);b.colors.push(...small.colors);
- }
 }
 export function desertSampler(input,{variant='mixed',seed=7,heightScale=1}={}){
  if(!Number.isFinite(heightScale)||heightScale<.25||heightScale>1)throw Error('Dune heightScale must be between 0.25 and 1; R1 height is the ceiling');
@@ -82,7 +69,6 @@ export function createDesertRegion(input,{variant='mixed',seed=7,heightScale=1,c
     b.up(...tri,color,shade);
    }
   }
-  if(props&&!free.has(key(cell)))decorateDesert(b,variant,cell,seed,sample);
   if(cutaway)tileSides(b,cell,contextCells,bottom,C.sandDark,(x,z)=>sample(cx*2+x,cz*2+z));
   finishTile(root,b,null,cell,'desert',variant);
  }
@@ -119,40 +105,6 @@ function contourSurface(builder,polygon,kind,cx,cz,seed){
 }
 // 1.40 细节档：0 原样；1 = 水面格网 10、芦苇少 15% 且少一段；2 = 格网 8、芦苇少 40% 且只留 3 段（枯木 / 倒木 / 睡莲不变）
 const SWAMP_DETAIL=[{N:12,blades:1,sections:[0,1,2,3,4]},{N:10,blades:.85,sections:[0,1,3,4]},{N:8,blades:.6,sections:[0,2,4]}];
-function swampProps(b,water,cell,field,{variant,seed,reedHeight,detail=0}){
- const [cx,cz]=cell,at=(x,z)=>field(x+cx*2,z+cz*2);
- const candidates=[[-.61,-.58],[.56,-.58],[-.58,.58],[.56,.58],[0,-.72],[0,.72],[-.72,0],[.72,0]];
- const start=Math.floor(hash(cx,cz,seed+13)*4),ordered=Array.from({length:candidates.length},(_,i)=>candidates[(i+start)%candidates.length]);
- const dry=ordered.filter(([x,z])=>at(x,z)>.08);
- const primary=dry[0]||ordered.reduce((best,p)=>at(...p)>at(...best)?p:best,ordered[0]);
- const scale=variant==='reeds'?1.12:1.00,clumps=[];
- function fittedReeds(p,s,salt){
-  const t=hash(cx,cz,salt+101),heightFactor=t<.25?.48+t*.5:t<.67?.77+(t-.25)*.70:1.10+(t-.67)*1.20,widthFactor=.90+hash(cx,cz,salt+102)*.24,bladeCount=Math.max(6,Math.round((14+Math.floor(hash(cx,cz,salt+103)*9))*SWAMP_DETAIL[detail].blades));
-  const jitter=[p[0]+(hash(cx,cz,salt+104)-.5)*.13,p[1]+(hash(cx,cz,salt+105)-.5)*.13];if(Math.max(...jitter.map(Math.abs))<.80&&at(...jitter)>.07)p=jitter;
-  const temp=new GeometryBuilder();reedClump(temp,...p,s,salt,-.005,{heightFactor,widthFactor,bladeCount,phase:hash(cx,cz,salt+106)*Math.PI*2,sectionIdx:SWAMP_DETAIL[detail].sections});let fit=1;
-  for(let i=0;i<temp.positions.length;i+=3)for(const axis of [0,2]){const center=p[axis===0?0:1],v=temp.positions[i+axis]-center;if(v>0)fit=Math.min(fit,(.975-center)/v);else if(v<0)fit=Math.min(fit,(-.975-center)/v);}
-  for(let i=0;i<temp.positions.length;i+=3){temp.positions[i]=p[0]+(temp.positions[i]-p[0])*fit;temp.positions[i+2]=p[1]+(temp.positions[i+2]-p[1])*fit;}
-  let maxY=-Infinity;for(let i=1;i<temp.positions.length;i+=3)maxY=Math.max(maxY,temp.positions[i]);
-  const fraction=.40+.60*clamp((heightFactor-.48)/1.02),targetHeight=reedHeight*fraction*Math.min(1,s/1.12),scaleY=targetHeight/(maxY+.005);
-  for(let i=1;i<temp.positions.length;i+=3)temp.positions[i]=-.005+(temp.positions[i]+.005)*scaleY;
-  b.positions.push(...temp.positions);b.colors.push(...temp.colors);
-  clumps.push({x:p[0],z:p[1],heightFactor,widthFactor,bladeCount,height:targetHeight});
- }
- fittedReeds(primary,scale,Math.floor(hash(cx,cz,seed)*100000));
- if(variant==='reeds'||variant==='muddy'||hash(cx,cz,seed+4)>.48){
-  const second=dry.find(p=>Math.hypot(p[0]-primary[0],p[1]-primary[1])>.95);if(second)fittedReeds(second,.55+hash(cx,cz,seed+5)*.25,seed+cx*27+cz*91+203);
- }
- if(variant==='deadwood'){
-  const p=dry.find(p=>Math.hypot(p[0]-primary[0],p[1]-primary[1])>1.0);if(p)deadTree(b,...p,.85,hash(cx,cz,seed+11)*6.28);
-  if(hash(cx,cz,seed+6)>.30&&at(.13,.12)<-.04)fallenLog(b,.06,.14,.68,.50,EXPANSION_SPEC.swampWaterY);
- }
- const pads=[[-.35,-.12,.095],[.30,-.18,.085],[-.12,.33,.075],[.32,.28,.07]];
- for(let i=0;i<pads.length;i++){
-  const [x,z,r]=pads[i],xx=x+(hash(cx,cz,seed+i+31)-.5)*.14,zz=z+(hash(cx,cz,seed+i+37)-.5)*.14;
-  if(at(xx,zz)<-r*1.6)lilyPad(water,xx,zz,r*1.22,EXPANSION_SPEC.swampWaterY+.0025,i*1.3);
- }
- return clumps;
-}
 // propVariant(cell)：可选，按格返回 'standard' | 'reeds' | 'deadwood'，只改变该格的道具（芦苇多少 / 枯木），水洼形状不变
 export function createSwampRegion(input,{variant='standard',seed=7,reedHeight=EXPANSION_SPEC.reedHeightDefault,cutaway=false,bottom=EXPANSION_SPEC.bottom,contextCells=input,props=true,propVariant=null,detail=0}={}){
  if(!Number.isInteger(detail)||detail<0||detail>2)throw Error('Swamp detail must be 0, 1 or 2');
@@ -172,9 +124,8 @@ export function createSwampRegion(input,{variant='standard',seed=7,reedHeight=EX
    }
   }
   const pv=propVariant?propVariant(cell):variant;if(!['standard','reeds','deadwood','muddy'].includes(pv))throw Error('Unknown swamp prop variant');
-   const clumps=props?swampProps(b,water,cell,field,{variant:pv,seed,reedHeight,detail}):[];
   if(cutaway)tileSides(b,cell,contextCells,bottom,0x7a8134,()=>0);
-  finishTile(root,b,water,cell,'swamp',variant).userData.reedClumps=clumps;
+  finishTile(root,b,water,cell,'swamp',variant);
  }
  root.userData={type:'swamp',variant,cells,seed,reedHeight,detail,tileSize:2,landY:0,waterY:EXPANSION_SPEC.swampWaterY,cutaway,stats:geometryStats(root)};return root;
 }
