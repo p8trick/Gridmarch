@@ -34,7 +34,7 @@ export function makeGlbSwampProp(name) { const m = new THREE.Mesh(A.geo[name], A
 const pick = (list, r) => { let n = r * list.reduce((s, e) => s + e[1], 0); for (const e of list) if ((n -= e[1]) < 0) return e[0]; return list[0][0]; };
 // 岸上候选点：外圈两层各 16 向（角落、边缘）
 const SPOTS = [.9, .68].flatMap(r => Array.from({length: 16}, (_, i) => { const a = i * Math.PI / 8, m = Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))); return [Math.cos(a) / m * r, Math.sin(a) / m * r]; }));
-// 摆放：岸上道具只放干岸（field > .08）且避开格心；浮叶放浅水（-.14 < field < -.03）
+// 摆放：岸上道具只放干岸（field > .08）且避开格心；浮叶放水面（field < -.03）
 export function createGlbSwamp(cells, field, waterY, hash) {
   const items = [];
   for (const [cx, cz] of cells) {
@@ -49,10 +49,16 @@ export function createGlbSwamp(cells, field, waterY, hash) {
         items.push({name, x: ox + x, y: name.includes('FallenLog') ? -.025 : 0, z: oz + z, yaw, s, reed: name.includes('Reed'), bend: 0, ax: 1, az: 0}); break;
       }
     }
-    if (rnd(6) < .55) for (let i = 0; i < 24; i++) {
-      const x = (rnd(10 + i) - .5) * 1.2, z = (rnd(40 + i) - .5) * 1.2, f = field(ox + x, oz + z);
-      if (f <= -.14 || f >= -.03) continue;
-      items.push({name: pick(FLOAT, rnd(7)), x: ox + x, y: waterY + .002, z: oz + z, yaw: rnd(8) * Math.PI * 2, s: .75, reed: false}); break;
+    // 浮叶：每格保底，2–3 丛；水面候选点从随机处起扫，彼此隔开 .42
+    const water = [], want = rnd(6) < .5 ? 2 : 3;
+    for (let i = 0; i < 49; i++) { const x = (i % 7 - 3) * .25, z = (Math.floor(i / 7) - 3) * .25; if (field(ox + x, oz + z) < -.03) water.push([x, z, rnd(10 + i)]); }
+    water.sort((a, b) => a[2] - b[2]);
+    const put = [];
+    for (const [x, z] of water) {
+      if (put.length >= want) break;
+      if (put.some(p => Math.hypot(x - p[0], z - p[1]) < .42)) continue;
+      const k = put.push([x, z]);
+      items.push({name: k === 1 ? 'Swamp_Duckweed_Scatter' : pick(FLOAT, rnd(70 + k)), x: ox + x, y: waterY + .002 + k * .0004, z: oz + z, yaw: rnd(80 + k) * Math.PI * 2, s: .66 + rnd(90 + k) * .2, reed: false});
     }
   }
   if (!items.length) return null;

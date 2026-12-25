@@ -6,7 +6,7 @@ const URL_ = new URL('../../assets/desert/gridmarch_desert_pack.glb', import.met
 const D = 'Desert_';
 const PROPS = [['Cactus_Saguaro_Tall', 28], ['Cactus_Saguaro_Compact', 24], ['Cactus_Cluster', 22], ['Cactus_Prickly', 11], ['Rock_Mesa_A', 3], ['Rock_Slab_B', 3], ['Rock_Cairn_C', 3], ['Agave_Lush', 2], ['Scrub_Dry', 2], ['Deadwood_Log', 2]];
 const NAMES = PROPS.map(e => D + e[0]);
-export const PROP_RATE = .2;   // 有装饰的沙漠格占比（稀疏）
+export const PROP_RATE = .26;   // 每片沙漠里有装饰的格子占比（7 格 → 2 个），每片至少 1 个
 let A = null, loading = null;
 export const glbDesertReady = () => !!A;
 export function preloadGlbDesert() {
@@ -34,11 +34,24 @@ const pick = (list, r) => { let n = r * list.reduce((s, e) => s + e[1], 0); for 
 // height(x, z)：旧版沙丘的表面高度（desertSampler）。这里只摆装饰
 export function createGlbDesert(cells, hash, height) {
   const rnd = (x, z, k) => hash(x * 4.9 + z * 2.7 + k * 1.3, 8.3 + k * 3.9);
-  // 点缀：约 20% 的格子、放在格子外圈（三个候选点里取最低的，和旧版一样避开沙丘顶）
-  const props = [];
-  const order = [...cells].sort((a, b) => rnd(a[0], a[1], 5) - rnd(b[0], b[1], 5)).slice(0, Math.max(1, Math.round(cells.length * PROP_RATE)));
-  for (const [cx, cz] of order) {
-    const name = pick(PROPS, rnd(cx, cz, 6));
+  // 点缀按「连片」分配（含斜角相连）：每片保底 1 棵仙人掌；同片内挑彼此最远的格子，不扎堆；相邻两个不重样
+  const left = new Set(cells.map(c => c.join(','))), patches = [];
+  for (const c of cells) {
+    if (!left.delete(c.join(','))) continue;
+    const patch = [c];
+    for (const [x, z] of patch) for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (left.delete((x + dx) + ',' + (z + dz))) patch.push([x + dx, z + dz]);
+    patches.push(patch);
+  }
+  const props = [], cactus = PROPS.filter(e => e[0].startsWith('Cactus'));
+  const order = patches.flatMap(patch => {
+    const rest = [...patch].sort((a, b) => rnd(a[0], a[1], 5) - rnd(b[0], b[1], 5)), got = [rest.shift()];
+    const gap = c => Math.min(...got.map(g => Math.hypot(c[0] - g[0], c[1] - g[1])));
+    while (got.length < Math.round(patch.length * PROP_RATE)) got.push(rest.splice(rest.indexOf(rest.reduce((m, c) => gap(c) > gap(m) ? c : m)), 1)[0]);
+    return got.map((c, i) => [c, i === 0]);
+  });
+  let prev = '';
+  for (const [[cx, cz], first] of order) {
+    const name = pick((first ? cactus : PROPS).filter(e => D + e[0] !== prev), rnd(cx, cz, 6)); prev = name;
     const [x, z] = [0, 3, 5].map(k => { const a = Math.floor(rnd(cx, cz, 7) * 8 + k) * Math.PI / 4, m = Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))); return [cx * 2 + Math.cos(a) / m * .6, cz * 2 + Math.sin(a) / m * .6]; })
       .sort((p, q) => height(...p) - height(...q))[0];
     props.push({name, x, z, bx: x, bz: z, cx, cz, yaw: rnd(cx, cz, 8) * Math.PI * 2, s: .92 + rnd(cx, cz, 9) * .16});
