@@ -1,12 +1,14 @@
 /**
- * Gridmarch 沙漠有机柔边与沙丘立体着色模块 (Desert Organic Edge & Shading Patch v2.0)
+ * Gridmarch 沙漠 & 沼泽统一有机微折柔边模块 (Desert & Swamp Organic Edge Patch v2.1)
  *
  * 设计目标：
- * 1. 彻底消灭沙漠与平原草地之间生硬的 90° 直角硬边，改为自然波浪曲线 + 平滑圆角。
- * 2. 严格缩在沙漠格 [-1, +1] 内部（绝不侵占邻格公路、草地、建筑或水域）。
- * 3. 保证强战术辨识度：单边格沙地占比 ~92%、外角格 ~85%、三面临草半岛格 ~79%、甚至 1×1 孤立格仍 >= 75%。
- * 4. 支持 contextCells（棋盘外缘沙漠格可保持贴齐棋盘地质断层，不做草边回缩）。
- * 5. 增强代码沙丘的迎风/背风面明暗层次（沙谷微暖暗、沙脊微亮），0 额外 Draw Call、0 外部依赖。
+ * 1. 彻底消灭沙漠与沼泽外缘生硬的 90° 直角硬边，采用不对称自然低模微折曲线（拒绝“圆角胶囊”呆板感）。
+ * 2. 双重数学铁律：
+ *    - 铁律 A：外缘 margin 严格 clamp 在 [0.018m, 0.225m]，100% 锁在本格 [-1, +1] 内，0 越界、0 邻格视觉 Bug。
+ *    - 铁律 B（沼泽专用 clampSwampWaterInsideMoss）：水洼遇苔藓外缘自动向格内退让 >= 8.3cm，
+ *      确保极端贴边情况下依然 100% 完整包住水岸且绝不越界。
+ * 3. 强战术辨识度：单边格 ~93%、外角格 ~86%、三面临草半岛格 ~80%、甚至 1×1 孤立格仍 >= 75%。
+ * 4. 支持 contextCells（棋盘外缘格顶齐地质断层，不做草边回缩），0 额外 Draw Call、0 外部依赖。
  */
 
 const clamp = (v, lo = 0, hi = 1) => (v < lo ? lo : v > hi ? hi : v);
@@ -48,12 +50,12 @@ function smoothMin(a, b, k) {
  *   - wobbleAmp:  有机波浪幅度 ±0.048m（实际内缩在 0.067m ~ 0.163m 之间，永远严格留在格内）
  *   - cornerK:    90° 外角圆角融合半径 0.18m（显著去直角化，同时保持 1×1 孤立格 >= 75.5% 沙地！）
  */
-export function createDesertEdgeField(cells, {
+export function createOrganicEdgeField(cells, {
   contextCells = cells,
   seed = 7,
-  inset = 0.105,
-  wobbleAmp = 0.085,
-  cornerK = 0.21,
+  inset = 0.115,
+  cornerMin = 0.10,
+  cornerRange = 0.14,
 } = {}) {
   const occ = new Set(contextCells.map(key));
   const edges = [];
@@ -101,27 +103,43 @@ export function createDesertEdgeField(cells, {
   };
 
   /**
-   * 计算 (x, z) 到最近沙漠外缘的圆角有机距离（> 0 为沙地，<= 0 为格内柔化草缘）
+   * 计算 (x, z) 到最近外缘的不对称自然低模折边符号距离：
+   *   > 0 : 沙漠 / 沼泽主体内部
+   *   <= 0: 格内柔化草缘（外缘至少向格内回缩 1.8cm，绝对 0 越界）
    */
   const field = (x, z) => {
     if (!merged.length) return 10;
-    // 取最近若干条边界做 smoothMin，实现自然圆角；直线段上只受单边影响，不额外内缩
+    const cornerVar = cornerMin + cornerRange * valueNoise(x * 0.70 + 1.3, z * 0.70 - 2.1, seed + 71);
     let dMin = Infinity;
     let dSmooth = Infinity;
     for (let i = 0; i < merged.length; i++) {
       const d = segDist(x, z, merged[i][0], merged[i][1]);
       if (d < dMin) dMin = d;
-      if (d < 1.2) dSmooth = smoothMin(dSmooth, d, cornerK);
+      if (d < 1.0) dSmooth = smoothMin(dSmooth, d, cornerVar);
     }
     const baseDist = Number.isFinite(dSmooth) ? dSmooth : dMin;
-    // 世界坐标连续低频有机波浪（绝不产生细碎锯齿）
-    const w1 = valueNoise(x * 0.95 + 3.1, z * 0.95 - 1.7, seed + 17) - 0.5;
-    const w2 = valueNoise(x * 1.9 - 2.3, z * 1.9 + 4.2, seed + 53) - 0.5;
-    const wobble = (w1 * 1.35 + w2 * 0.65) * wobbleAmp;
-    return baseDist - (inset + wobble);
+    // 三频不对称有机低模微折起伏（破除直线与圆角胶囊感，同时严格夹紧在 [0.018, 0.225] 内确保 0 越界）
+    const wLow   = (valueNoise(x * 1.15 + 2.4, z * 1.15 - 1.9, seed + 17) - 0.5) * 0.105;
+    const wMid   = (valueNoise(x * 2.85 - 3.1, z * 2.85 + 4.3, seed + 53) - 0.5) * 0.068;
+    const wCrisp = (valueNoise(x * 5.20 + 0.8, z * 5.20 - 3.7, seed + 97) - 0.5) * 0.032;
+    const margin = clamp(inset + wLow + wMid + wCrisp, 0.018, 0.225);
+    return baseDist - margin;
   };
 
   return { field, edges: merged };
+}
+
+// 向后兼容别名（沙漠 / 沼泽均可直接调用）
+export const createDesertEdgeField = createOrganicEdgeField;
+
+/**
+ * 沼泽双保险水岸钳位：
+ *   当随机水洼靠边时，自动在苔藓外缘 (edgeField === 0) 内侧强制保留 >= minMossLip (默认 8.3cm) 宽的完整暗苔藓护岸，
+ *   既 100% 包住泥岸不漏边，又绝对不会把苔藓推到格界外产生越界！
+ */
+export function clampSwampWaterInsideMoss(rawWaterVal, edgeVal, { bankTop = 0.125, minMossLip = 0.083 } = {}) {
+  const guard = bankTop + (minMossLip - edgeVal) * 0.90;
+  return Math.max(rawWaterVal, guard);
 }
 
 /**

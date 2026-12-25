@@ -268,22 +268,26 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const dSeed = mapPreset.seed ?? 7;
   // 沙漠 'varied'：每格一座沙丘，高度从 30% / 50% / 70% / 95% 里随机、朝向和长度各不相同，约三分之一的格子有仙人掌；整体再压到 60%（最高约 0.40）
   const SAND = {variant: 'varied', heightScale: .6};
-  // 2.02 沙漠柔边：只在挨着草地的边收出草边；挨着水 / 公路 / 沼泽和棋盘外缘保持直边（算进 contextCells）
-  const straight = (x, z) => x < MAP.x[0] || x > MAP.x[1] || z < MAP.z[0] || z > MAP.z[1] || water.typeAt(x, z) !== 'land' || SWAMP_SET.has(x + ',' + z) || ROAD_NET.some(c => c[0] === x && c[1] === z);
-  const sandCtx = DESERT.concat(DESERT.flatMap(([x, z]) => [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]]).filter(([x, z]) => straight(x, z)));
+  // 2.03 沙漠 / 沼泽柔边：公路、彼此相邻处两侧都是草缘，一律走自然边；只有挨着水和棋盘外缘保持直边（算进 contextCells）
+  const straight = (x, z) => x < MAP.x[0] || x > MAP.x[1] || z < MAP.z[0] || z > MAP.z[1] || water.typeAt(x, z) !== 'land';
+  const near = cells => cells.flatMap(([x, z]) => [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]]);
+  const sandCtx = DESERT.concat(near(DESERT).filter(([x, z]) => straight(x, z)));
+  const swampCtx = SWAMP.concat(near(SWAMP).filter(([x, z]) => !SWAMP_SET.has(x + ',' + z) && straight(x, z)));
+  const swampOpts = {variant: 'standard', seed: dSeed, contextCells: swampCtx};
+  const swamp = SWAMP.length ? swampSampler(SWAMP, swampOpts) : null;
   const sandOpts = {...SAND, seed: dSeed, contextCells: sandCtx};
   const desert = DESERT.length ? desertSampler(DESERT, sandOpts) : null, dunes = desert?.sample || null;
-  if (desert) setSnowMask([...SAND_SET, ...SWAMP_SET], {cells: SAND_SET, field: desert.edgeField});   // 草边照常积雪
+  setSnowMask([...SAND_SET, ...SWAMP_SET], [desert && {cells: SAND_SET, field: desert.edgeField}, swamp && {cells: SWAMP_SET, field: swamp.edgeField}].filter(Boolean));   // 草边照常积雪
   const desertGlb = DESERT.length ? createGlbDesert(DESERT, hash2, dunes) : null;
   if (desertGlb) scene.add(desertGlb.mesh);
   const sand = DESERT.length ? createDesertRegion(DESERT, {...sandOpts, props: false, grassColorOf: boardGrass}) : null;
   const dry = new Map();   // 沼泽和公路 / 地面可能共用材质，必须复制一份再打「不积水」标记
   const dryMat = m => { let c = dry.get(m); if (!c) { c = m.clone(); for (const k of ['onBeforeCompile', 'customProgramCacheKey']) if (Object.prototype.hasOwnProperty.call(m, k)) c[k] = m[k]; c.userData.noPud = 1; dry.set(m, c); } return c; };
-  const marsh = SWAMP.length ? createSwampRegion(SWAMP, {variant: 'standard', seed: dSeed, props: false, detail: 2}) : null;
+  const marsh = SWAMP.length ? createSwampRegion(SWAMP, {...swampOpts, props: false, detail: 2, grassColorOf: boardGrass}) : null;
   marsh?.traverse(o => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map(dryMat) : dryMat(o.material); });   // 1.65 沼泽本来就是水，雨天不再叠积水
   if (sand) { sand.name = 'desert'; scene.add(sand); }
   if (marsh) { marsh.name = 'swamp'; scene.add(marsh); }
-  const swampGlb = SWAMP.length ? createGlbSwamp(SWAMP, swampSampler(SWAMP, {variant: 'standard', seed: dSeed}).field, EXPANSION_SPEC.swampWaterY, hash2) : null;
+  const swampGlb = SWAMP.length ? createGlbSwamp(SWAMP, swamp.field, EXPANSION_SPEC.swampWaterY, hash2) : null;
   if (swampGlb) scene.add(swampGlb.mesh);
   const sandH = dunes;
   // 沼泽站位：脚下是不透明的泥面，把单位往下放，沉进去的部分（靴子 / 履带下缘）就被地面遮住。每格深浅不同（0.02–0.09）；

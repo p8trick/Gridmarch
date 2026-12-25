@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {MAT_WATER} from 'palette';
-import {createDesertEdgeField,clipPolyByField} from './desert-organic-edge.js';
+import {createDesertEdgeField,createOrganicEdgeField,clipPolyByField,clampSwampWaterInsideMoss} from './desert-organic-edge.js';
 import {COLORS as C,GeometryBuilder,clamp,hash,rgb,geometryStats} from './expansion-geometry.js';
 
 export const EXPANSION_SPEC=Object.freeze({version:'V1.0 Final R3',tileSize:2,landY:0,swampWaterY:-.055,bottom:-.38,duneHeightCeiling:.70,reedHeightDefault:.80,reedHeightMin:.25,reedHeightMax:.90,forestTreeMin:1.2,desertVariants:['flat','cactus','dunes','mixed','low_dunes','double_dunes','ripples','varied'],swampVariants:['standard','muddy','reeds','deadwood']});
@@ -83,18 +83,19 @@ export function createDesertRegion(input,{variant='mixed',seed=7,heightScale=1,c
  root.userData={type:'desert',variant,cells,seed,heightScale,tileSize:2,landY:0,cutaway,stats:geometryStats(root)};return root;
 }
 function smoothMin(a,b,k){if(!Number.isFinite(a))return b;const h=clamp(.5+.5*(b-a)/k);return b*(1-h)+a*h-k*h*(1-h);}
-export function swampSampler(input,{variant='standard',seed=7}={}){
+export function swampSampler(input,{variant='standard',seed=7,contextCells=input,organicEdge=true}={}){
  const cells=cellsChecked(input),d=domain(cells),features=[];
  const rx=variant==='muddy'?.64:.91,rz=variant==='muddy'?.55:.77;
  for(const [x,z] of cells){
   features.push({x:x*2+(hash(x,z,seed)-.5)*.28,z:z*2+(hash(x,z,seed+1)-.5)*.25,rx:rx*(.94+hash(x,z,seed+3)*.10),rz});
   if(variant!=='muddy')for(const [dx,dz] of [[1,0],[0,1]])if(d.set.has(key([x+dx,z+dz])))features.push({x:x*2+dx,z:z*2+dz,rx:dx?.66:.34,rz:dz?.66:.34});
  }
+ const edge=organicEdge?createOrganicEdgeField(cells,{contextCells,seed:seed+13}):null;
  const field=(x,z)=>{
   let s=Infinity;for(const p of features){const distance=(Math.hypot((x-p.x)/p.rx,(z-p.z)/p.rz)-1)*Math.min(p.rx,p.rz);s=smoothMin(s,distance,.10);}
   s+=.065*Math.sin(x*6.7+z*3.6+seed)+.045*Math.cos(z*8.3-x*4.3+seed*.3);
-  return Math.max(s,.125-d.distance(x,z)*.86);
- };return {field,domain:d};
+  return edge?clampSwampWaterInsideMoss(s,edge.field(x,z)):Math.max(s,.125-d.distance(x,z)*.86);
+ };return {field,domain:d,edgeField:edge?.field||null};
 }
 function clip(poly,level,above){
  const out=[];for(let i=0;i<poly.length;i++){
@@ -114,11 +115,11 @@ function contourSurface(builder,polygon,kind,cx,cz,seed){
 // 1.40 细节档：0 原样；1 = 水面格网 10、芦苇少 15% 且少一段；2 = 格网 8、芦苇少 40% 且只留 3 段（枯木 / 倒木 / 睡莲不变）
 const SWAMP_DETAIL=[{N:12,blades:1,sections:[0,1,2,3,4]},{N:10,blades:.85,sections:[0,1,3,4]},{N:8,blades:.6,sections:[0,2,4]}];
 // propVariant(cell)：可选，按格返回 'standard' | 'reeds' | 'deadwood'，只改变该格的道具（芦苇多少 / 枯木），水洼形状不变
-export function createSwampRegion(input,{variant='standard',seed=7,reedHeight=EXPANSION_SPEC.reedHeightDefault,cutaway=false,bottom=EXPANSION_SPEC.bottom,contextCells=input,props=true,propVariant=null,detail=0}={}){
+export function createSwampRegion(input,{variant='standard',seed=7,reedHeight=EXPANSION_SPEC.reedHeightDefault,cutaway=false,bottom=EXPANSION_SPEC.bottom,contextCells=input,props=true,propVariant=null,detail=0,organicEdge=true,grassColorOf=null}={}){
  if(!Number.isInteger(detail)||detail<0||detail>2)throw Error('Swamp detail must be 0, 1 or 2');
  const cells=cellsChecked(input);if(!EXPANSION_SPEC.swampVariants.includes(variant))throw Error('Unknown swamp variant');
  if(!Number.isFinite(reedHeight)||reedHeight<EXPANSION_SPEC.reedHeightMin||reedHeight>EXPANSION_SPEC.reedHeightMax)throw Error('Reed height must be 0.25–0.90, below the smallest 1.2-high forest tree');
- const {field}=swampSampler(cells,{variant,seed}),root=new T.Group();root.name='swamp_region_r1';
+ const {field,edgeField}=swampSampler(cells,{variant,seed,contextCells,organicEdge}),root=new T.Group();root.name='swamp_region_r1';
  for(const cell of cells){
   const [cx,cz]=cell,b=new GeometryBuilder('swamp_banks_and_props'),water=new GeometryBuilder('swamp_shallow_water'),N=SWAMP_DETAIL[detail].N;
   const p=(i,j)=>{const x=-1+i*2/N,z=-1+j*2/N;return [x,0,z,field(x+cx*2,z+cz*2)];};
@@ -126,7 +127,13 @@ export function createSwampRegion(input,{variant='standard',seed=7,reedHeight=EX
    const a=p(i,j),c=p(i,j+1),d=p(i+1,j+1),e=p(i+1,j);
    const tris=(i+j+cx+cz)%2?[[a,c,e],[c,d,e]]:[[a,c,d],[a,d,e]];
    for(const tri of tris){
-    contourSurface(b,clip(tri,.125,true),'dry',cx,cz,seed);
+    const dry=clip(tri,.125,true);
+    if(!edgeField)contourSurface(b,dry,'dry',cx,cz,seed);
+    else if(dry.length>=3){   // 格内柔边：苔藓外缘线外铺本格草色
+     const tagged=dry.map(v=>[v[0],v[1],v[2],edgeField(v[0]+cx*2,v[2]+cz*2)]),out=clipPolyByField(tagged,0,false),grass=grassColorOf?grassColorOf(cx,cz):((cx+cz)&1)?0x8cc63f:0x7db836;
+     for(let k=1;k<out.length-1;k++)b.up(out[0],out[k],out[k+1],grass,1);
+     contourSurface(b,clipPolyByField(tagged,0,true),'dry',cx,cz,seed);
+    }
     contourSurface(b,clip(clip(tri,0,true),.125,false),'bank',cx,cz,seed);
     contourSurface(water,clip(tri,0,false),'water',cx,cz,seed);
    }
