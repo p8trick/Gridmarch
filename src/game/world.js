@@ -281,10 +281,11 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // 沼泽：每格水洼位置不同；道具按格随机（标准 55% / 芦苇丛 25% / 枯木 20%），芦苇高矮本来就是每丛随机
   const SAND = {variant: 'varied', heightScale: .6};
   const marshProp = ([cx, cz]) => { const t = hash2(cx * 3.7 + cz * 1.9, 5.3); return t < .55 ? 'standard' : t < .8 ? 'reeds' : 'deadwood'; };
-  const useGlbDesert = glbDesertReady() && DESERT.length > 0;   // 1.98 Blender 沙丘：底面改平沙
-  const desertGlb = useGlbDesert ? createGlbDesert(DESERT, hash2) : null;
+  const useGlbDesert = glbDesertReady() && DESERT.length > 0;   // 1.99 沙丘用旧版，Blender 素材只做装饰
+  const dunes = DESERT.length ? desertSampler(DESERT, {...SAND, seed: dSeed}).sample : null;
+  const desertGlb = useGlbDesert ? createGlbDesert(DESERT, hash2, dunes) : null;
   if (desertGlb) scene.add(desertGlb.mesh);
-  const sand = DESERT.length ? createDesertRegion(DESERT, useGlbDesert ? {variant: 'flat', props: false, seed: dSeed} : {...SAND, seed: dSeed}) : null;
+  const sand = DESERT.length ? createDesertRegion(DESERT, {...SAND, seed: dSeed, props: !useGlbDesert}) : null;
   const dry = new Map();   // 沼泽和公路 / 地面可能共用材质，必须复制一份再打「不积水」标记
   const dryMat = m => { let c = dry.get(m); if (!c) { c = m.clone(); for (const k of ['onBeforeCompile', 'customProgramCacheKey']) if (Object.prototype.hasOwnProperty.call(m, k)) c[k] = m[k]; c.userData.noPud = 1; dry.set(m, c); } return c; };
   const useGlbSwamp = glbSwampReady() && SWAMP.length > 0;   // 1.97 Blender 沼泽道具；地表固定用最省的 2 档
@@ -296,7 +297,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   if (marsh) { marsh.name = 'swamp'; scene.add(marsh); }
   const swampGlb = useGlbSwamp ? createGlbSwamp(SWAMP, swampSampler(SWAMP, {variant: 'standard', seed: dSeed}).field, EXPANSION_SPEC.swampWaterY, hash2) : null;
   if (swampGlb) scene.add(swampGlb.mesh);
-  const sandH = desertGlb ? desertGlb.height : DESERT.length ? desertSampler(DESERT, {...SAND, seed: dSeed}).sample : null;
+  const sandH = dunes;
   // 沼泽站位：脚下是不透明的泥面，把单位往下放，沉进去的部分（靴子 / 履带下缘）就被地面遮住。每格深浅不同（0.02–0.09）；
   // 单位带有 mireTurns（在沼泽里停了几个回合）时再每回合多沉 MIRE.perTurn，封顶（MIRE.capInf / capVeh）—— 规则引擎接入后由它维护这个数，离开沼泽清零
   const MIRE = {inf: [.38, .52], veh: [.08, .13], perTurn: .03, capInf: .56, capVeh: .2};   // 1.76：深度按「身高比例」算。步兵 38–52%（约胯部，每格深浅不同），战车 8–13%（轮子 / 履带陷进去一截，当作「这里掉血」的警示）；mireTurns 每回合再加 3%，封顶 步兵 56%（腰）/ 战车 20%

@@ -11,6 +11,7 @@ import {createTreePine, createTreeBroad} from '../art/terrain/forest/forest-orig
 import {createMountain} from '../art/terrain/mountain/terrain-mountain-performance.js';
 import {createBuildingDisplay, setBuildingAccent, createAirport, createDockyard} from '../art/terrain/buildings-performance.js';
 import {createDesertTile, createSwampTile} from '../art/terrain/desert-swamp/expansion-performance.js';
+import {desertSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {createRoadStraight} from '../art/terrain/terrain-nature.js';
 import {createGrassTuft, createMtnRock, createPebble, createBush} from '../art/terrain/terrain-batch1.js';
 import {createRiverBridgeRun} from '../art/terrain/bridges/bridge-performance.js';
@@ -115,7 +116,7 @@ function build(tid, owner) {
     case 'plain': topObj = grassTop(grass); [[-.55, -.4, 0], [.5, .45, 1], [.1, -.7, 0], [-.3, .6, 1]].forEach(([x, z, v], i) => { const t = tryMake(() => createGrassTuft(v, i + 1)); if (t) props.push(place(t, x, z, 0, 1.3)); }); { const b = tryMake(() => createBush(0, 2)); if (b) props.push(place(b, .55, -.45, 0, 1.1)); } break;
     case 'forest': { topObj = grassTop(0x4c8a2c); [[-.5, -.45], [.45, -.5], [-.1, .1], [.5, .45], [-.55, .5]].forEach(([x, z], i) => { const gl = glbTreesReady(), t = tryMake(() => gl ? makeGlbTree(['Tree_Spruce_Tall_A', 'Tree_Pine_Compact_A', 'Tree_Spruce_Tall_B', 'Tree_Spruce_Tall_A', 'Tree_Pine_Compact_A'][i]) : i % 2 ? createTreeBroad(i, i + 3) : createTreePine(i, i + 3)); if (t) props.push(place(t, x, z, 0, gl ? 1 : 1.15, i * 1.7)); }); break; }
     case 'mountain': topObj = grassTop(grass); { const m = tryMake(() => glbMountainsReady() ? makeGlbMountain('A') : createMountain('A', 1)); if (m) props.push(m); } break;
-    case 'desert': { const t = tryMake(() => createDesertTile({cell: [0, 0], variant: glbDesertReady() ? 'flat' : 'varied', heightScale: .6, seed: 3, props: !glbDesertReady()})); topObj = t || grassTop(0xe3cf8f); if (glbDesertReady()) [['Dune_Dome_D', 0, -.1, .95], ['Cactus_Saguaro_Tall', -.6, -.55, 1], ['Rock_Cairn_C', .6, .55, 1]].forEach(([n, x, z, s], i) => props.push(place(makeGlbDesertProp(n), x, z, 0, s, i * 1.9))); break; }
+    case 'desert': { const o = {variant: 'varied', heightScale: .6, seed: 3}, t = tryMake(() => createDesertTile({cell: [0, 0], ...o, props: !glbDesertReady()})); topObj = t || grassTop(0xe3cf8f); if (glbDesertReady()) { const h = desertSampler([[0, 0]], o).sample; props.push(place(makeGlbDesertProp('Cactus_Saguaro_Tall'), -.55, -.5, h(-.55, -.5) - .035, 1, 1.9)); } break; }
     case 'swamp': { const t = tryMake(() => createSwampTile({cell: [0, 0], variant: 'standard', seed: 3, propVariant: () => 'standard', props: !glbSwampReady()})); topObj = t || grassTop(0x5f7a3c); if (glbSwampReady()) [['Swamp_Reed_Cattail_A', -.55, -.55], ['Swamp_Reed_Compact_B', .62, -.5], ['Swamp_FallenLog_Snag', .1, .68]].forEach(([n, x, z], i) => props.push(place(makeGlbSwampProp(n), x, z, 0, 1, i * 2.1))); break; }
     case 'road': topObj = grassTop(grass); { const r = tryMake(() => createRoadStraight()); if (r) props.push(r); } break;
     case 'river': top = RIVER_TOP; topObj = riverTop(false); break;
