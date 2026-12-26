@@ -7,6 +7,7 @@ import {preloadGlbSwamp} from '../game/swamp-glb.js';
 import {preloadGlbDesert} from '../game/desert-glb.js';
 import {preloadGlbHq, setGlbHqEnabled} from '../game/hq-glb.js';
 import {preloadGlbDock} from '../game/dock-glb.js';
+import {preloadGlbAirport} from '../game/airport-glb.js';
 import {makeLevel1, TEST_ARMY} from '../game/levels/level1.js';
 import {TacticalCamera, CAMERA} from './camera.js';
 import {stageDebug, onLongPress} from './stage.js';
@@ -111,7 +112,7 @@ ld.attach(host).label(tr('loading.building'));
   // 2.01 起只有 Blender 模型、没有旧模型可退：等素材全部到齐；失败再试一次，仍失败就报错。建筑开关只管建筑（旧建筑代码还在）
   try { glbBldOn = localStorage.getItem('gridmarch.glbBld') !== '0'; } catch (e) {}
   if (/[?&]glbb=0\b/.test(location.search)) glbBldOn = false;
-  const loadAll = async () => (await Promise.all([preloadGlbInfantry(), preloadGlbHq(), preloadGlbTrees(), preloadGlbMountains(), preloadGlbSwamp(), preloadGlbDesert(), preloadGlbDock()])).every(Boolean);
+  const loadAll = async () => (await Promise.all([preloadGlbInfantry(), preloadGlbHq(), preloadGlbTrees(), preloadGlbMountains(), preloadGlbSwamp(), preloadGlbDesert(), preloadGlbDock(), preloadGlbAirport()])).every(Boolean);
   if (!await loadAll() && !await loadAll()) throw new Error('模型素材加载失败，请检查网络后重新打开');
   setGlbHqEnabled(glbBldOn); bldRender();
   const buildT0 = performance.now(); ld.to(92, lastBuildMs());
@@ -125,7 +126,10 @@ const army = resume ? !!resume.army : !!opts.army;
 let preset = makeLevel1(seed, {army: army ? TEST_ARMY : undefined});   // 0.86：默认没有起始单位；网址加 &units=1 给每方 4 个（冒烟测试用）
 let weatherOn = true; try { weatherOn = localStorage.getItem('gridmarch.weather') !== '0'; } catch (e) {}   // 1.80 菜单「天气」开关（下一局生效；存档的这一局用开局时定下的设置）
 { const q = /[?&]wx=(clear|rain|snow|random)/.exec(location.search); if (q) preset.weather = q[1] === 'random' ? {mode: 'random'} : {mode: 'fixed', kind: q[1]}; }   // 调试 / 冒烟：&wx=clear|rain|snow 整局锁死那种天气，&wx=random 强制随机
-if (resume && resume.game?.sig !== terrainSig(createGameFromPreset(preset, {weatherOn, seed}).game)) preset = Object.assign(makeLevel1(seed, {army: army ? TEST_ARMY : undefined, dock: false}), {weather: preset.weather});   // 2.04 之前的存档：按没有船坞的旧地图恢复
+if (resume) for (const old of [{airport: false}, {airport: false, dock: false}]) {   // 旧存档：2.04 没有机场，更早的连船坞也没有
+  if (resume.game?.sig === terrainSig(createGameFromPreset(preset, {weatherOn, seed}).game)) break;
+  preset = Object.assign(makeLevel1(seed, {army: army ? TEST_ARMY : undefined, ...old}), {weather: preset.weather});
+}
 const {game, specs, toEngine, toWorld} = createGameFromPreset(preset, {weatherOn, seed});   // 0.40：关卡 → 规则引擎（建筑归属、开局资金、起始部队）；目前只显示，还不能操作
 let resumed = false, resumeBad = false;
 if (resume) {
@@ -478,6 +482,7 @@ function handleTap(px, py) {
     if (eu && eu.owner === game.turn && !eu.moved && !eu.acted && game.winner === null) { pickUnit(eu); sfx.play('select', 'game'); }
     else if (game.terrain[ey][ex] === 'factory' && game.owners[ex + ',' + ey] === game.turn) { if (atUnitCap(game)) { toast(tr('toast.unitCap', {n: game.config.maxUnits})); sfx.play('deny', 'game'); } else { sfx.play('gear', 'game'); ars.open(c, game.turn === 0 ? 'blue' : 'red'); } }   // 0.98 兵工厂打开 = 齿轮机械声
     else if (game.terrain[ey][ex] === 'port' && !eu) { toast(tr('toast.dockSoon')); sfx.play('cell', 'game'); }   // 2.04 海军还没做
+    else if (game.terrain[ey][ex] === 'airport' && !eu) { toast(tr('toast.airSoon')); sfx.play('cell', 'game'); }   // 2.05 空军还没做
     else sfx.play(wasSel ? 'back' : 'cell', 'game');   // 0.88：满员不开生产界面，直接提示
   } else { if (sel) sfx.play('back', 'game'); clearSel(); }
   infoUpdate(); hud(); mark();

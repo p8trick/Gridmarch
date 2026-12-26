@@ -16,6 +16,7 @@ import {swampSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {EXPANSION_SPEC} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {glbHqReady, createGlbHq, layoutHqProps} from './hq-glb.js';
 import {glbDockReady, createGlbDock, placeGlbDock, DOCK_BEACON} from './dock-glb.js';
+import {glbAirportReady, createGlbAirport, AIRPORT_BEACON} from './airport-glb.js';
 import {PALETTE as P, MAT_TERRAIN, MAT_ACCENT} from 'palette';
 import {PRESETS, createWaterWorld, boardGrass, validateLayout, bridgeCellsOf} from './map-builder.js';
 import {createRiverBridgeRun, createSeaBridgeHead, createSeaBridgeModule, BRIDGE_SPEC, seaBridgeHeadHeight, getBridgeSurfaceY} from '../art/terrain/bridges/bridge-performance.js';
@@ -472,6 +473,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       if (!placement) throw Error('船坞放不下 @ ' + b.cell + '：' + (lastErr?.message || '') );
       const g = placement.anchors.ground; dockAnchor = {x: g.x ?? g[0], y: g.y ?? g[1], z: g.z ?? g[2]};
     }
+    else if (b.type === 'bld_airport' && glbAirportReady()) v = createGlbAirport(b.owner);   // 2.05 Blender 机场（随视角转向）
     else if (tr) { v = new THREE.Group(); v.name = b.type + '_display'; v.add(tr()); v.userData.transport = true; }
     else if ((b.type === 'bld_hq' || b.type === 'bld_factory' || b.type === 'bld_city_large' || b.type === 'bld_city_small') && glbHqReady()) {   // Blender 新建筑：总部 / 兵工厂 / 大小城市
       v = createGlbHq(b.owner, b.type.slice(4)); acc = v.userData.hqGlb.moving;
@@ -1275,6 +1277,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   for (const b of buildings) {
     if (b.type === 'bld_hq' && b.visual.userData.hqGlb) addBeacon(b, b.visual.userData.hqGlb.body, new THREE.Vector3(.606, 1.58, -.45));
     else if (b.type === 'bld_dockyard' && b.visual.userData.hqGlb) addBeacon(b, b.visual, new THREE.Vector3(...DOCK_BEACON));
+    else if (b.type === 'bld_airport' && b.visual.userData.hqGlb) addBeacon(b, b.visual, new THREE.Vector3(...AIRPORT_BEACON));
     else if (b.type === 'bld_factory') b.chimney = b.visual.getObjectByName('chimney_top') || null;
     else if (b.type === 'bld_city_small' || b.type === 'bld_city_large' || b.type === 'bld_hq') {
       const body = b.visual.getObjectByName('building'), win = body && body.userData.windows; if (!win || !win.length) continue;

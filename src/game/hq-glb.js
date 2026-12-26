@@ -83,6 +83,7 @@ export function createGlbHq(owner = 'neutral', kind = 'hq') {
 export function layoutHqProps(root, occupied, small) {
   const {kind, body, props, pontoon} = root.userData.hqGlb, k = KIND[kind];
   if (kind === 'dock') { pontoon.visible = occupied; return; }   // 船坞：有陆军进驻才挂浮台
+  if (kind === 'air') return;   // 机场：单位停在前半格空地，建筑不用让位
   const sz = occupied && !small && k.squash ? k.squash : 1, [bx, bz] = body.userData.home;
   body.scale.z = sz;
   body.position.set(bx, 0, bz - (occupied ? k.retreat || 0 : 0) + (k.back || 0) * (1 - sz));

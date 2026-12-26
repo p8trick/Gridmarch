@@ -185,6 +185,7 @@ export default {
   "pop.supply": "Supplied",
   "toast.noAmmo": "Out of ammo — needs resupply",
   "toast.dockSoon": "Dockyard: navy coming soon",
+  "toast.airSoon": "Airport: air force coming soon",
   "toast.saveFail": "Save failed (out of storage?)",
   "toast.disbanded": "Disbanded {name}",
   "toast.resumeBad": "The saved map has changed and cannot be continued; a new match was started",

@@ -22,7 +22,7 @@ export const LEVEL1 = {x: [-10, 9], z: [-6, 5]};
 export const START = {funds: 0, army: []};   // 0.86：开局不再送随机单位，全靠自己在兵工厂生产（免得到处找不到）
 export const TEST_ARMY = ['inf', 'inf', 'mech', 'tank'];   // 冒烟测试 / 调试用：网址加 &units=1 才会给每方这四个起始单位（以前的默认配置）
 
-function build(seed, attempt, army = START.army, dock = true) {
+function build(seed, attempt, army = START.army, dock = true, airport = true) {
   const rnd = mulberry32(seed * 7919 + attempt * 104729 + 13);
   const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1)), pick = arr => arr[Math.floor(rnd() * arr.length)];
   const [X0, X1] = LEVEL1.x, [Z0, Z1] = LEVEL1.z, board = rect(X0, X1, Z0, Z1);
@@ -260,13 +260,30 @@ function build(seed, attempt, army = START.army, dock = true) {
     const docks = pair ? [pair, [mir(pair[0]), pair[1]]] : W.length && E.length ? [W[0], E[0]] : [];
     for (const cell of docks) L.buildings.push({type: 'bld_dockyard', cell, owner: 'neutral', name: '船坞'});
   }
+  // ── 机场（2.05）：每张图东西各一座中立机场。挑空草地：优先挨公路、离自家总部约 4 格；两边都空就用镜像位置。实在没有空地才占树林（同样不用随机数）──
+  if (airport) {
+    const has = list => new Set(list.map(c => key(...c)));
+    const solid = has([...L.mountain, ...L.desert, ...L.swamp, ...L.buildings.map(b => b.cell), ...preset.start.units.map(u => u.c), ...(preset.river || []), ...preset.bridges.flatMap(b => b.cells), ...L.roads]), trees = has(L.forestExtra);
+    const cheb = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
+    const roadSet = has(L.roads), score = ([x, z]) => (N4.some(([a, b]) => roadSet.has(key(x + a, z + b))) ? 0 : 3) + Math.abs(cheb([x < 0 ? x : mir(x), z], WEST[0].cell) - 4);
+    const ok = (forestOk, [x, z]) => isLand(x, z) && !solid.has(key(x, z)) && (forestOk || !trees.has(key(x, z))) && !apron.has(key(x < 0 ? x : mir(x), z)) && cheb([x < 0 ? x : mir(x), z], WEST[0].cell) >= 3 && L.buildings.every(b => cheb(b.cell, [x, z]) >= 2);
+    for (const forestOk of [false, true]) {
+      const pool = east => board.filter(c => (east ? c[0] >= 0 : c[0] < 0) && ok(forestOk, c)).sort((a, b) => score(a) - score(b) || a[1] - b[1] || a[0] - b[0]);
+      const W = pool(false), E = pool(true), pair = W.find(c => score(c) <= 2 && ok(forestOk, [mir(c[0]), c[1]]));
+      const sites = pair ? [pair, [mir(pair[0]), pair[1]]] : W.length && E.length ? [W[0], E[0]] : [];
+      if (!sites.length) continue;
+      for (const cell of sites) L.buildings.push({type: 'bld_airport', cell, owner: 'neutral', name: '机场'});
+      L.forestExtra = L.forestExtra.filter(c => !sites.some(s => s[0] === c[0] && s[1] === c[1]));
+      break;
+    }
+  }
   validateLayout(preset);
   return preset;
 }
 
 // seed 相同则地图相同；个别 seed 随机结果不合格（放不下、堵路、太稀疏）会自动换一次随机再试
-export function makeLevel1(seed = 1, {army, dock} = {}) {   // army：起始单位清单（默认 START.army = 空；测试传 TEST_ARMY）
+export function makeLevel1(seed = 1, {army, dock, airport} = {}) {   // army：起始单位清单（默认 START.army = 空；测试传 TEST_ARMY）
   let err;
-  for (let attempt = 0; attempt < 40; attempt++) { try { return build(seed, attempt, army, dock); } catch (e) { err = e; } }
+  for (let attempt = 0; attempt < 40; attempt++) { try { return build(seed, attempt, army, dock, airport); } catch (e) { err = e; } }
   throw err;
 }
