@@ -1,4 +1,4 @@
-"""2.04 船坞冒烟：有海的种子放两座 Blender 船坞、泊位在水上、驻军挂浮台、换阵营贴图、点击弹「即将开放」。需先在 8099 起静态服务。"""
+"""2.04 船坞冒烟：有海的种子放两座 Blender 船坞、栈桥不外拉、驻军挂浮台、换阵营贴图、点击弹「即将开放」。需先在 8099 起静态服务。"""
 import asyncio
 from playwright.async_api import async_playwright
 URL = 'http://127.0.0.1:8099/index.html?go=battle&units=1&debug=1&weather=off&seed='
@@ -12,7 +12,7 @@ async def main():
             await pg.goto(URL + str(seed)); await pg.wait_for_function('window.battle && window.battle.world', timeout=90000)
             r = await pg.evaluate("""()=>battle.world.scene.children.filter(o=>o.name==='bld_dockyard_glb').map(o=>({cell:[Math.round(o.position.x/2),Math.round(o.position.z/2)],m:o.userData.dockMount}))""")
             print(seed, r); total += len(r)
-            assert len(r) in (0, 2) and all(d['m']['bad'] == 0 for d in r), r
+            assert len(r) in (0, 2) and all(d['m']['z'] <= .12 for d in r), r
             if r:
                 c = r[0]['cell']
                 s = await pg.evaluate("""c=>{const w=battle.world, o=w.scene.children.find(o=>o.name==='bld_dockyard_glb'&&Math.round(o.position.x/2)===c[0]&&Math.round(o.position.z/2)===c[1]), g=o.userData.hqGlb;

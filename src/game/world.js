@@ -1371,7 +1371,10 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
         if (!u.rev) { if (u.revNext === undefined) u.revNext = t + (ph % 4); if (t >= u.revNext) { u.rev = {t0: t, d: 1.3}; emitPuff(u, t); } }
         else { const pr = (t - u.rev.t0) / u.rev.d; if (pr >= 1) { u.rev = null; u.revNext = t + 3.5 + 4 * Math.abs(Math.sin(ph * 3 + t)); } else { const env = Math.sin(Math.PI * pr); amp += .012 * env; f += 3 * env; if (pr > .35 && !u.rev.puffed) { u.rev.puffed = true; emitPuff(u, t); } } }
         h.position.y = y0 + amp * (1 + Math.sin(t * f + ph)); h.rotation.z = .006 * Math.sin(t * 2.1 + ph * 1.3);
-        if (am) {   // 炮塔 / 炮管缓扫（坦克 / 侦察车 / 自行火炮）：回正到位后才开始，2 秒淡入
+        if (am && bldMap.has(u.cell[0] + ',' + u.cell[1])) {   // 2.09 驻在建筑里不缓扫（长炮管摆起来会插进墙）：正在扫的收回正前
+          if (u.scanning) { u.scanning = false; u.model.setAim(0, k === 'art' ? state.artElev : 0); }
+        }
+        else if (am) {   // 炮塔 / 炮管缓扫（坦克 / 侦察车 / 自行火炮）：回正到位后才开始，2 秒淡入
           const rest = k === 'art' ? state.artElev : 0;
           if (!u.scanning) { if (!u.aimLock && Math.abs(am.yaw) < .6 && Math.abs(am.el - rest) < .6) { u.scanning = true; u.scanT0 = t; } }
           else { const env = Math.min(1, (t - u.scanT0) / 2); u.model.setAim(env * (k === 'art' ? 8 : 15) * Math.sin(t * (k === 'art' ? .55 : .7) + ph), rest + env * (k === 'art' ? 2 * Math.sin(t * 1 + ph) : 0)); }
