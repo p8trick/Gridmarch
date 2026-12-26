@@ -19,6 +19,15 @@ async def main():
                   const a=g.pontoon.visible; w.addUnit({k:'inf',type:'inf',team:'red',c,face:0,id:'d1',name:'d1'}); const b=g.pontoon.visible; w.removeUnit('d1',false);
                   const m=g.mat.map.uuid; w.setBuildingOwner(c,'blue'); return [a,b,g.pontoon.visible,m!==g.mat.map.uuid]}""", c)
                 assert s == [False, True, False, True], s
+        await pg.goto(URL + '4'); await pg.wait_for_function('window.battle && window.battle.world', timeout=90000)
+        await pg.evaluate("""()=>{const w=battle.world;w.scene.children.filter(o=>o.name==='bld_dockyard_glb').forEach((o,i)=>w.addUnit({k:i?'tank':'inf',type:i?'heavy':'inf',team:'red',c:[Math.round((o.position.x)/2),Math.round(o.position.z/2)],face:0,id:'d'+i,name:'d'+i}))}""")
+        first = None
+        for a in [0, 1.57, 3.14, 4.71]:   # 转视角：驻军位置不能动，高度要在浮台上
+            await pg.evaluate('a=>battle.world.apply(a)', a)
+            pos = await pg.evaluate("()=>['d0','d1'].map(n=>{const h=battle.world.scene.getObjectByName(n);return [h.position.x,h.position.y,h.position.z,h.scale.x].map(v=>+v.toFixed(2))})")
+            first = first or pos
+            assert all(abs(p[i] - f[i]) < .02 for p, f in zip(pos, first) for i in (0, 2, 3)) and all(abs(p[1] - .09) < .06 for p in pos), (a, pos, first)
+        print('驻军', first)
         assert total, '六个种子都没放出船坞'
         assert not errs, errs
         await br.close(); print('smoke-dock OK')

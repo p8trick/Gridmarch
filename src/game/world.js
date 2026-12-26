@@ -15,7 +15,7 @@ import {createGlbDesert} from './desert-glb.js';
 import {swampSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {EXPANSION_SPEC} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {glbHqReady, createGlbHq, layoutHqProps} from './hq-glb.js';
-import {glbDockReady, createGlbDock, placeGlbDock, DOCK_BEACON} from './dock-glb.js';
+import {glbDockReady, createGlbDock, placeGlbDock, DOCK_BEACON, DOCK_UNIT_MAX} from './dock-glb.js';
 import {glbAirportReady, createGlbAirport, AIRPORT_BEACON} from './airport-glb.js';
 import {PALETTE as P, MAT_TERRAIN, MAT_ACCENT} from 'palette';
 import {PRESETS, createWaterWorld, boardGrass, validateLayout, bridgeCellsOf} from './map-builder.js';
@@ -348,6 +348,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   for (let cx = MAP.x[0]; cx <= MAP.x[1]; cx++) for (let cz = MAP.z[0]; cz <= MAP.z[1]; cz++) if (isCoast(cx, cz)) coastOffset(cx, cz);   // 0.84：海岸格站位建场景时一次算好（放到点击时算会卡）
   const WADE_DEPTH = .27;   // 涉水深度定稿：水面落在身高 27% 处（膝盖）；再深不好看
   const groundY = (cx, cz, u) => {
+    { const a = bldMap.get(cx + ',' + cz)?.dockAnchor; if (a) return a.y; }   // 2.06 船坞建在海岸格上：必须排在海岸涉水站位之前
     { const k = cx + ',' + cz; if (bridgeInfo.has(k)) return getBridgeSurfaceY(bridgeByCell.get(k), cx * 2, cz * 2) ?? bridgeInfo.get(k); }   // 桥面高度（必须最先判断：桥格底下是河，否则会被当成涉水而陷进水里）：静止时取格心处的实际桥面
     if (hills.has(cx + ',' + cz)) return mtnStand(cx + ',' + cz).y;
     if (sandH && SAND_SET.has(cx + ',' + cz)) return sandH(cx * 2, cz * 2);   // 沙漠：格心处的沙丘高度（每格不同）
@@ -480,6 +481,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       for (const p of acc) p.userData.cur = [...p.userData.home], p.userData.tgt = [...p.userData.home];
     }
     else { v = createBuildingDisplay(b.type); acc = getBuildingAccessories(v); for (const p of acc) p.userData.cur = [p.position.x, p.position.z], p.userData.tgt = [p.position.x, p.position.z]; }
+    if (dockAnchor) bldMap.get(b.cell[0] + ',' + b.cell[1]).dockAnchor = dockAnchor;   // 2.06 站位 / 高度查的是 bldMap，要挂上去（以前没挂，单位按普通建筑默认点站、还跟着视角转）
     if (!dockAnchor) v.position.set(b.cell[0] * 2, 0, b.cell[1] * 2);
     v.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(v);
     return {...b, visual: v, acc, dockAnchor, front0: tr || v.userData.hqGlb ? 0 : measureFront(v)};
@@ -559,6 +561,12 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
   function refreshBuildings() {
     syncMountains();   // 1.75：单位出生 / 开始走 / 到达 / 被消灭 / 撤销移动 都会走到这里，山格的驻扎顶面要同步切换（原来只在转相机 apply() 里同步，镜头不动时单位站在没切驻扎的自然山顶上，靴子埋进山里，转一下镜头才好）
+    for (const u of units) {   // 2.06 船坞上的车太长会插进塔楼：进驻期间临时缩小，离开即恢复
+      if (!u.normScale || u.dying) continue;
+      const bb = !u.path && bldMap.get(u.cell[0] + ',' + u.cell[1]);
+      const s = bb?.dockAnchor && !u.actors ? Math.min(u.normScale, DOCK_UNIT_MAX / u.msz.z) : u.normScale;
+      if (s !== u.baseScale) { u.baseScale = s; u.holder.scale.setScalar(s); u.fw = u.msz.x * s; u.fl = u.msz.z * s; }
+    }
     for (const b of buildings) {
       const ou = units.find(u => !u.path && u.cell[0] === b.cell[0] && u.cell[1] === b.cell[1]), occ = !!ou;
       const hq = b.visual.userData.hqGlb;
@@ -832,7 +840,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   function applyUnits() {
     for (const u of units) {
       u.baseScale = S * state.unitK * (u.spec.k === 'art' && !u.spec.type ? state.artK : 1) * (WHEEL_K[u.spec.type] || 1) * (state.sizeMode === 1 ? state.clsK[tkey(u)] : u.spec.k === 'tank' ? TANK_K[tkey(u)] || 1 : 1);
-      u.fw = u.msz.x * u.baseScale; u.fl = u.msz.z * u.baseScale;
+      u.normScale = u.baseScale; u.fw = u.msz.x * u.baseScale; u.fl = u.msz.z * u.baseScale;
       if (!u.path) { [u.x, u.z] = standPos(u.cell[0], u.cell[1]); }
       u.baseY = u.path ? u.curY : groundY(u.cell[0], u.cell[1], u);
       u.holder.scale.setScalar(u.baseScale);

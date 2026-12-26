@@ -11,6 +11,10 @@ const TEAM_TEX = {blue: 'arctic', red: 'crimson', green: 'jungle', yellow: 'dese
 export const DOCK_BEACON = [.74, 1.5, -.59];   // 港务塔楼红灯
 let A = null, loading = null;
 export const glbDockReady = () => !!A;
+// 2.06 驻军摆放。素材的码头前沿在模型 z = 0.205；整座往岸上挪 BACK 格，让站位点能留在本格内又不撞塔楼。
+const BACK = .3, QUAY_FRONT = .205, DECK_END = 1.75, DECK_W = 1.23;
+const STAND_Z = .75 + BACK;                 // 站位点（模型坐标）：离码头前沿 0.85
+export const DOCK_UNIT_MAX = 1.75;          // 进驻单位的最大长度（世界单位），超长的车临时缩小：重坦 ×0.85 左右
 
 const meshOf = (scene, name) => { let r = null; scene.getObjectByName(name)?.traverse(o => { if (!r && o.isMesh) r = o; }); return r; };
 export function preloadGlbDock() {
@@ -42,10 +46,10 @@ export function createGlbDock(owner = 'neutral') {
 // 放到海岸格上。seaDirs = 哪几个方向是海（0:+z 1:+x 2:-z 3:-x，按优先顺序）。任何情况都不抛错。返回陆军站位点（浮台面）。
 export function placeGlbDock(root, {cell, seaDirs, sampleTerrain, waterY}) {
   const berth = root.getObjectByName('berth_module');
-  root.position.set(cell[0] * 2, 0, cell[1] * 2);
   let best = null;
   for (const q of (seaDirs.length ? seaDirs : [0, 1, 2, 3])) {
-    root.rotation.y = q * Math.PI / 2;
+    const th = q * Math.PI / 2; root.rotation.y = th;
+    root.position.set(cell[0] * 2 - BACK * Math.sin(th), 0, cell[1] * 2 - BACK * Math.cos(th));
     for (let i = 0; i <= 18; i++) {
       berth.position.z = i * .05; root.updateMatrixWorld(true);
       const rep = inspectDockyardBasin(root, sampleTerrain, {waterY});
@@ -54,8 +58,13 @@ export function placeGlbDock(root, {cell, seaDirs, sampleTerrain, waterY}) {
     }
     if (!best.bad) break;
   }
-  root.rotation.y = best.q * Math.PI / 2; berth.position.z = best.z; root.updateMatrixWorld(true);
+  const th = best.q * Math.PI / 2; root.rotation.y = th; root.position.set(cell[0] * 2 - BACK * Math.sin(th), 0, cell[1] * 2 - BACK * Math.cos(th));
+  berth.position.z = best.z;
+  // 浮台铺满两条栈桥之间，从码头前沿一直铺到站位点外侧，甲板与码头齐平（素材甲板 y = 0.085）
+  const deck = root.getObjectByName('pontoon_module');
+  deck.scale.set(DECK_W / 1.04, 1, (DECK_END - QUAY_FRONT) / .76); deck.position.z = (DECK_END + QUAY_FRONT) / 2 - best.z;
+  root.updateMatrixWorld(true);
   root.userData.hqGlb.fixedYaw = root.rotation.y; root.userData.dockMount = best;
-  const g = berth.localToWorld(new THREE.Vector3(0, .1, .47));
+  const g = root.localToWorld(new THREE.Vector3(0, .087, STAND_Z));
   return {x: g.x, y: g.y, z: g.z};
 }
