@@ -8,6 +8,8 @@ const VER = '?v=' + (globalThis.GM_VERSION || 'dev');
 const TEAM_TEX = {blue: 'arctic', red: 'crimson', green: 'jungle', yellow: 'desert', neutral: 'neutral'};
 export const AIRPORT_BEACON = [-.64, 1.6, -.515];   // ATC 塔台红灯
 let A = null, loading = null;
+// 2.07 停机位：建筑整体后移 AIRPORT_BACK，单位站在格内偏前 AIRPORT_STAND_Z 处，长车不再插进机库
+export const AIRPORT_BACK = .25, AIRPORT_STAND_Z = .6;
 export const glbAirportReady = () => !!A;
 
 export function preloadGlbAirport() {

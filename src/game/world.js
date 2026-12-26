@@ -16,7 +16,7 @@ import {swampSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {EXPANSION_SPEC} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {glbHqReady, createGlbHq, layoutHqProps} from './hq-glb.js';
 import {glbDockReady, createGlbDock, placeGlbDock, DOCK_BEACON, DOCK_UNIT_MAX} from './dock-glb.js';
-import {glbAirportReady, createGlbAirport, AIRPORT_BEACON} from './airport-glb.js';
+import {glbAirportReady, createGlbAirport, AIRPORT_BEACON, AIRPORT_BACK, AIRPORT_STAND_Z} from './airport-glb.js';
 import {PALETTE as P, MAT_TERRAIN, MAT_ACCENT} from 'palette';
 import {PRESETS, createWaterWorld, boardGrass, validateLayout, bridgeCellsOf} from './map-builder.js';
 import {createRiverBridgeRun, createSeaBridgeHead, createSeaBridgeModule, BRIDGE_SPEC, seaBridgeHeadHeight, getBridgeSurfaceY} from '../art/terrain/bridges/bridge-performance.js';
@@ -474,7 +474,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       if (!placement) throw Error('船坞放不下 @ ' + b.cell + '：' + (lastErr?.message || '') );
       const g = placement.anchors.ground; dockAnchor = {x: g.x ?? g[0], y: g.y ?? g[1], z: g.z ?? g[2]};
     }
-    else if (b.type === 'bld_airport' && glbAirportReady()) v = createGlbAirport(b.owner);   // 2.05 Blender 机场（随视角转向）
+    else if (b.type === 'bld_airport' && glbAirportReady()) { v = createGlbAirport(b.owner); Object.assign(bldMap.get(b.cell[0] + ',' + b.cell[1]), {stand: [0, AIRPORT_STAND_Z], pad: true}); }   // 2.05 Blender 机场（随视角转向）
     else if (tr) { v = new THREE.Group(); v.name = b.type + '_display'; v.add(tr()); v.userData.transport = true; }
     else if ((b.type === 'bld_hq' || b.type === 'bld_factory' || b.type === 'bld_city_large' || b.type === 'bld_city_small') && glbHqReady()) {   // Blender 新建筑：总部 / 兵工厂 / 大小城市
       v = createGlbHq(b.owner, b.type.slice(4)); acc = v.userData.hqGlb.moving;
@@ -561,10 +561,10 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
   function refreshBuildings() {
     syncMountains();   // 1.75：单位出生 / 开始走 / 到达 / 被消灭 / 撤销移动 都会走到这里，山格的驻扎顶面要同步切换（原来只在转相机 apply() 里同步，镜头不动时单位站在没切驻扎的自然山顶上，靴子埋进山里，转一下镜头才好）
-    for (const u of units) {   // 2.06 船坞上的车太长会插进塔楼：进驻期间临时缩小，离开即恢复
+    for (const u of units) {   // 2.06 船坞 / 2.07 机场上的车太长会插进建筑：进驻期间临时缩小，离开即恢复
       if (!u.normScale || u.dying) continue;
       const bb = !u.path && bldMap.get(u.cell[0] + ',' + u.cell[1]);
-      const s = bb?.dockAnchor && !u.actors ? Math.min(u.normScale, DOCK_UNIT_MAX / u.msz.z) : u.normScale;
+      const s = (bb?.dockAnchor || bb?.pad) && !u.actors ? Math.min(u.normScale, DOCK_UNIT_MAX / u.msz.z) : u.normScale;
       if (s !== u.baseScale) { u.baseScale = s; u.holder.scale.setScalar(s); u.fw = u.msz.x * s; u.fl = u.msz.z * s; }
     }
     for (const b of buildings) {
@@ -573,6 +573,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       if (!hq) setBuildingAccent(b.visual, b.capMat || accentOf(b.owner));   // 0.77：占领中的建筑用渐变色的专属材质
       if (hq) {   // 新总部：整栋换阵营贴图；占领进度只看头顶条
         hq.setOwner(b.owner); b.visual.rotation.y = hq.fixedYaw ?? bTheta(b);
+        if (hq.kind === 'air') b.visual.position.set(b.cell[0] * 2 - AIRPORT_BACK * Math.sin(bTheta(b)), 0, b.cell[1] * 2 - AIRPORT_BACK * Math.cos(bTheta(b)));
         const was = hq.moving.map(p => [p.position.x, p.position.z]);
         layoutHqProps(b.visual, occ, state.annexPush && !!ou?.actors);
         hq.moving.forEach((p, i) => { const d = p.userData; d.tgt = [p.position.x, p.position.z]; d.cur = was[i]; if (p.visible) p.position.set(was[i][0], 0, was[i][1]); else d.cur = [...d.tgt]; });
