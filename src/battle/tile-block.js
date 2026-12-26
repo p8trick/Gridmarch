@@ -4,6 +4,7 @@ import {makeGlbMountain} from '../game/mountains-glb.js';
 import {makeGlbSwampProp} from '../game/swamp-glb.js';
 import {makeGlbDesertProp} from '../game/desert-glb.js';
 import {glbHqReady, createGlbHq} from '../game/hq-glb.js';
+import {glbDockReady, createGlbDock} from '../game/dock-glb.js';
 import {PALETTE as P, MAT_TERRAIN, MAT_ACCENT} from 'palette';
 import {boardGrass} from '../game/map-builder.js';
 import {createSeaRegion} from '../art/water/sea-board-components.js';
@@ -125,7 +126,8 @@ function build(tid, owner) {
       topObj = grassTop(0xb9b7a0);
       const v = tryMake(() => { if ((tid === 'hq' || tid === 'factory' || tid === 'city_large' || tid === 'city_small') && glbHqReady()) return createGlbHq(ownKey, tid); const b = createBuildingDisplay(BUILD[tid]); setBuildingAccent(b, accentOf(ownKey)); return b; }); if (v) props.push(v); break; }
     case 'airport': topObj = grassTop(0xb9b7a0); { const v = tryMake(() => createAirport()); if (v) props.push(v); } break;
-    case 'port': topObj = grassTop(0xb9b7a0); { const v = tryMake(() => createDockyard()); if (v) props.push(v); } break;
+    case 'port': topObj = grassTop(0xb9b7a0); { const v = tryMake(() => glbDockReady() ? createGlbDock(ownKey) : createDockyard()); if (v) props.push(v); }
+      if (glbDockReady()) { const w = new THREE.Mesh(new THREE.PlaneGeometry(1.22, .8).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({color: 0x2f8fd6, roughness: .4})); w.position.set(0, .006, .6); props.push(w); } break;
     default: topObj = grassTop(grass);
   }
   g.add(SIDE.default(top)); if (topObj) g.add(topObj); props.forEach(p => g.add(p));

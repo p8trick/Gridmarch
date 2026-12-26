@@ -280,7 +280,8 @@ export function validateLayout(preset) {
   const L = preset.layout, bad = [], plan = planWater(preset), at = (c) => plan.type.get(key(...c)) ?? 'outside';
   const owner = new Map(), claim = (cells, what, ok = ['land']) => { for (const c of cells) { const k = key(...c); if (owner.has(k) && owner.get(k) !== what) bad.push(`${what} 与 ${owner.get(k)} 重叠 @ ${c}`); else owner.set(k, what); if (!ok.includes(at(c))) bad.push(`${what} 在 ${at(c)} 上（应为 ${ok.join('/')}）@ ${c}`); } };
   const forest = [...L.forestExtra]; for (let x = L.forest.x[0]; x <= L.forest.x[1]; x++) for (let z = L.forest.z[0]; z <= L.forest.z[1]; z++) forest.push([x, z]);
-  claim(L.buildings.filter(b => b.type !== 'bld_dockyard').map(b => b.cell), '建筑'); claim(L.buildings.filter(b => b.type === 'bld_dockyard').map(b => b.cell), '建筑', ['shoal', 'cliff']);   // 船坞放在海岸格上，水池朝海 claim(forest, '树林'); claim(L.mountain, '山'); claim(L.roads, '道路'); claim(L.desert || [], '沙漠'); claim(L.swamp || [], '沼泽');
+  claim(L.buildings.filter(b => b.type !== 'bld_dockyard').map(b => b.cell), '建筑'); claim(L.buildings.filter(b => b.type === 'bld_dockyard').map(b => b.cell), '建筑', ['shoal', 'cliff']);   // 船坞放在海岸格上，水池朝海
+  claim(forest, '树林'); claim(L.mountain, '山'); claim(L.roads, '道路'); claim(L.desert || [], '沙漠'); claim(L.swamp || [], '沼泽');
   const bridge = new Set(bridgeCellsOf(preset).map(c => key(...c)));
   for (const b of preset.bridges || []) b.cells.forEach((c, i) => {   // 桥格下面必须是对的地形
     const t = at(c), ok = b.type === 'A' ? t === 'river' : (i === 0 || i === b.cells.length - 1) ? (t === 'shoal' || t === 'cliff') : t === 'sea';

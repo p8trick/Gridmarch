@@ -184,6 +184,7 @@ export default {
   "toast.unitCap": "已达到单位上限（{n}）",
   "toast.busy": "动画进行中，稍后再试",
   "toast.noAmmo": "弹药耗尽，需要补给",
+  "toast.dockSoon": "船坞：海军即将开放",
   "toast.saveFail": "存档失败（存储空间不足？）",
   "toast.disbanded": "已解散 {name}",
   "toast.resumeBad": "存档对应的地图已变化，无法继续，已开新局",

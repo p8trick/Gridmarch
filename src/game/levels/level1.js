@@ -22,7 +22,7 @@ export const LEVEL1 = {x: [-10, 9], z: [-6, 5]};
 export const START = {funds: 0, army: []};   // 0.86：开局不再送随机单位，全靠自己在兵工厂生产（免得到处找不到）
 export const TEST_ARMY = ['inf', 'inf', 'mech', 'tank'];   // 冒烟测试 / 调试用：网址加 &units=1 才会给每方这四个起始单位（以前的默认配置）
 
-function build(seed, attempt, army = START.army) {
+function build(seed, attempt, army = START.army, dock = true) {
   const rnd = mulberry32(seed * 7919 + attempt * 104729 + 13);
   const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1)), pick = arr => arr[Math.floor(rnd() * arr.length)];
   const [X0, X1] = LEVEL1.x, [Z0, Z1] = LEVEL1.z, board = rect(X0, X1, Z0, Z1);
@@ -250,13 +250,23 @@ function build(seed, attempt, army = START.army) {
   preset.weather = {mode: 'random'};   // 1.80 这一关的天气：随机（默认概率 晴 76 / 雨 16 / 雪 8，前 2 天晴，恶劣天气后一天晴）。冬季战场之类写 {mode: 'fixed', kind: 'snow'}；也可带 probs / firstClearDays / noConsecutive
   preset.stats = {lake: lakeKind, roads: L.roads.length, mountain: L.mountain.length, desert: L.desert.length, swamp: L.swamp.length, forest: L.forestExtra.length, river: (preset.river || []).length, bridges: preset.bridges.length, buildings: L.buildings.length};
   if (L.mountain.length < 8 || L.forestExtra.length < 14 || FW.desert.size < 4 || FW.swamp.size < 4 || FE.desert.size < 4 || FE.swamp.size < 4) throw Error('随机结果太稀疏，重试');
+  // ── 船坞（2.04）：有海才放，东西各一座中立船坞，挑离自家总部最近的直岸格（不用随机数，同一种子的其它地形和以前完全一样）──
+  if (dock && sea.size) {
+    const busy = new Set((bridgeB ? bridgeB.cells : []).flatMap(c => [c, ...N4.map(([a, b]) => [c[0] + a, c[1] + b])]).map(c => key(...c)));
+    const ok = (x, z) => { const t = plan.type.get(key(x, z)); return (t === 'shoal' || t === 'cliff') && plan.topo.recordAt(x, z).kind === 'straight' && !busy.has(key(x, z)) && !apron.has(key(x, z)) && !apron.has(key(mir(x), z)) && N4.some(([a, b]) => plan.type.get(key(x + a, z + b)) === 'sea'); };
+    const dist = ([x, z]) => Math.abs((x < 0 ? x : mir(x)) - WEST[0].cell[0]) + Math.abs(z - hz);
+    const pool = east => board.filter(([x, z]) => (east ? x >= 0 : x < 0) && ok(x, z)).sort((a, b) => dist(a) - dist(b) || a[1] - b[1] || a[0] - b[0]);
+    const W = pool(false), E = pool(true), pair = W.find(c => ok(mir(c[0]), c[1]));   // 两边对称的水域就用镜像位置
+    const docks = pair ? [pair, [mir(pair[0]), pair[1]]] : W.length && E.length ? [W[0], E[0]] : [];
+    for (const cell of docks) L.buildings.push({type: 'bld_dockyard', cell, owner: 'neutral', name: '船坞'});
+  }
   validateLayout(preset);
   return preset;
 }
 
 // seed 相同则地图相同；个别 seed 随机结果不合格（放不下、堵路、太稀疏）会自动换一次随机再试
-export function makeLevel1(seed = 1, {army} = {}) {   // army：起始单位清单（默认 START.army = 空；测试传 TEST_ARMY）
+export function makeLevel1(seed = 1, {army, dock} = {}) {   // army：起始单位清单（默认 START.army = 空；测试传 TEST_ARMY）
   let err;
-  for (let attempt = 0; attempt < 40; attempt++) { try { return build(seed, attempt, army); } catch (e) { err = e; } }
+  for (let attempt = 0; attempt < 40; attempt++) { try { return build(seed, attempt, army, dock); } catch (e) { err = e; } }
   throw err;
 }

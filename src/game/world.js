@@ -15,6 +15,7 @@ import {createGlbDesert} from './desert-glb.js';
 import {swampSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {EXPANSION_SPEC} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {glbHqReady, createGlbHq, layoutHqProps} from './hq-glb.js';
+import {glbDockReady, createGlbDock, placeGlbDock, DOCK_BEACON} from './dock-glb.js';
 import {PALETTE as P, MAT_TERRAIN, MAT_ACCENT} from 'palette';
 import {PRESETS, createWaterWorld, boardGrass, validateLayout, bridgeCellsOf} from './map-builder.js';
 import {createRiverBridgeRun, createSeaBridgeHead, createSeaBridgeModule, BRIDGE_SPEC, seaBridgeHeadHeight, getBridgeSurfaceY} from '../art/terrain/bridges/bridge-performance.js';
@@ -459,7 +460,12 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const buildings = BUILD_LIST.map(b => {
     const tr = TRANSPORT_MAKE[b.type];
     let v, acc = [], dockAnchor = null;
-    if (b.type === 'bld_dockyard') {   // 船坞 D1：贴着实际海岸地形安装（自动找能放下水池的朝向）；根对象直接放进场景，不能套在带平移的父级下
+    if (b.type === 'bld_dockyard' && glbDockReady()) {   // 2.04 Blender 船坞
+      v = createGlbDock(b.owner);
+      const seaDirs = [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([dx, dz], q) => water.typeAt(b.cell[0] + dx, b.cell[1] + dz) === 'sea' ? q : -1).filter(q => q >= 0);
+      dockAnchor = placeGlbDock(v, {cell: b.cell, seaDirs, sampleTerrain: createDockyardTerrainSampler(water.group), waterY: WATER_Y});
+    }
+    else if (b.type === 'bld_dockyard') {   // 船坞 D1：贴着实际海岸地形安装（自动找能放下水池的朝向）；根对象直接放进场景，不能套在带平移的父级下
       v = tr(); v.userData.transport = true; v.userData.dock = true;   // 注意：不能改根对象的 name，D1 用它识别是不是船坞
       let placement = null, lastErr = null; const sampler = createDockyardTerrainSampler(water.group);
       for (const q of (b.quarter !== undefined ? [b.quarter] : [0, 1, 2, 3])) { try { placement = mountDockyardOnTerrain(v, {cell: b.cell, quarter: q, landY: 0, waterY: WATER_Y, sampleTerrain: sampler, autoFit: true, maxBerthShift: .70, allowNeighborOverhang: true}); break; } catch (e) { lastErr = e; } }
@@ -556,7 +562,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       const hq = b.visual.userData.hqGlb;
       if (!hq) setBuildingAccent(b.visual, b.capMat || accentOf(b.owner));   // 0.77：占领中的建筑用渐变色的专属材质
       if (hq) {   // 新总部：整栋换阵营贴图；占领进度只看头顶条
-        hq.setOwner(b.owner); b.visual.rotation.y = bTheta(b);
+        hq.setOwner(b.owner); b.visual.rotation.y = hq.fixedYaw ?? bTheta(b);
         const was = hq.moving.map(p => [p.position.x, p.position.z]);
         layoutHqProps(b.visual, occ, state.annexPush && !!ou?.actors);
         hq.moving.forEach((p, i) => { const d = p.userData; d.tgt = [p.position.x, p.position.z]; d.cur = was[i]; if (p.visible) p.position.set(was[i][0], 0, was[i][1]); else d.cur = [...d.tgt]; });
@@ -1268,6 +1274,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
   for (const b of buildings) {
     if (b.type === 'bld_hq' && b.visual.userData.hqGlb) addBeacon(b, b.visual.userData.hqGlb.body, new THREE.Vector3(.606, 1.58, -.45));
+    else if (b.type === 'bld_dockyard' && b.visual.userData.hqGlb) addBeacon(b, b.visual, new THREE.Vector3(...DOCK_BEACON));
     else if (b.type === 'bld_factory') b.chimney = b.visual.getObjectByName('chimney_top') || null;
     else if (b.type === 'bld_city_small' || b.type === 'bld_city_large' || b.type === 'bld_hq') {
       const body = b.visual.getObjectByName('building'), win = body && body.userData.windows; if (!win || !win.length) continue;

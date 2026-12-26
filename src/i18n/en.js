@@ -184,6 +184,7 @@ export default {
   "toast.busy": "Animation in progress, try again shortly",
   "pop.supply": "Supplied",
   "toast.noAmmo": "Out of ammo — needs resupply",
+  "toast.dockSoon": "Dockyard: navy coming soon",
   "toast.saveFail": "Save failed (out of storage?)",
   "toast.disbanded": "Disbanded {name}",
   "toast.resumeBad": "The saved map has changed and cannot be continued; a new match was started",

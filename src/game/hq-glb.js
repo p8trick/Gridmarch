@@ -81,7 +81,8 @@ export function createGlbHq(owner = 'neutral', kind = 'hq') {
 }
 // 驻军时的摆放。small = 步兵（附件挤开或原地保留）；车辆 = 附件隐藏
 export function layoutHqProps(root, occupied, small) {
-  const {kind, body, props} = root.userData.hqGlb, k = KIND[kind];
+  const {kind, body, props, pontoon} = root.userData.hqGlb, k = KIND[kind];
+  if (kind === 'dock') { pontoon.visible = occupied; return; }   // 船坞：有陆军进驻才挂浮台
   const sz = occupied && !small && k.squash ? k.squash : 1, [bx, bz] = body.userData.home;
   body.scale.z = sz;
   body.position.set(bx, 0, bz - (occupied ? k.retreat || 0 : 0) + (k.back || 0) * (1 - sz));
