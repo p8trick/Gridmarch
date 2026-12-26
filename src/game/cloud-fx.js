@@ -246,19 +246,20 @@ export const weather = {
 
 // 1.78 积雪许可图：blocked 是不许积雪的格子（'x,z' 字符串集合：沙漠、沼泽）；换关卡时重建。图外一律允许。
 const SNOW_N = 66, SNOW_ORG = -33;
-// softs = [{cells, field}]：这些格里 field <= 0 的部分是草边，照常积雪（所以图按每格 8×8 像素存）
+// softs = [{cells, field}]：这些格里 field <= 0 的部分是草边，照常积雪（所以图按每格 32×32 像素存，单通道）。
+// 2.08：原来 8×8（每点 0.25）比草边（0.07–0.16）还粗，雪天沙漠 / 沼泽外缘露一圈绿；现在 1/16 一点，并让雪压过分界线 SNOW_LAP
 export function setSnowMask(blocked, softs = []) {
-  const K = 8, W = SNOW_N * K, d = new Uint8Array(W * W * 4).fill(255);
+  const K = 32, W = SNOW_N * K, d = new Uint8Array(W * W).fill(255), SNOW_LAP = .035;
   for (const k of blocked) {
     const [x, z] = k.split(',').map(Number), i = x - SNOW_ORG, j = z - SNOW_ORG;
     if (!(i >= 0 && j >= 0 && i < SNOW_N && j < SNOW_N)) continue;
     const soft = softs.find(q => q.field && q.cells.has(k));
     for (let b = 0; b < K; b++) for (let a = 0; a < K; a++) {
-      if (soft && soft.field(x * 2 - 1 + (a + .5) * 2 / K, z * 2 - 1 + (b + .5) * 2 / K) <= 0) continue;
-      const o = ((j * K + b) * W + i * K + a) * 4; d[o] = d[o + 1] = d[o + 2] = 0;
+      if (soft && soft.field(x * 2 - 1 + (a + .5) * 2 / K, z * 2 - 1 + (b + .5) * 2 / K) <= SNOW_LAP) continue;
+      d[(j * K + b) * W + i * K + a] = 0;
     }
   }
   if (CU.uSnowMask.value) CU.uSnowMask.value.dispose();
-  const t = new THREE.DataTexture(d, W, W, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true;
+  const t = new THREE.DataTexture(d, W, W, THREE.RedFormat); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true;
   CU.uSnowMask.value = t;
 }
