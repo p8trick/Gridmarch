@@ -14,7 +14,7 @@ export const glbDockReady = () => !!A;
 // 2.06 驻军摆放。素材的码头前沿在模型 z = 0.205；整座往岸上挪 BACK（不超过 0.12，背面才不越到邻格）。
 // 2.09：栈桥保持素材原形，浮台只铺到栈桥末端（以前铺得太长、难看）。
 const BACK = .1, QUAY_FRONT = .205, PIER_END = .956, DECK_W = 1.23;
-const STAND_Z = .8 + BACK;                  // 站位点（模型坐标）：格内偏海侧 0.8
+const STAND_Z = .6 + BACK;                  // 站位点（模型坐标）：浮台前后居中（浮台 0.205~1.056）
 export const DOCK_UNIT_MAX = 1.75;          // 进驻单位的最大长度（世界单位），超长的车临时缩小：重坦 ×0.85 左右
 
 const meshOf = (scene, name) => { let r = null; scene.getObjectByName(name)?.traverse(o => { if (!r && o.isMesh) r = o; }); return r; };

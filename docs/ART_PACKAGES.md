@@ -23,6 +23,8 @@
 | 装甲运输车 | `art/units/apc/`（`apc-performance.js` 入口） | V1.6.1（六轮、转向；`setDoors` 开门暂未接玩法） | 在用（1.16 起，经 `wheel-family.js` 适配） |
 | 多管火箭车 | `art/units/mlrs/`（`mlrs-performance.js` 入口；`mlrs-animation.js` 展开 / 连射状态机、`wheel-motion.js` 轮式运动） | V1.5.1（展开 / 八管连射；模型自带的小火箭在游戏里隐藏，改由 `shell-fx.js` 的炮弹飞向目标） | 在用（1.17 起，经 `wheel-family.js` `createMLRSUnit` 适配成自行火炮接口） |
 
+> 2.04 / 2.05 起第一关的船坞、机场用 Blender v2 素材（`assets/dockyard/`、`assets/airport/`），上表的旧建筑代码只作兜底。
+
 ## 已收到、尚未接入
 
 道路最终版 R2（现用 R1，R2 统一了标线节奏）。防空炮、防空导弹（陆军 11 种里仅剩这两个没建模）。
