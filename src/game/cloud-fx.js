@@ -139,6 +139,7 @@ const SNOWD = `if (uSnow.x > 0.0 && uSnowK > 0.0 && gmWater < .5) {
   vec3 swp = (uCloudCam * vec4(-vViewPosition, 1.0)).xyz;
   vec2 mk = (swp.xz - uSnowBox.xy) * uSnowBox.zw;
   float allow = (mk.x > 0.0 && mk.x < 1.0 && mk.y > 0.0 && mk.y < 1.0) ? texture2D(uSnowMask, mk).r : 1.0;
+  float aw = clamp(fwidth(allow), .02, .2); allow = smoothstep(.5 - aw, .5 + aw, allow);
   vec3 swn = normalize((uCloudCam * vec4(normal, 0.0)).xyz);
   vec3 al = diffuseColor.rgb;
   float mx = max(al.r, max(al.g, al.b)), mn = min(al.r, min(al.g, al.b)), sat = (mx - mn) / max(mx, .001), lum = dot(al, vec3(.2126, .7152, .0722));
@@ -148,10 +149,10 @@ const SNOWD = `if (uSnow.x > 0.0 && uSnowK > 0.0 && gmWater < .5) {
   float road = (1.0 - smoothstep(.07, .20, sat)) * (1.0 - smoothstep(.20, .40, lum)) * (1.0 - elev);
   float canopy = green * smoothstep(.30, .75, swp.y);
   float base = mix(SNOW_GROUND, SNOW_ROAD, road);
-  float cover = clamp(uSnow.x * (base + SNOW_ELEV * elev) + canopy * .5, 0.0, 1.0) * up * allow;
-  if (cover > .004) {
+  float cover = clamp(uSnow.x * (base + SNOW_ELEV * elev) + canopy * .5, 0.0, 1.0) * up;
+  if (cover > .004 && allow > .0) {
     float n = texture2D(uCloudTex, swp.xz / 10.0 + .13).r * .5 + texture2D(uCloudTex, swp.xz / mix(3.3, 1.25, canopy) + .41).g * .5;
-    float sn = smoothstep(1.0 - cover - .06, 1.0 - cover + .06, n * .85 + .15) * step(.004, cover);
+    float sn = smoothstep(1.0 - cover - .06, 1.0 - cover + .06, n * .85 + .15) * step(.004, cover) * allow;
     vec2 cc = swp.xz * .5 + .5, cf = fract(cc);
     float par = mod(floor(cc.x) + floor(cc.y), 2.0), edge = 1.0 - smoothstep(.0, .035, min(min(cf.x, 1.0 - cf.x), min(cf.y, 1.0 - cf.y)));
     vec3 snowCol = vec3(SNOW_ALB) * (1.0 - (1.0 - elev) * (SNOW_CHECK * par + SNOW_LINE * edge));   // 格子感：雪面棋盘明暗 + 细格线（只在地面，屋顶 / 树冠上不画）
@@ -249,17 +250,17 @@ const SNOW_N = 66, SNOW_ORG = -33;
 // softs = [{cells, field}]：这些格里 field <= 0 的部分是草边，照常积雪（所以图按每格 32×32 像素存，单通道）。
 // 2.08：原来 8×8（每点 0.25）比草边（0.07–0.16）还粗，雪天沙漠 / 沼泽外缘露一圈绿；现在 1/16 一点，并让雪压过分界线 SNOW_LAP
 export function setSnowMask(blocked, softs = []) {
-  const K = 32, W = SNOW_N * K, d = new Uint8Array(W * W).fill(255), SNOW_LAP = .035;
+  const K = 32, W = SNOW_N * K, d = new Uint8Array(W * W).fill(255), SNOW_LAP = .035, SPAN = .25;   // 2.12：草边格存「离分界线多远」（0.5 = 分界线），线性采样后边缘是平滑曲线
   for (const k of blocked) {
     const [x, z] = k.split(',').map(Number), i = x - SNOW_ORG, j = z - SNOW_ORG;
     if (!(i >= 0 && j >= 0 && i < SNOW_N && j < SNOW_N)) continue;
     const soft = softs.find(q => q.field && q.cells.has(k));
     for (let b = 0; b < K; b++) for (let a = 0; a < K; a++) {
-      if (soft && soft.field(x * 2 - 1 + (a + .5) * 2 / K, z * 2 - 1 + (b + .5) * 2 / K) <= SNOW_LAP) continue;
-      d[(j * K + b) * W + i * K + a] = 0;
+      const v = soft ? .5 + (SNOW_LAP - soft.field(x * 2 - 1 + (a + .5) * 2 / K, z * 2 - 1 + (b + .5) * 2 / K)) / SPAN : 0;
+      d[(j * K + b) * W + i * K + a] = Math.round(Math.max(0, Math.min(1, v)) * 255);
     }
   }
   if (CU.uSnowMask.value) CU.uSnowMask.value.dispose();
-  const t = new THREE.DataTexture(d, W, W, THREE.RedFormat); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true;
+  const t = new THREE.DataTexture(d, W, W, THREE.RedFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
   CU.uSnowMask.value = t;
 }

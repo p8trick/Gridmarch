@@ -748,46 +748,9 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     }
     return capFx.length > 0;
   }
-  // 2.11 炮口朝着建筑时车身沿建筑正面方向往外让一点（只挪画面，不改朝向和逻辑位置），少插进墙里。
-  const BACK_MAX = .35, BACK_LIMIT = .85;   // 最多让多少 / 车体中心离格心最远多少（再远车尾探出格子太多）
-  const barrelTip = u => {   // 模型最靠前的点（炮口 / 车头）：离车心多远、多高、偏左右多少（模型坐标）
-    if (u.tip) return u.tip;
-    const h = u.holder, keep = [h.position.clone(), h.rotation.clone(), h.scale.clone()], v = new THREE.Vector3(), pts = [];
-    h.position.set(0, 0, 0); h.rotation.set(0, 0, 0); h.scale.setScalar(1); h.updateMatrixWorld(true);
-    u.model.traverse(o => { const a = o.isMesh && o.geometry.attributes.position; if (a) for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld); if (v.z > u.lbox.max.z - .06) pts.push([v.x, v.y, v.z]); } });
-    h.position.copy(keep[0]); h.rotation.copy(keep[1]); h.scale.copy(keep[2]); h.updateMatrixWorld(true);
-    const avg = i => pts.reduce((t, q) => t + q[i], 0) / (pts.length || 1);
-    return (u.tip = pts.length ? {x: avg(0), y: avg(1), z: u.lbox.max.z} : {x: 0, y: u.lbox.max.y * .6, z: u.lbox.max.z});
-  };
-  const backRay = new THREE.Raycaster();
-  function backTarget(u) {
-    if (u.actors || u.path || u.dying) return [0, 0];
-    const b = buildings.find(o => o.cell[0] === u.cell[0] && o.cell[1] === u.cell[1]);
-    if (!b) return [0, 0];
-    const th = b.visual.userData.hqGlb ? (b.visual.userData.hqGlb.fixedYaw ?? bTheta(b)) : bTheta(b), nx = Math.sin(th), nz = Math.cos(th);   // 建筑正面方向
-    const aim = u.aimLock && u.model._aim ? u.model._aim.yaw * Math.PI / 180 : 0, dir = u.yaw + aim, dx = Math.sin(dir), dz = Math.cos(dir);
-    const k = u.baseScale, key = [b.cell, th.toFixed(2), dir.toFixed(2), k.toFixed(2), u.x.toFixed(2), u.z.toFixed(2)].join();
-    if (u.backKey === key) return u.backTgt;
-    u.backKey = key; u.backTgt = [0, 0];
-    const into = -(dx * nx + dz * nz);
-    if (into < .2) return u.backTgt;   // 炮口朝外 / 平行于墙：不用让
-    const tip = barrelTip(u), y = groundY(u.cell[0], u.cell[1], u) + tip.y * k, reach = tip.z * k;
-    b.visual.updateMatrixWorld(true);
-    let near = Infinity;
-    for (const side of [-.12, 0, .12]) {
-      const o = tip.x * k + side;
-      backRay.set(new THREE.Vector3(u.x + dz * o, y, u.z - dx * o), new THREE.Vector3(dx, 0, dz)); backRay.far = reach;
-      const hit = backRay.intersectObject(b.visual, true).find(h => { for (let q = h.object; q; q = q.parent) if (!q.visible) return false; return true; });
-      if (hit) near = Math.min(near, hit.distance);
-    }
-    if (near === Infinity) return u.backTgt;
-    const out = (u.x - b.cell[0] * 2) * nx + (u.z - b.cell[1] * 2) * nz;
-    const d = Math.max(0, Math.min((reach - near + .04) * into, BACK_MAX, BACK_LIMIT - out));
-    return (u.backTgt = [nx * d, nz * d]);
-  }
   function syncUnit(u) {
     const y = u.path ? u.curY : groundY(u.cell[0], u.cell[1], u);
-    u.holder.position.set(u.x + (u.bx || 0), y, u.z + (u.bz || 0)); u.holder.rotation.y = u.yaw;
+    u.holder.position.set(u.x, y, u.z); u.holder.rotation.y = u.yaw;
     const ry = !u.path && SWAMP_SET.has(u.cell[0] + ',' + u.cell[1]) ? 0 : y;   // 1.76：沼泽里单位陷得深，脚下的环 / 标记留在泥面上，不跟着沉
     u.ring.position.set(u.x, ry + .05, u.z);
     if (u.badge) u.badge.position.set(u.x, y + u.topOff + .45, u.z);
@@ -851,7 +814,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     const gx = u.path ? u.x : u.cell[0] * 2, gz = u.path ? u.z : u.cell[1] * 2, ox = u.x - gx, oz = u.z - gz;   // 本格中心（走动中跟着单位自己）
     cr = Math.min(cr, 1 - (ox * rx + oz * rz) - hh - pad);                 // 右边不越过本格右线
     cv = Math.max(cv, ((ox * cx + oz * cz) - 1) * se + hh + pad);           // 下边不越过本格前线
-    return [u.x + (u.bx || 0) + rx * cr, y + cv / ce, u.z + (u.bz || 0) + rz * cr];
+    return [u.x + rx * cr, y + cv / ce, u.z + rz * cr];
   }
   function syncHpBadge(u, y) {
     const n = u.hpN | 0;
@@ -1229,12 +1192,6 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       u.grayK += (u.grayT - u.grayK) * Math.min(1, dt * 14); if (Math.abs(u.grayK - u.grayT) < .01) u.grayK = u.grayT;
       if (u.grayMats) for (const m of u.grayMats) setMatGray(m, u.grayK);
       const a = u.actors && u.actors[0]; if (a && a.unit) a.unit.userData.gray = u.grayK; moving = true;
-    }
-    for (const u of units) {   // 2.11 让位缓动
-      const [tx, tz] = backTarget(u), ox = u.bx || 0, oz = u.bz || 0;
-      if (Math.abs(tx - ox) < 1e-4 && Math.abs(tz - oz) < 1e-4) continue;
-      const k = Math.min(1, dt * 8); u.bx = Math.abs(tx - ox) < .004 ? tx : ox + (tx - ox) * k; u.bz = Math.abs(tz - oz) < .004 ? tz : oz + (tz - oz) * k;
-      syncUnit(u); moving = true;
     }
     for (const u of units) if (u.model && u.model._aim && !u.aimLock && !u.atk && !u.dying && !u.scanning) {   // 1.21 开始移动后炮塔 / 炮管缓缓转回正前（坦克 / 自行火炮），不再保持开火时的朝向
       const am = u.model._aim, rest = u.spec.k === 'art' ? state.artElev : 0, sy = Math.max(-240 * dt, Math.min(240 * dt, -am.yaw)), se = Math.max(-120 * dt, Math.min(120 * dt, rest - am.el));
