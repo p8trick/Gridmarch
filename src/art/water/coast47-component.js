@@ -4,9 +4,9 @@ import {createCliffCoastRegion,clearCliffCoastCache} from './cliff-coast-c1.js';
 import {compactCoastMeshes,coastGeometryBytes,coastTriangleCount} from './coast-performance.js';
 import {MAT_TERRAIN} from 'palette';
 import {validateCoastCells} from './coast47-plan.js';
+import {emitCoastStrataRun} from '../board-strata.js';
 
 const key=c=>c.join(','),clamp=x=>Math.max(0,Math.min(1,x)),smooth=x=>{x=clamp(x);return x*x*(3-2*x);};
-const hash=(x,z,s)=>{let n=Math.imul(x,374761393)^Math.imul(z,668265263)^Math.imul(s,1442695041);n=Math.imul(n^(n>>>13),1274126177);return ((n^(n>>>16))>>>0)/4294967295;};
 export function createCoast47SourceTile(plan,x,z,neighbors=plan.cells){return createCliffCoastRegion([[x,z]],{profile:plan.profileForCell(x,z),profileForCell:plan.profileForCell,typeForCell:plan.typeForCell,neighbors,cutaway:false});}
 export function coast47EdgeSegments(group,x,z,dx,dz){
  const axis=dx?0:2,along=2-axis,value=(dx?x:z)*2+(dx||dz),out={land:[],water:[]},seen=new Set();
@@ -22,41 +22,75 @@ export function coast47EdgeSegments(group,x,z,dx,dz){
  for(const rows of Object.values(out))rows.sort((a,b)=>a[0][along]-b[0][along]||a[1][along]-b[1][along]);
  return out;
 }
-function perimeterCutaway(plan,cells,neighbors,bottom){
- if(!Number.isFinite(bottom)||bottom>=-.31)throw Error('MT2: bottom must be below water');
- const occupied=new Set(neighbors.map(key)),positions=[],colours=[],exposed=[],runs=[];
- const emit=(a,b,c,dx,dz)=>{
-  const u=b.map((v,k)=>v-a[k]),v=c.map((v,k)=>v-a[k]),nx=u[1]*v[2]-u[2]*v[1],ny=u[2]*v[0]-u[0]*v[2],nz=u[0]*v[1]-u[1]*v[0];
-  if(Math.hypot(nx,ny,nz)<1e-12)return;if(nx*dx+nz*dz<0)[b,c]=[c,b];for(const p of [a,b,c]){positions.push(...p.slice(0,3));colours.push(...p.slice(3,6));}
- };
- const bandColour=(v,top,name)=>{
-  const depth=top[1]-v[1],f=clamp(depth/(top[1]-bottom)),c=new T.Color().setRGB(...top.slice(3,6)),body=name==='water'?new T.Color(0x239ac8).lerp(new T.Color(0x0b4e8c),smooth(f)):new T.Color(0xb99460).lerp(new T.Color(0x796347),smooth(f));
-  body.multiplyScalar(.88+.22*hash(Math.round(v[0]*107+v[2]*173),Math.round(v[1]*157),plan.seed));c.lerp(body,1-Math.exp(-depth*(name==='water'?5:14)));return [...v,c.r,c.g,c.b];
- };
- try{for(const [x,z] of cells){
-  const sides=[[1,0],[-1,0],[0,1],[0,-1]].filter(([dx,dz])=>!occupied.has(key([x+dx,z+dz])));if(!sides.length)continue;
-  const part=createCoast47SourceTile(plan,x,z,neighbors);
-  for(const [dx,dz] of sides){
-   const along=dx?2:0;exposed.push({cx:x,cz:z,dx,dz});
-   for(const [name,segments] of Object.entries(coast47EdgeSegments(part,x,z,dx,dz))){
-    // A single edge may alternate water/land/water. Separate connected runs;
-    // never bridge the empty interval with a fictitious flat cutaway rim.
-    const groups=[];for(const s of segments){const last=groups.at(-1);if(!last||s[0][along]>last.hi+1e-6)groups.push({segments:[s],lo:s[0][along],hi:s[1][along]});else{last.segments.push(s);last.hi=Math.max(last.hi,s[1][along]);}}
-    for(const run of groups){
-     const {lo,hi}=run;if(hi-lo<1e-7)continue;runs.push({cx:x,cz:z,dx,dz,surface:name,lo,hi});
-     const top=run.segments.flatMap(s=>s.map(v=>({s:v[along],v}))),at=t=>{
-      const segment=run.segments.find(([a,b])=>t>=a[along]-1e-7&&t<=b[along]+1e-7)||run.segments.at(-1),[a,b]=segment,f=clamp((t-a[along])/(b[along]-a[along]));return a.map((v,k)=>v+(b[k]-v)*f);
-     },bands=[top],count=Math.max(2,Math.ceil((hi-lo)/.3));
-     for(const f of [.23,.60,1]){const row=[];for(let i=0;i<=count;i++){const t=lo+(hi-lo)*i/count,p=at(t),v=[p[0],p[1]+(bottom-p[1])*f,p[2]];row.push({s:t,v:bandColour(v,p,name)});}bands.push(row);}
-     for(let b=0;b<3;b++){const a=bands[b],c=bands[b+1];let i=0,j=0;while(i<a.length-1||j<c.length-1){if(j===c.length-1||i<a.length-1&&a[i+1].s<=c[j+1].s){emit(a[i].v,a[i+1].v,c[j].v,dx,dz);i++;}else{emit(a[i].v,c[j+1].v,c[j].v,dx,dz);j++;}}}
+function perimeterCutaway(plan, cells, neighbors, bottom) {
+  if (!Number.isFinite(bottom) || bottom >= -0.31) throw Error('MT2: bottom must be below water');
+  const occupied = new Set(neighbors.map(key)), positions = [], colours = [], exposed = [], runs = [];
+  try {
+    for (const [x, z] of cells) {
+      const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => !occupied.has(key([x + dx, z + dz])));
+      if (!sides.length) continue;
+      const part = createCoast47SourceTile(plan, x, z, neighbors);
+      for (const [dx, dz] of sides) {
+        const along = dx ? 2 : 0;
+        exposed.push({ cx: x, cz: z, dx, dz });
+        const segBySurface = coast47EdgeSegments(part, x, z, dx, dz);
+        // 先拆分 land / water 连续段，便于准确判断陆段两端是否紧贴水段
+        const grouped = {};
+        for (const [name, segments] of Object.entries(segBySurface)) {
+          const groups = [];
+          for (const s of segments) {
+            const last = groups.at(-1);
+            if (!last || s[0][along] > last.hi + 1e-6) groups.push({ segments: [s], lo: s[0][along], hi: s[1][along] });
+            else { last.segments.push(s); last.hi = Math.max(last.hi, s[1][along]); }
+          }
+          grouped[name] = groups;
+        }
+        const waterRuns = grouped.water || [];
+        const touchesWater = s => waterRuns.some(w => Math.abs(w.lo - s) < 0.02 || Math.abs(w.hi - s) < 0.02);
+
+        for (const [name, groups] of Object.entries(grouped)) {
+          for (const run of groups) {
+            const { lo, hi } = run;
+            if (hi - lo < 1e-7) continue;
+            runs.push({ cx: x, cz: z, dx, dz, surface: name, lo, hi });
+            // 构造去重且按 s 升序的顶边折线
+            const topChain = [];
+            for (const seg of run.segments) {
+              for (const v of seg) {
+                const s = v[along];
+                if (!topChain.length || Math.abs(s - topChain.at(-1).s) > 1e-7) {
+                  topChain.push({ s, v });
+                }
+              }
+            }
+            emitCoastStrataRun(positions, colours, {
+              topChain,
+              dx,
+              dz,
+              surface: name,
+              bottom,
+              touchWaterLo: name !== 'water' && touchesWater(lo),
+              touchWaterHi: name !== 'water' && touchesWater(hi),
+            });
+          }
+        }
+      }
+      part.traverse(m => { if (m.isMesh) m.geometry.dispose(); });
     }
-   }
+  } finally {
+    clearCliffCoastCache();
   }
-  part.traverse(m=>{if(m.isMesh)m.geometry.dispose();});
- }}finally{clearCliffCoastCache();}
- if(!positions.length)return null;
- const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(positions,3));g.setAttribute('color',new T.Float32BufferAttribute(colours,3));g.computeVertexNormals();
- const mesh=new T.Mesh(g,MAT_TERRAIN);mesh.name='board_cutaway';mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData={exposed,runs,bottom,internalWalls:0};return mesh;
+  if (!positions.length) return null;
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  g.setAttribute('color', new T.Float32BufferAttribute(colours, 3));
+  g.computeVertexNormals();
+  const mesh = new T.Mesh(g, MAT_TERRAIN);
+  mesh.name = 'board_cutaway';
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.userData = { exposed, runs, bottom, internalWalls: 0 };
+  return mesh;
 }
 
 export function createCoast47(plan,{cells=plan?.cells,neighbors=plan?.cells,edition='performance',cutaway=false,bottom=-.7}={}){

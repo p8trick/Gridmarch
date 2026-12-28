@@ -19,6 +19,7 @@ import {glbDockReady, createGlbDock, placeGlbDock, DOCK_BEACON, DOCK_UNIT_MAX} f
 import {glbAirportReady, createGlbAirport, AIRPORT_BEACON, AIRPORT_BACK, AIRPORT_STAND_Z} from './airport-glb.js';
 import {PALETTE as P, MAT_TERRAIN, MAT_ACCENT} from 'palette';
 import {PRESETS, createWaterWorld, boardGrass, validateLayout, bridgeCellsOf} from './map-builder.js';
+import {emitLandStrataCell} from '../art/board-strata.js';
 import {createRiverBridgeRun, createSeaBridgeHead, createSeaBridgeModule, BRIDGE_SPEC, seaBridgeHeadHeight, getBridgeSurfaceY} from '../art/terrain/bridges/bridge-performance.js';
 import {createDesertRegion, createSwampRegion} from '../art/terrain/desert-swamp/expansion-performance.js';
 import {desertSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
@@ -120,57 +121,22 @@ function makeBoard(sandbox, sampleH, floorTint, water) {
     quad([xa, 0, za], [xa, 0, zb], [xb, 0, zb], [xb, 0, za], gc, UP);
   }
   if (sandbox) {
-    const X0 = MAP.x[0] * 2 - 1, X1 = MAP.x[1] * 2 + 1, Z0 = MAP.z[0] * 2 - 1, Z1 = MAP.z[1] * 2 + 1, STEP = .5;
-    const LAND = [[-.12, 0x6fa83a], [-.55, 0x8b6b3e], [-.95, 0x7a5c34], [-1.3, 0x6e6a74], [BASE_Y, 0x5a5662]];
+    const X0 = MAP.x[0] * 2 - 1, X1 = MAP.x[1] * 2 + 1, Z0 = MAP.z[0] * 2 - 1, Z1 = MAP.z[1] * 2 + 1;
     const sides = [
-      {out: [-1, 0, 0], n: MAP.z, fix: X0, cells: cz => MAP.x[0] + ',' + cz, along: 'z', cellOf: cz => [MAP.x[0], cz]},
+      {out: [-1, 0, 0], n: MAP.z, fix: X0, along: 'z', cellOf: cz => [MAP.x[0], cz]},
       {out: [1, 0, 0], n: MAP.z, fix: X1, along: 'z', cellOf: cz => [MAP.x[1], cz]},
       {out: [0, 0, -1], n: MAP.x, fix: Z0, along: 'x', cellOf: cx => [cx, MAP.z[0]]},
       {out: [0, 0, 1], n: MAP.x, fix: Z1, along: 'x', cellOf: cx => [cx, MAP.z[1]]},
     ];
-    // —— 陆地侧壁：不规则地层（每层边界随位置起伏、厚度变化、层内色彩渐变、嵌石、壁面凹凸、草缘悬垂）——
-    const LB_COL = [0x6fa83a, 0x8b6b3e, 0xb59a66, 0x7a5c34, 0x6e6a74, 0x5a5662];   // 草缘 / 土1 / 砾石薄层 / 土2 / 岩1 / 岩2
-    const LB_ALT = [0x86b94a, 0x9f7d49, 0xcdb27a, 0x8f6d40, 0x857f8d, 0x6c6775];
-    const AMP = [0, .13, .1, .11, .17, .2, 0];
-    const altC = new THREE.Color();
-    const bounds = (u, h, sd) => {
-      const n = (f, k) => (fbm(u * f + sd * 17.3, k * 5.1 + sd * 3.7) - .5) * 2;
-      const b = [h, h - (.1 + .13 * fbm(u * 1.3 + sd * 9, 2.2)), -.5 + .2 * n(.55, 1)];
-      b.push(b[2] - (.06 + .07 * fbm(u * 2 + sd, 3.3)), -.98 + .22 * n(.5, 2), -1.3 + .18 * n(.6, 3), BASE_Y);
-      for (let i = 1; i < 6; i++) b[i] = Math.max(Math.min(b[i], b[i - 1] - .1), BASE_Y + (6 - i) * .08);
-      return b;
-    };
-    const landWall = (sd, si, c) => {
-      const P = (u, y, off) => sd.along === 'z' ? [sd.fix + sd.out[0] * off, y, u] : [u, y, sd.fix + sd.out[2] * off];
-      const V = (u, i, b) => { const off = i === 0 || i === 6 ? 0 : (fbm(u * 2.4 + i * 13.7 + si * 5, i * 3.1 + si * 2.9) - .5) * AMP[i] + (i === 1 ? .07 : 0); return P(u, b[i], off); };
-      const colorOf = (i, u, jit) => { c3.set(LB_COL[i]); altC.set(LB_ALT[i]); c3.lerp(altC, fbm(u * 1.8 + i * 7, i * 5.3 + si * 2)); return c3.multiplyScalar(1 + (hash2(u * 9.1 + i * 17 + jit, si * 3 + i) - .5) * .17).getHex(); };
-      const lo = c * 2 - 1, N = 8, STP = 2 / N;
-      let prev = null;
-      for (let j = 0; j <= N; j++) {
-        const u = lo + j * STP, pt = sd.along === 'z' ? [sd.fix - sd.out[0] * .02, u] : [u, sd.fix - sd.out[2] * .02];
-        const h = sampleH(...pt), b = bounds(u, h, si), cur = {u, b};
-        if (prev) for (let i = 0; i < 6; i++) {
-          const p0 = V(prev.u, i, prev.b), p1 = V(u, i, b), p2 = V(u, i + 1, b), p3 = V(prev.u, i + 1, prev.b), um = (prev.u + u) / 2;
-          tri(p0, p1, p2, colorOf(i, um, 0), sd.out); tri(p0, p2, p3, colorOf(i, um, 3.7), sd.out);
-        }
-        prev = cur;
-      }
-      // 嵌石：贴在土2/岩层里向外微凸的小石块
-      for (let k = 0; k < 2; k++) {
-        const key = si * 977 + c * 31 + k;
-        if (hash2(key, 1.3) < .35) continue;
-        const u = lo + .25 + hash2(key, 2.1) * 1.5, h = sampleH(...(sd.along === 'z' ? [sd.fix - sd.out[0] * .02, u] : [u, sd.fix - sd.out[2] * .02])), b = bounds(u, h, si);
-        const y = b[4] + (b[5] - b[4]) * (.15 + .7 * hash2(key, 3.7)) + (hash2(key, 4.4) < .5 ? (b[3] - b[4]) * .5 : 0), r = .12 + .15 * hash2(key, 5.5), e = .08 + .09 * hash2(key, 6.6);
-        const A = P(u - r, y - .3 * r, 0), B = P(u + r, y - .2 * r, 0), C = P(u + .1 * r, y + .9 * r, 0), D = P(u, y, e);
-        const rc = () => { c3.set(0x7d7883).multiplyScalar(.85 + .3 * hash2(key, 7.7 + Math.random() * 0)); return c3.getHex(); };
-        const base = rc(); tri(A, B, D, base, sd.out); tri(B, C, D, base, sd.out); tri(C, A, D, base, sd.out);
-      }
-    };
-    let seg = 0;
+    // —— 陆地侧壁：统一地质切面（art/board-strata.js，与海岸 / 海水切面共用地层高度）
+    const isPureWaterCell = (cx, cz) => { const t = water.typeAt(cx, cz); return t === 'sea' || t === 'river'; };
     for (let si = 0; si < sides.length; si++) { const sd = sides[si];
       for (let c = sd.n[0]; c <= sd.n[1]; c++) {
         const [cx, cz] = sd.cellOf(c);
-        if (water.typeAt(cx, cz) === 'land') landWall(sd, si, c);   // 水 / 海岸 / 河格的棋盘外缘由水域组件自己的切面负责
+        if (water.typeAt(cx, cz) !== 'land') continue;   // 水 / 海岸 / 河格的棋盘外缘由水域组件自己的切面负责
+        const k = cx + ',' + cz, biome = SAND_SET.has(k) ? 'desert' : SWAMP_SET.has(k) ? 'swamp' : 'grass';
+        emitLandStrataCell(pos, col, {sd, si, c, sampleH, biome, topColorHex: biome === 'grass' ? boardGrass(cx, cz) : null, bottom: BASE_Y,
+          touchWaterLo: c > sd.n[0] && isPureWaterCell(...sd.cellOf(c - 1)), touchWaterHi: c < sd.n[1] && isPureWaterCell(...sd.cellOf(c + 1))});
       }
     }
     // 0.62：去掉了原来比棋盘大一圈的底座（外扩 0.2 的台阶 + 深色裙边）——棋盘四周的地层侧壁 / 深海切面直接落到 BASE_Y，像沙盘切出来的一块
