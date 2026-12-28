@@ -658,7 +658,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       b.visual.traverse(o => {   // 建筑真正在画的网格（性能层把零件合并成了 2 块）：复制一份，染色 + 同一个裁剪面
         if (!o.isMesh || o.isInstancedMesh) return; for (let p = o; p; p = p.parent) if (!p.visible) return;
         const m = o.material.clone(); m.userData = {}; m.clippingPlanes = [plane]; m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2;
-        const g = new THREE.Mesh(o.geometry, m); g.matrixAutoUpdate = false; g.matrix.copy(o.matrixWorld); g.renderOrder = o.renderOrder; g.userData.base = o.material.color.clone(); scene.add(g); ghosts.push(g);
+        const g = new THREE.Mesh(o.geometry, m); g.matrixAutoUpdate = false; g.matrix.copy(o.matrixWorld); g.renderOrder = o.renderOrder; g.userData.base = o.material.color.clone(); g.userData.src = o; scene.add(g); ghosts.push(g);
       });
       v.wipe = {plane, ov, edge, ghosts};
     }
@@ -724,11 +724,19 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     capFx.push({b, v, o, t: 0, onDone, shock: null});
   }
   const easeOut = k => 1 - Math.pow(1 - k, 3);
+  function bounce(b, k, amp) {   // 建筑果冻弹跳：先拔高收窄、再压扁回弹，两次半后停；k = 0..1
+    const o = b.visual, s0 = o.userData.scale0 || (o.userData.scale0 = o.scale.clone());
+    const w = k <= 0 || k >= 1 ? 0 : amp * Math.sin(k * Math.PI * 5) * (1 - k);
+    o.scale.set(s0.x * (1 - w * .5), s0.y * (1 + w), s0.z * (1 - w * .5)); o.updateMatrixWorld(true);
+    for (const g of capVis.get(b)?.wipe?.ghosts || []) { g.matrix.copy(g.userData.src.matrixWorld); g.matrixWorldNeedsUpdate = true; }   // 染色覆盖层跟着一起弹
+  }
   function updateCaptureFx(dt) {
     const fin = [];
     for (const e of capFx) {
       e.t += dt; const {b, v, o} = e, pre = v.bar ? CAP_PRE : 0, k1 = Math.min(1, Math.max(0, (e.t - pre) / CAP_FILL)), f = o.f0 + (o.f1 - o.f0) * easeOut(k1), tEnd = pre + CAP_FILL;
       v.f = f; v.pulse = .5 + .5 * Math.sin(e.t * 22);
+      if (!o.done) bounce(b, (e.t - pre) / CAP_FILL, .07);   // 占领中：轻轻弹一下
+      else if (e.t >= tEnd) bounce(b, (e.t - tEnd) / CAP_DONE, .24);   // 占领成功：换色瞬间大弹跳
       if (v.bar) v.pop = e.t < pre ? 1 + (CAP_POP - 1) * easeOut(e.t / pre) : (o.done || e.t < tEnd) ? CAP_POP : CAP_POP - (CAP_POP - 1) * easeOut(Math.min(1, (e.t - tEnd) / CAP_POST));
       capTint(b, o.from, o.team, f);
       if (!o.done) { capRender(v); if (e.t >= tEnd + (v.bar ? CAP_POST : .2)) { v.pulse = 0; capRender(v); fin.push(e); } continue; }
@@ -741,7 +749,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       if (k2 >= 1) fin.push(e);
     }
     for (const e of fin) {
-      capFx.splice(capFx.indexOf(e), 1);
+      capFx.splice(capFx.indexOf(e), 1); bounce(e.b, 1, 0);
       if (e.shock) { scene.remove(e.shock); e.shock.geometry.dispose(); e.shock.material.dispose(); }
       if (e.o.done) capClear(e.b); refreshBuildings();
       if (e.onDone) e.onDone();
@@ -1066,7 +1074,12 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     return (best || []).map(c => vfW(fr, c[0], c[1]));
   }
   const rearDoor = fr => vfW(fr, 0, fr.rear - .4), rearInside = fr => vfW(fr, 0, fr.rear + (fr.front - fr.rear) * .2);
-  function walkPoints(u, pts, onDone, {onPoint, endCell} = {}) { u.walk = {pts, i: 0, onDone: onDone || null, onPoint: onPoint || null, endCell: endCell || null}; }
+  function walkPoints(u, pts, onDone, {onPoint, endCell, scale = 0} = {}) {   // scale：-1 = 走第一段时缩小（钻进车厢），1 = 走第一段时长大（从车厢出来）
+    u.walk = {pts, i: 0, onDone: onDone || null, onPoint: onPoint || null, endCell: endCell || null, scale, len0: Math.hypot(pts[0][0] - u.x, pts[0][1] - u.z) || 1};
+    if (scale < 0 && u.hpBadge) u.hpBadge.visible = false;
+    if (scale > 0) u.holder.scale.setScalar(u.baseScale * BOARD_MIN);
+  }
+  const BOARD_MIN = .2;   // 车门口 ↔ 车厢里：最小缩到原大的 20%
   // 1.23 步兵装载：走到车旁（cells = 路线，最后一格是运输车旁边那格，不进车格）→ 绕到车尾 → 车尾门张开 → 步兵走进车厢（缩小消失）→ 关门。anim=false 直接收进车里
   function loadInto(id, apcId, cells, {anim = true, onDone} = {}) {
     const u = unitById(id), a = unitById(apcId);
@@ -1076,7 +1089,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       const fr = vehFrame(a), D = rearDoor(fr), E = rearInside(fr);
       const wps = [...routeAround(fr, [u.x, u.z], D), D];
       walkPoints(u, wps, () => {
-        if (!openDoors(apcId, {hold: 'manual', onDone, onOpen: () => walkPoints(u, [E], () => { removeUnit(id, true); closeDoors(apcId); })})) { removeUnit(id, true); }
+        if (!openDoors(apcId, {hold: 'manual', onDone, onOpen: () => walkPoints(u, [E], () => { disposeUnit(u); closeDoors(apcId); }, {scale: -1})})) { removeUnit(id, false); }
       });
     };
     if (cells.length >= 2) moveAlong(u, cells, go); else go();
@@ -1088,7 +1101,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     const fr = vehFrame(a), D = rearDoor(fr), E = rearInside(fr), T = standPos(to[0], to[1]);
     openDoors(apcId, {hold: 'manual', onDone: () => { if (onDone) onDone(); }, onOpen: () => {
       const w = api.addUnit(spec); w.x = E[0]; w.z = E[1]; w.yaw = a.yaw + Math.PI; syncUnit(w);
-      walkPoints(w, [D, ...routeAround(fr, D, T), T], null, {onPoint: i => { if (i === 0) closeDoors(apcId); }, endCell: to});
+      walkPoints(w, [D, ...routeAround(fr, D, T), T], null, {onPoint: i => { if (i === 0) closeDoors(apcId); }, endCell: to, scale: 1});
     }});
   }
   function placeAt(u, cell) {   // 0.68：撤销移动时把单位瞬间放回原格（不播走位动画）
@@ -1211,7 +1224,11 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       const w = u.walk; moving = true;
       const gait = state.infGait, clip = u.actors[0].clip(gait), sc = u.baseScale, spd = gait === 'run' ? SPEED.inf : clip.speed * sc * 1.6, rate = Math.min(3, spd / (clip.speed * sc));
       for (const a of u.actors) { if (a.mode !== gait) a.setMode(gait); a.advance(dt, rate); }
-      const tg = w.pts[w.i], dx = tg[0] - u.x, dz = tg[1] - u.z, dist = Math.hypot(dx, dz), step = spd * dt;
+      const tg = w.pts[w.i], dx = tg[0] - u.x, dz = tg[1] - u.z, dist = Math.hypot(dx, dz), step = spd * dt * (w.scale && !w.i ? .7 : 1);
+      if (w.scale) {   // 进出车厢：按这一段走完的比例缩放（代替以前借用的阵亡动画）
+        const p = w.i ? 1 : Math.min(1, Math.max(0, 1 - Math.max(0, dist - step) / w.len0)), big = w.scale > 0 ? p : 1 - p;
+        u.holder.scale.setScalar(u.baseScale * (BOARD_MIN + (1 - BOARD_MIN) * big * (2 - big)));
+      }
       let dy = Math.atan2(dx, dz) - u.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); if (dist > 1e-4) u.yaw += Math.max(-10 * dt, Math.min(10 * dt, dy));
       if (dist <= step) {
         u.x = tg[0]; u.z = tg[1]; if (w.onPoint) w.onPoint(w.i); w.i++;

@@ -410,8 +410,8 @@ function doLoad() {
   const r = engineLoad(game, id); if (!r.ok) return;
   hideBar(); acting = null;
   const fin = () => { syncActed(); hud(); infoUpdate(); mark(); };
-  if (combatOn && world.openDoors(r.apcId, {onOpen: () => world.removeUnit(id, true), onDone: fin})) { syncActed(); mark(); }
-  else { world.removeUnit(id, false); fin(); }
+  world.loadInto(id, r.apcId, [world.unitById(id).cell], {anim: combatOn, onDone: fin});
+  syncActed(); mark();
 }
 function doUnload(cell) {
   const apc = acting, aid = apc.id, from = toWorld([apc.x, apc.y]), r = engineUnload(game, aid, cell[0], cell[1]); if (!r.ok) return;
