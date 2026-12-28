@@ -38,7 +38,7 @@ export const STAND_R = 0.8;           // 平地站位圈半径
 export const ART_K = 0.88;            // 自行火炮相对统一缩放的系数：车体长/宽与轻坦对齐（轻坦车体 3.63×2.45，火炮 4.07×2.81）
 export const CULL_R = 2.8;            // 单位级视锥剔除半径（备忘：阴影开时放宽到 2.8）
 export const ART_GAUGE = 1.95;          // 自行火炮左右履带中心距（模型自身单位，差速转向用；坦克的在 tank-family 的 TRACK_GAUGE）
-export const WHEEL_K = {scout: 1.1, apc: .82, mlrs: .85};   // 1.16 轮式车辆相对统一缩放的系数：侦察车比轻坦小一圈（车长 3.32 → 世界 1.56 格内），运输车车长 5.76 要缩到一格（2 单位）以内（→ 1.9）
+export const WHEEL_K = {scout: 1.1, apc: .71, mlrs: .85};   // 1.16 轮式车辆相对统一缩放的系数：侦察车比轻坦小一圈（车长 3.32 → 世界 1.56 格内），运输车车长 2.13 定为世界 1.75
 export const ART_ELEV = 50;           // 火炮默认仰角（原模型默认 30°，上限 65°）
 
 // 道路网：由相邻关系自动选件（直 / 弯 / T / 十字 / 终点）并旋转
@@ -78,7 +78,7 @@ const ACCENT_COL = {neutral: 0xc4c8cc, blue: 0x2368cb, red: 0xc4402f};
 const OWNER_NEXT = {neutral: 'blue', blue: 'red', red: 'neutral'};
 export const TREE_LABELS = ['树木:现状', '树木:挤开', '树木:透视'];
 export const SIZE_LABELS = ['尺寸:原始比例', '尺寸:战棋比例'];
-export const TANK_K = {light: .9, medium: .841, heavy: .807};   // 1.93 坦克车长（世界单位）：轻 1.65 / 中 1.85 / 重 2.05（一格 2.0）
+export const TANK_K = {light: .9, medium: .841, heavy: .787};   // 2.13 坦克车长（世界单位，含炮管）：轻 1.65 / 中 1.85 / 重 2.00（一格 2.0）
 export const CLS_DEFAULT = {inf: 1.3, light: 1.0, medium: .92, heavy: .8, art: 1.0, scout: 1.0, apc: 1.0, mlrs: 1.0};     // 战棋比例：各兵种独立缩放（不强求和坦克成比例）
 
 
