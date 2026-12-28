@@ -38,7 +38,7 @@ export const STAND_R = 0.8;           // 平地站位圈半径
 export const ART_K = 0.88;            // 自行火炮相对统一缩放的系数：车体长/宽与轻坦对齐（轻坦车体 3.63×2.45，火炮 4.07×2.81）
 export const CULL_R = 2.8;            // 单位级视锥剔除半径（备忘：阴影开时放宽到 2.8）
 export const ART_GAUGE = 1.95;          // 自行火炮左右履带中心距（模型自身单位，差速转向用；坦克的在 tank-family 的 TRACK_GAUGE）
-export const WHEEL_K = {scout: 1.1, apc: .71, mlrs: .85};   // 1.16 轮式车辆相对统一缩放的系数：侦察车比轻坦小一圈（车长 3.32 → 世界 1.56 格内），运输车车长 2.13 定为世界 1.75
+export const WHEEL_K = {scout: 1.1, mlrs: .85};   // 1.16 轮式车辆相对统一缩放的系数：侦察车比轻坦小一圈（车长 3.32 → 世界 1.56 格内），运输车是世界单位的 Blender 模型，不用系数
 export const ART_ELEV = 50;           // 火炮默认仰角（原模型默认 30°，上限 65°）
 
 // 道路网：由相邻关系自动选件（直 / 弯 / T / 十字 / 终点）并旋转
@@ -505,7 +505,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // 占一辆车一半以上的三角形），车身 / 炮塔 / 炮管仍用真模型投影——影子形状和近处一致，没有额外网格、不多一次绘制调用。
   let vehLod = 0;
   const applyVehShadow = u => {
-    if (!u.gear) return; const far = vehLod >= 1;
+    if (!u.gear) return; const far = vehLod >= 1; u.model.setLod?.(vehLod);
     setGearLevel(u.gear, vehLod);   // 1.43 行走部分（车轮 / 履带板 / 负重轮）远景简化：1 档 6 格网、2 档 4 格网（见 vehicle-lod.js）
     for (const g of u.gear) g.mesh.castShadow = !far;
   };
@@ -840,7 +840,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
   function applyUnits() {
     for (const u of units) {
-      u.baseScale = S * state.unitK * (u.spec.k === 'art' && !u.spec.type ? state.artK : 1) * (WHEEL_K[u.spec.type] || 1) * (state.sizeMode === 1 ? state.clsK[tkey(u)] : u.spec.k === 'tank' ? TANK_K[tkey(u)] || 1 : 1);
+      u.baseScale = u.model.userData?.worldSize ? state.unitK : S * state.unitK * (u.spec.k === 'art' && !u.spec.type ? state.artK : 1) * (WHEEL_K[u.spec.type] || 1) * (state.sizeMode === 1 ? state.clsK[tkey(u)] : u.spec.k === 'tank' ? TANK_K[tkey(u)] || 1 : 1);
       u.normScale = u.baseScale; u.fw = u.msz.x * u.baseScale; u.fl = u.msz.z * u.baseScale;
       if (!u.path) { [u.x, u.z] = standPos(u.cell[0], u.cell[1]); }
       u.baseY = u.path ? u.curY : groundY(u.cell[0], u.cell[1], u);
