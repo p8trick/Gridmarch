@@ -635,7 +635,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // 头顶条：动画时先「弹大」→ 在大尺寸下从旧进度灌到新进度 → 缩回常驻尺寸（不会小到看不清）；
   // 染色：一道裁剪面沿屏幕左→右推进（随镜头旋转），裁剪面以左的地板罩一层占领方颜色，建筑的可见网格复制一份染色后同样裁剪，边缘一条亮线扫过。
   const capVis = new Map(), capFx = [], CAP_R0 = .78, CAP_R1 = 1.0, _cc = new THREE.Color(), _cw = new THREE.Color(0xffffff);
-  const CAP_PRE = .22, CAP_FILL = .75, CAP_POST = .3, CAP_DONE = .7, CAP_POP = 2.0;   // 弹大 / 灌条 / 缩回 / 占满后的闪光 + 冲击波（秒）；弹大倍数
+  const CAP_PRE = .22, CAP_FILL = .75, CAP_POST = .3, CAP_DONE = 1.1, CAP_POP = 2.0;   // 弹大 / 灌条 / 缩回 / 占满后的闪光 + 冲击波（秒）；弹大倍数
   const capHas = k => state.capStyle === 'combo' ? (k === 'bar' || k === 'wipe') : state.capStyle === k;
   const hexCss = h => '#' + _cc.setHex(h).getHexString();
   const capB = cell => { const k = bldMap.get(cell[0] + ',' + cell[1]); return k && buildings.find(x => x.cell[0] === k.cell[0] && x.cell[1] === k.cell[1]); };
@@ -724,11 +724,22 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     capFx.push({b, v, o, t: 0, onDone, shock: null});
   }
   const easeOut = k => 1 - Math.pow(1 - k, 3);
-  function bounce(b, k, amp) {   // 建筑果冻弹跳：先拔高收窄、再压扁回弹，两次半后停；k = 0..1
-    const o = b.visual, s0 = o.userData.scale0 || (o.userData.scale0 = o.scale.clone());
+  // 建筑缩放 / 离地：xz、y = 相对原大小的倍数，lift = 抬高（世界单位）
+  function pose(b, xz, y, lift = 0) {
+    const o = b.visual, d = o.userData, s0 = d.scale0 || (d.scale0 = o.scale.clone()), y0 = d.y0 ?? (d.y0 = o.position.y);
+    o.scale.set(s0.x * xz, s0.y * y, s0.z * xz); o.position.y = y0 + lift; o.updateMatrixWorld(true);
+    for (const g of capVis.get(b)?.wipe?.ghosts || []) { g.matrix.copy(g.userData.src.matrixWorld); g.matrixWorldNeedsUpdate = true; }   // 染色覆盖层跟着一起动
+  }
+  function bounce(b, k, amp) {   // 占领中的轻弹：k = 0..1
     const w = k <= 0 || k >= 1 ? 0 : amp * Math.sin(k * Math.PI * 5) * (1 - k);
-    o.scale.set(s0.x * (1 - w * .5), s0.y * (1 + w), s0.z * (1 - w * .5)); o.updateMatrixWorld(true);
-    for (const g of capVis.get(b)?.wipe?.ghosts || []) { g.matrix.copy(g.userData.src.matrixWorld); g.matrixWorldNeedsUpdate = true; }   // 染色覆盖层跟着一起弹
+    pose(b, 1 - w * .5, 1 + w);
+  }
+  // 占领成功：关键帧 [k, xz, y, 抬高]
+  const CELEBRATE = [[0, 1, 1, 0], [.14, 1.3, .6, 0], [.36, 1.3, 1.6, .9], [.52, 1.4, 1.35, .5], [.63, 1.5, .65, 0], [.75, .95, 1.3, .15], [.86, 1.12, .88, 0], [.94, .97, 1.06, 0], [1, 1, 1, 0]];
+  function celebrate(b, k) {
+    k = Math.max(0, Math.min(1, k)); let i = 1; while (CELEBRATE[i][0] < k) i++;
+    const p = CELEBRATE[i - 1], q = CELEBRATE[i], t = (k - p[0]) / (q[0] - p[0]), e = t * t * (3 - 2 * t), m = j => p[j] + (q[j] - p[j]) * e;
+    pose(b, m(1), m(2), m(3));
   }
   function updateCaptureFx(dt) {
     const fin = [];
@@ -736,7 +747,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       e.t += dt; const {b, v, o} = e, pre = v.bar ? CAP_PRE : 0, k1 = Math.min(1, Math.max(0, (e.t - pre) / CAP_FILL)), f = o.f0 + (o.f1 - o.f0) * easeOut(k1), tEnd = pre + CAP_FILL;
       v.f = f; v.pulse = .5 + .5 * Math.sin(e.t * 22);
       if (!o.done) bounce(b, (e.t - pre) / CAP_FILL, .07);   // 占领中：轻轻弹一下
-      else if (e.t >= tEnd) bounce(b, (e.t - tEnd) / CAP_DONE, .24);   // 占领成功：换色瞬间大弹跳
+      else if (e.t >= tEnd) celebrate(b, (e.t - tEnd) / CAP_DONE);   // 占领成功：换色瞬间蹲一下、跳起放大、落地压扁
       if (v.bar) v.pop = e.t < pre ? 1 + (CAP_POP - 1) * easeOut(e.t / pre) : (o.done || e.t < tEnd) ? CAP_POP : CAP_POP - (CAP_POP - 1) * easeOut(Math.min(1, (e.t - tEnd) / CAP_POST));
       capTint(b, o.from, o.team, f);
       if (!o.done) { capRender(v); if (e.t >= tEnd + (v.bar ? CAP_POST : .2)) { v.pulse = 0; capRender(v); fin.push(e); } continue; }
@@ -749,7 +760,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       if (k2 >= 1) fin.push(e);
     }
     for (const e of fin) {
-      capFx.splice(capFx.indexOf(e), 1); bounce(e.b, 1, 0);
+      capFx.splice(capFx.indexOf(e), 1); celebrate(e.b, 1);
       if (e.shock) { scene.remove(e.shock); e.shock.geometry.dispose(); e.shock.material.dispose(); }
       if (e.o.done) capClear(e.b); refreshBuildings();
       if (e.onDone) e.onDone();

@@ -17,5 +17,5 @@ with sync_playwright() as p:
       for(let n=0;n<600&&!cap;n++){await wait(50); ys.push(hq.scale.y/s0);}
       return {done, gone:!w.units.includes(i), minScale:Math.min(...log.filter(l=>l[0]).map(l=>l[1])), dying:log.some(l=>l[3]), closedEarly:log.some((l,n)=>l[0]&&n&&l[2]<log[n-1][2]-.01), out, grow:[Math.min(...grow),grow.at(-1)], cap, bounce:[+Math.min(...ys).toFixed(2),+Math.max(...ys).toFixed(2),+(hq.scale.y/s0).toFixed(3)]}}""")
     print(r)
-    assert r['done'] and r['gone'] and not r['dying'] and not r['closedEarly'] and r['out'] and r['cap'] and r['bounce'][1] > 1.02 and r['bounce'][2] == 1 and not errs, (r, errs)
+    assert r['done'] and r['gone'] and not r['dying'] and not r['closedEarly'] and r['out'] and r['cap'] and r['bounce'][1] > 1.3 and r['bounce'][2] == 1 and not errs, (r, errs)
     b.close(); print('smoke-board OK')
