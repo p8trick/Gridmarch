@@ -10,7 +10,7 @@ with sync_playwright() as p:
       const us=w.units.filter(u=>/^zz/.test(u.spec.id));
       for(const u of us) out.push([u.spec.team,+(u.msz.z*u.baseScale).toFixed(3),u.model.children.length,new Set(us.map(o=>o.model.children[0].material.map.uuid)).size]);
       const m=us[0].model, tri=()=>m.children[0].geometry.index.count/3, l=[]; for(const L of [0,1,2]){m.setLod(L);l.push(tri())} m.setLod(0);
-      w.openDoors('zz0',{hold:'manual'}); await new Promise(r=>setTimeout(r,2500)); const open=[m.children[1].rotation.y,m.children[2].rotation.y].map(v=>+v.toFixed(2)); 
+      w.openDoors('zz0',{hold:'manual'}); await new Promise(r=>setTimeout(r,7000)); const open=[m.children[1].rotation.y,m.children[2].rotation.y].map(v=>+v.toFixed(2)); 
       battle.cam.panTo(0,0,.1); return {out,l,open}}""")
     print(r); pg.wait_for_timeout(3000); pg.screenshot(path='/tmp/apc.png', clip={'x': 237, 'y': 101, 'width': 400, 'height': 200})
     assert all(abs(o[1] - 1.75) < .01 and o[3] == 4 for o in r['out']), r

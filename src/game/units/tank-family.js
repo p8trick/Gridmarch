@@ -8,9 +8,11 @@ import {createScoutUnit, createMLRSUnit} from './wheel-family.js';   // 1.16 轮
 
 import {createGlbAPC} from './apc-glb.js';   // Blender 装甲运输车（2.17 起没有旧代码模型，需先 preloadGlbApc）
 
+import {createGlbMediumTank, glbMdTankReady} from './mdtank-glb.js';   // 2.19 Blender 中坦
+
 export {createLightTank, createMediumTank, createHeavyTank, createScoutUnit, createMLRSUnit};
-export const tankFactories = Object.freeze({light:createLightTank, medium:createMediumTank, heavy:createHeavyTank, scout:createScoutUnit, apc:createGlbAPC});
-export const tankVersions = Object.freeze({light:'1.5 动画性能版', medium:'3.2 性能版', heavy:'1.2 性能版', scout:'1.3 性能版', apc:'Blender 1.0'});
+export const tankFactories = Object.freeze({light:createLightTank, medium: o => (glbMdTankReady() ? createGlbMediumTank(o) : createMediumTank(o)), heavy:createHeavyTank, scout:createScoutUnit, apc:createGlbAPC});
+export const tankVersions = Object.freeze({light:'1.5 动画性能版', medium:'Blender 1.0', heavy:'1.2 性能版', scout:'1.3 性能版', apc:'Blender 1.0'});
 // 左右履带中心距（模型自身单位），差速转向用：左右各走 ±(转角 × 中心距 / 2)
 export const TRACK_GAUGE = Object.freeze({light:1.76, medium:2.15, heavy:2.67, scout:1, apc:1, mlrs:1});   // 轮式（scout / apc）固定填 1：wheel-family 里 右 − 左 = yaw 变化量，用来算前轮转角
 

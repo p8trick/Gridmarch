@@ -23,3 +23,5 @@
 - 单条命令超过 300 秒会被杀：测试、冒烟、打包分开跑。冒烟要在同一条命令里起 `python3 -m http.server 8099`。
 - 动 `src/art` 前先备份。读中文文件用 Python，别用 `cut -c / head -c`。
 - 接新模型：读素材 README → 量尺寸 → 写适配层 → 冒烟。改脚本分多处替换时，确认每一处都写进去了。
+
+- 2.19：Blender 中坦已接入（待真机看）；旧 `src/art/units/tank-medium` 确认后删。

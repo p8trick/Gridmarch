@@ -1275,6 +1275,12 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     p.x = x; p.y = y; p.z = z; p.t0 = t; p.life = o.life; p.r0 = o.r0; p.r1 = o.r1; p.rise = o.rise; p.dx = o.dx; p.dz = o.dz; p.op = o.op; p.m.material.color.setHex(o.col); p.m.visible = true;
   }
   function emitPuff(u, t) {   // 车辆排气：车尾后上方一缕淡烟
+    const ex = u.model.userData?.exhaust;
+    if (ex) {   // 模型给了排气口位置：左右轮流冒
+      const k = u.baseScale, s = Math.sin(u.yaw), c = Math.cos(u.yaw), [x, y, z] = ex[(u.puffSide = (u.puffSide | 0) + 1) % ex.length];
+      spawnPuff(u.x + c * x * k + s * z * k, u.baseY + y * k, u.z - s * x * k + c * z * k, t, {life: 1.7, r0: .1, r1: .38, rise: .7, dx: .15, dz: .08, op: .7, col: 0xcfd2d6});
+      return;
+    }
     const k = u.baseScale, b = u.lbox, s = Math.sin(u.yaw), c = Math.cos(u.yaw), lx = Math.max(-b.min.x, b.max.x) * .55 * (u.phase % 2 < 1 ? 1 : -1), lz = b.min.z * .95;
     spawnPuff(u.x + c * lx * k + s * lz * k, u.baseY + b.max.y * k * 1.0, u.z - s * lx * k + c * lz * k, t, {life: 1.7, r0: .12, r1: .42, rise: .7, dx: .15, dz: .08, op: .7, col: 0xcfd2d6});
   }
