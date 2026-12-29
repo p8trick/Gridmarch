@@ -10,7 +10,6 @@ const TEAM_TEX = {blue: 'arctic', red: 'crimson', green: 'jungle', yellow: 'dese
 const PARTS = ['tank_hull', 'tank_turret', 'tank_barrel', 'tank_mg'];
 let A = null, loading = null;
 
-export const glbMdTankReady = () => !!A;
 export function preloadGlbMdTank() {
   if (A) return Promise.resolve(true);
   return loading || (loading = (async () => {
