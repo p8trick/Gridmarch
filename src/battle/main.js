@@ -864,7 +864,9 @@ const mShadowRender = () => { $('pMShadowSt').textContent = tr('menu.mshadow.' +
 mShadowRender();
 const blob = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
-  g.filter = 'blur(7px)'; g.fillStyle = '#fff'; g.beginPath(); g.roundRect ? g.roundRect(12, 12, 40, 40, 12) : g.rect(12, 12, 40, 40); g.fill();
+  // 径向渐变做虚边（iOS Safari 不支持 canvas 的 filter 模糊，2.21 因此画成了实边方块）
+  const rg = g.createRadialGradient(32, 32, 0, 32, 32, 32); rg.addColorStop(0, '#fff'); rg.addColorStop(.35, '#d0d0d0'); rg.addColorStop(.7, '#555'); rg.addColorStop(1, '#000');
+  g.fillStyle = '#000'; g.fillRect(0, 0, 64, 64); g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color: 0x0d1a10, alphaMap: new THREE.CanvasTexture(c), transparent: true, opacity: .42, depthWrite: false}));
   m.visible = false; m.renderOrder = 1; return m;
 })();
@@ -879,7 +881,9 @@ function thawShadow() { if (!frozen) return; for (const o of frozen.list) o.cast
 function placeBlob(u) {   // 尺寸跟着占地，朝背光方向稍微偏一点
   const k = u.baseScale;
   blob.position.set(u.x + .1, u.baseY + .035, u.z - .1); blob.rotation.y = u.yaw;
-  blob.scale.set(Math.max(.7, u.msz.x * k * 1.35), 1, Math.max(.7, u.msz.z * k * 1.3));
+  const foot = !!u.actors;   // 步兵影子小一些、淡一些；车辆的大部分被车身盖住
+  blob.material.opacity = foot ? .4 : .5;
+  blob.scale.set(Math.max(.6, u.msz.x * k * (foot ? 1.05 : 1.5)), 1, Math.max(.6, u.msz.z * k * (foot ? 1.05 : 1.45)));
 }
 const sfxRender = () => { $('pSfxSt').textContent = tr(sfx.enabled ? 'menu.on' : 'menu.off'); $('pSfxSt').classList.toggle('on', sfx.enabled); }; sfxRender();
 function setPage(name) { $('pMain').hidden = name !== 'main'; $('pQual').hidden = name !== 'quality'; $('pCmd').hidden = name !== 'cmd'; $('pTitle').textContent = tr({main: 'menu.pause', quality: 'menu.quality', cmd: 'menu.command'}[name]); $('pInfo').hidden = name !== 'main'; pause.querySelectorAll('.item').forEach(b => b.classList.remove('is-sel')); }
