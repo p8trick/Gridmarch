@@ -73,7 +73,7 @@ export async function mountBattle(host, stage, opts = {}) {
   </ul>
   <ul class="pmenu" id="pQual" hidden>
     <li><button class="item" data-act="canim"><span class="txt"><span class="main" data-i18n="menu.combatAnim">作战动画</span><span class="pst" id="pCombatSt">开</span></span></button></li>
-    <li><button class="item" data-act="mshadow"><span class="txt"><span class="main" data-i18n="menu.mshadow">移动中阴影</span><span class="pst" id="pMShadowSt">每帧</span></span></button></li>
+    <li><button class="item" data-act="mshadow"><span class="txt"><span class="main" data-i18n="menu.mshadow">移动中阴影</span><span class="pst" id="pMShadowSt">简易</span></span></button></li>
   <li><button class="item" data-act="edge"><span class="txt"><span class="main" data-i18n="menu.edge">棋盘边缘</span><span class="pst" id="pEdgeSt">新版</span></span></button></li>
   <li><button class="item" data-act="hptuck"><span class="txt"><span class="main" data-i18n="menu.hpTuck">血量角标左移</span><span class="pst" id="pTuckSt">40%</span></span></button></li>
     <li class="pnote" data-i18n="menu.tuckNote">角标左边压进模型的量（占角标宽度）：0% = 角标整块在模型右下角外面，数值越大越贴向模型。点一下换下一档</li>
@@ -858,17 +858,29 @@ tuckRender();
 let edgeClean = true; try { edgeClean = localStorage.getItem('gridmarch.edge') !== 'classic'; } catch (e) {}
 const edgeRender = () => { $('pEdgeSt').textContent = tr(edgeClean ? 'menu.edgeNew' : 'menu.edgeOld'); world.state.edgeClean = edgeClean; world.apply(cam.camA); mark(); };
 edgeRender();
-// 2.20 移动中阴影（排查卡顿用的对比开关）：每帧重画 / 隔帧 / 冻结（移动单位暂时不投影，到站恢复）
-const MSHADOW = ['every', 'half', 'freeze'];
-let mShadow = 'every'; try { const v = localStorage.getItem('gridmarch.mshadow'); if (MSHADOW.includes(v)) mShadow = v; } catch (e) {}
+// 2.21 移动中阴影：默认「简易」（移动单位暂时不投影、脚下换柔和影子，整张阴影贴图不重画）；「实时」= 每帧重画（旧做法，对比用）
+let mShadow = 'blob'; try { if (localStorage.getItem('gridmarch.mshadow2') === 'every') mShadow = 'every'; } catch (e) {}
 const mShadowRender = () => { $('pMShadowSt').textContent = tr('menu.mshadow.' + mShadow); };
 mShadowRender();
-let frozen = null, moveFrame = 0;
-function freezeShadow(model) {
-  const list = []; model.traverse(o => { if (o.isMesh && o.castShadow) { o.castShadow = false; list.push(o); } });
-  frozen = {model, list}; shadowNeed = true;
+const blob = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  g.filter = 'blur(7px)'; g.fillStyle = '#fff'; g.beginPath(); g.roundRect ? g.roundRect(12, 12, 40, 40, 12) : g.rect(12, 12, 40, 40); g.fill();
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color: 0x0d1a10, alphaMap: new THREE.CanvasTexture(c), transparent: true, opacity: .42, depthWrite: false}));
+  m.visible = false; m.renderOrder = 1; return m;
+})();
+let frozen = null, wasMoving = false;
+function freezeShadow(unit) {
+  const list = []; unit.model.traverse(o => { if (o.isMesh && o.castShadow) { o.castShadow = false; list.push(o); } });
+  frozen = {model: unit.model, list}; shadowNeed = true;
+  if (!blob.parent) world.scene.add(blob);
+  blob.visible = true;
 }
-function thawShadow() { if (!frozen) return; for (const o of frozen.list) o.castShadow = true; frozen = null; shadowNeed = true; }
+function thawShadow() { if (!frozen) return; for (const o of frozen.list) o.castShadow = true; frozen = null; blob.visible = false; shadowNeed = true; }
+function placeBlob(u) {   // 尺寸跟着占地，朝背光方向稍微偏一点
+  const k = u.baseScale;
+  blob.position.set(u.x + .1, u.baseY + .035, u.z - .1); blob.rotation.y = u.yaw;
+  blob.scale.set(Math.max(.7, u.msz.x * k * 1.35), 1, Math.max(.7, u.msz.z * k * 1.3));
+}
 const sfxRender = () => { $('pSfxSt').textContent = tr(sfx.enabled ? 'menu.on' : 'menu.off'); $('pSfxSt').classList.toggle('on', sfx.enabled); }; sfxRender();
 function setPage(name) { $('pMain').hidden = name !== 'main'; $('pQual').hidden = name !== 'quality'; $('pCmd').hidden = name !== 'cmd'; $('pTitle').textContent = tr({main: 'menu.pause', quality: 'menu.quality', cmd: 'menu.command'}[name]); $('pInfo').hidden = name !== 'main'; pause.querySelectorAll('.item').forEach(b => b.classList.remove('is-sel')); }
 fpsRender();
@@ -894,7 +906,7 @@ pause.addEventListener('click', e => {
   else if (a === 'glbbld') { glbBldOn = !glbBldOn; try { localStorage.setItem('gridmarch.glbBld', glbBldOn ? '1' : '0'); } catch (e) {} bldRender(); toast(tr('toast.glbBldNext')); }
   else if (a === 'idle') { idleOn = !idleOn; try { localStorage.setItem(IDLE_KEY, idleOn ? '1' : '0'); } catch (e) {} idleRender(); }
   else if (a === 'canim') { combatOn = !combatOn; try { localStorage.setItem(CANIM_KEY, combatOn ? '1' : '0'); } catch (e) {} canimRender(); }
-  else if (a === 'mshadow') { mShadow = MSHADOW[(MSHADOW.indexOf(mShadow) + 1) % 3]; try { localStorage.setItem('gridmarch.mshadow', mShadow); } catch (e) {} mShadowRender(); }
+  else if (a === 'mshadow') { mShadow = mShadow === 'blob' ? 'every' : 'blob'; try { localStorage.setItem('gridmarch.mshadow2', mShadow); } catch (e) {} mShadowRender(); }
   else if (a === 'edge') { edgeClean = !edgeClean; try { localStorage.setItem('gridmarch.edge', edgeClean ? 'clean' : 'classic'); } catch (e) {} edgeRender(); }
   else if (a === 'hptuck') { tuckPct = TUCKS[(TUCKS.indexOf(tuckPct) + 1) % TUCKS.length]; try { localStorage.setItem(TUCK_KEY, String(tuckPct)); } catch (e) {} tuckRender(); }
   else if (a === 'fps') { fpsOn = !fpsOn; try { localStorage.setItem(FPS_KEY, fpsOn ? '1' : '0'); } catch (e) {} fpsChain = false; fpsRender(); }
@@ -947,7 +959,9 @@ let lastT = performance.now();
 function loop(now) {
   if (!alive) return;
   raf = requestAnimationFrame(loop);
-  const gap = now - lastT, dt = Math.min(.05, gap / 1000); lastT = now; jankCheck(gap);
+  const gap = now - lastT; lastT = now; jankCheck(gap);
+  // 2.21 步子对齐刷新节奏：时间戳抖几毫秒时按整帧算，移动距离才均匀（真掉帧 / 高刷屏的间隔照实用）
+  const beats = Math.round(gap / (1000 / 60)), dt = Math.min(.05, (beats >= 1 && Math.abs(gap - beats * 1000 / 60) < 5 ? beats * 1000 / 60 : gap) / 1000);
   let camChanged = cam.update(dt);
   if (camChanged) applyLod();   // 1.35 缩放变了才重新选步兵细节等级
   if (!orbitOn) orbitAcc = 0; else if (!cam.rot && !cam.glide && (orbitAcc += dt) > .033) { cam.yaw += orbitAcc * .1; orbitAcc = 0; camChanged = true; }   // 0.91：约 30 帧 / 秒、每秒转 ~6°
@@ -955,8 +969,11 @@ function loop(now) {
   const mover = world.units.find(u => u.path), t2 = performance.now();
   const mx = mover ? mover.x : 0, mz = mover ? mover.z : 0, last = !!mover && (mover.path.length - 1) * 2 - mover.dist <= 2;
   if (frozen && (!mover || frozen.model !== mover.model)) thawShadow();
-  if (mover && mShadow === 'freeze' && !frozen) freezeShadow(mover.model);
-  const up = world.update(dt, cam.camA); const updMs = performance.now() - t2; let renMs = 0; if (up.moving) { dirty = true; rs.move++; if (mShadow === 'every' || (mShadow === 'half' && (++moveFrame & 1))) shadowNeed = true; }
+  if (mover && mShadow === 'blob' && !frozen) freezeShadow(mover);
+  const up = world.update(dt, cam.camA); const updMs = performance.now() - t2; let renMs = 0; if (up.moving) { dirty = true; rs.move++; if (mShadow === 'every') shadowNeed = true; }
+  else if (wasMoving) { dirty = true; shadowNeed = true; }   // 附楼 / 树滑完：阴影补画一次
+  wasMoving = up.moving;
+  if (frozen && mover) placeBlob(mover);
   if (frozen && !frozen.model.parent) thawShadow();
   if (mover && !mover.path) { thawShadow(); shadowNeed = true; }
   let cursorOnly = false;
