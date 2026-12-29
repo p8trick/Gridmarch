@@ -63,6 +63,7 @@ function perimeterCutaway(plan, cells, neighbors, bottom) {
                 }
               }
             }
+            runs.at(-1).top = topChain.map(p => [p.s, p.v[1], p.v[3], p.v[4], p.v[5]]);
             emitCoastStrataRun(positions, colours, {
               topChain,
               dx,

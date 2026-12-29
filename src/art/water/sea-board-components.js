@@ -9,7 +9,7 @@ export function createBoardCutaway(surface, { neighbors = surface.userData.cells
   if (!edges.length) return null;
   if (!Number.isFinite(bottom) || bottom >= -0.98) throw Error('bottom must be below -0.98');
   const p = surface.geometry.attributes.position, sourceColor = surface.geometry.attributes.color;
-  const positions = [], colors = [];
+  const positions = [], colors = [], runs = [];
   let topPoints = 0;
   for (const e of edges) {
     const other = e.axis ? 0 : 2, map = new Map();
@@ -27,6 +27,7 @@ export function createBoardCutaway(surface, { neighbors = surface.userData.cells
     const chain = [...map.values()].sort((a, b) => a.s - b.s);
     if (chain.length < 2) throw Error('missing exposed water edge');
     topPoints += chain.length;
+    runs.push({dx: e.normal.x, dz: e.normal.z, surface: 'water', top: chain.map(p => [p.s, p.v[1], p.v[3], p.v[4], p.v[5]])});
     emitSeaStrataEdge(positions, colors, {
       topChain: chain,
       dx: e.normal.x,
@@ -42,7 +43,7 @@ export function createBoardCutaway(surface, { neighbors = surface.userData.cells
   const out = compact ? compactSeaMeshes([raw]) : describeRawSeaMesh(raw);
   if (compact) raw.geometry.dispose();
   out.name = 'board_water_cutaway_v08';
-  out.userData = { ...out.userData, exposedEdges: edges.length, topPoints, facetPatches: 0, bottom };
+  out.userData = { ...out.userData, exposedEdges: edges.length, runs, topPoints, facetPatches: 0, bottom };
   return out;
 }
 export function createSeaRegion(cells,{neighbors=cells,cutaway=false,surfaceFactory=createSeaStudy,compact=true,...options}={}){

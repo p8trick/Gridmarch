@@ -72,7 +72,8 @@ export async function mountBattle(host, stage, opts = {}) {
   </ul>
   <ul class="pmenu" id="pQual" hidden>
     <li><button class="item" data-act="canim"><span class="txt"><span class="main" data-i18n="menu.combatAnim">作战动画</span><span class="pst" id="pCombatSt">开</span></span></button></li>
-    <li><button class="item" data-act="hptuck"><span class="txt"><span class="main" data-i18n="menu.hpTuck">血量角标左移</span><span class="pst" id="pTuckSt">40%</span></span></button></li>
+    <li><button class="item" data-act="edge"><span class="txt"><span class="main" data-i18n="menu.edge">棋盘边缘</span><span class="pst" id="pEdgeSt">新版</span></span></button></li>
+  <li><button class="item" data-act="hptuck"><span class="txt"><span class="main" data-i18n="menu.hpTuck">血量角标左移</span><span class="pst" id="pTuckSt">40%</span></span></button></li>
     <li class="pnote" data-i18n="menu.tuckNote">角标左边压进模型的量（占角标宽度）：0% = 角标整块在模型右下角外面，数值越大越贴向模型。点一下换下一档</li>
     <li><button class="item" data-act="glbbld"><span class="txt"><span class="main" data-i18n="menu.glbBld">新建筑模型</span><span class="pst" id="pBldSt">开</span></span></button></li>
     <li><button class="item" data-act="idle"><span class="txt"><span class="main" data-i18n="menu.idleAnim">待机动画</span><span class="pst" id="pIdleSt">开</span></span></button></li>
@@ -743,6 +744,16 @@ function fpsRender() {
   fpsNum.textContent = v === null ? '--' : Math.min(999, Math.round(v)); fpsEl.className = 'fpsb lv-' + lv + (fpsStale && !fpsPanelOpen ? ' idle' : '') + (fpsPanelOpen ? ' open' : '');
 }
 let fpsStale = true;
+// 2.18 卡顿记录：单位移动中，相邻两帧间隔超过 25ms 记一条（记的是拖慢它的上一帧里 CPU 花在哪；「其余」≈ GPU / 系统）
+const jank = {frames: 0, slow: 0, list: [], prev: null};
+const JANK_KIND = {light: 'tank', medium: 'mdtank', heavy: 'neotank', scout: 'recon', apc: 'apc', mlrs: 'rocket', art: 'arty', inf: 'inf', at: 'mech'};
+function jankCheck(gap) {
+  const p = jank.prev; jank.prev = null; if (!p || document.hidden) return;
+  jank.frames++; if (gap <= 25) return;
+  jank.slow++; jank.list.unshift({...p, gap}); jank.list.length = Math.min(jank.list.length, 5);
+}
+const jankHtml = () => `<div class="fr"><span>${tr('hud.jank')}</span><b>${jank.slow} / ${jank.frames}</b></div>`
+  + jank.list.map(j => `<div class="fr sub"><span>${j.who} ${Math.round(j.gap)}ms</span><b>${tr('hud.jankRow', {u: j.upd.toFixed(0), r: j.ren.toFixed(0), o: Math.max(0, j.gap - j.upd - j.ren).toFixed(0)})}</b></div>`).join('');
 // 1.36 性能仪表盘：点帧率小标展开 / 收起（玻璃底板）。「实际帧率」= 每秒真正出了多少帧（含水 / 河 / 待机 / 光圈这些动画的重画；静止不重画就是 0）；
 // 三角形 = 刚画完的那一帧 GPU 实际画的，拆成「画面 / 阴影」两遍（three 的 info.render 在阴影那一遍之后会清零，所以它只是画面那一遍，阴影另外量、再加起来）；重画来源 = 每秒各来源触发了多少次重画。
 const fpsPanel = $('fpsp'); let fpsPanelOpen = false;
@@ -753,7 +764,7 @@ function panelRender(real, cpuMs, rsPerSec) {
   const row = (k, v, cls) => `<div class="fr${cls ? ' ' + cls : ''}"><span>${tr(k)}</span><b>${v}</b></div>`;
   fpsPanel.innerHTML = row('hud.real', Math.round(real) + ' fps') + row('hud.cont', fpsLast === null ? '--' : Math.round(fpsLast) + ' fps') + row('hud.cpu', cpuMs ? cpuMs.toFixed(1) + ' ms' : '--')
     + row('hud.tri', fmt(pm.tri + pm.shT)) + row('hud.triSplit', fmt(pm.tri) + ' / ' + fmt(pm.shT), 'sub') + row('hud.calls', fmt(pm.calls + pm.shC) + ' (' + fmt(pm.calls) + ' / ' + fmt(pm.shC) + ')')
-    + row('hud.shU', Math.round(rsPerSec.shU || 0) + ' / s') + row('hud.shLast', fmt(pm.shLast), 'sub') + row('hud.src', src, 'src') + row('hud.lod', tr('hud.lodN', {n: ulodLevel}) + ' · ' + cam.cells.toFixed(1) + ' ' + tr('hud.cells'), 'sub') + row('hud.cloud', cloudText(), 'sub') + `<div class="fn">${tr('hud.note')}</div>`;
+    + row('hud.shU', Math.round(rsPerSec.shU || 0) + ' / s') + row('hud.shLast', fmt(pm.shLast), 'sub') + row('hud.src', src, 'src') + row('hud.lod', tr('hud.lodN', {n: ulodLevel}) + ' · ' + cam.cells.toFixed(1) + ' ' + tr('hud.cells'), 'sub') + row('hud.cloud', cloudText(), 'sub') + jankHtml() + `<div class="fn">${tr('hud.note')}</div>`;
 }
 function panelSet(open) { fpsPanelOpen = open && fpsOn; fpsPanel.hidden = !fpsPanelOpen; fpsEl.classList.toggle('open', fpsPanelOpen); if (fpsPanelOpen) { pm.renders = 0; pm.cpu = 0; pm.since = performance.now(); for (const k in rs) rs[k] = 0; panelRender(0, 0, rs); } }
 fpsEl.onclick = () => panelSet(!fpsPanelOpen); fpsPanel.onclick = () => panelSet(false);
@@ -828,6 +839,10 @@ const TUCK_KEY = 'gridmarch.hpTuck', TUCKS = [0, 25, 40, 50];
 let tuckPct = 40; try { const v = +localStorage.getItem(TUCK_KEY); if (TUCKS.includes(v) && localStorage.getItem(TUCK_KEY) !== null) tuckPct = v; } catch (e) {}
 const tuckRender = () => { $('pTuckSt').textContent = tuckPct + '%'; world.setHpView({tuck: tuckPct / 100}); mark(); };
 tuckRender();
+// 2.18 棋盘边缘：新版（干净切割）/ 旧版（地质切面），方便真机对比
+let edgeClean = true; try { edgeClean = localStorage.getItem('gridmarch.edge') !== 'classic'; } catch (e) {}
+const edgeRender = () => { $('pEdgeSt').textContent = tr(edgeClean ? 'menu.edgeNew' : 'menu.edgeOld'); world.state.edgeClean = edgeClean; world.apply(cam.camA); mark(); };
+edgeRender();
 const sfxRender = () => { $('pSfxSt').textContent = tr(sfx.enabled ? 'menu.on' : 'menu.off'); $('pSfxSt').classList.toggle('on', sfx.enabled); }; sfxRender();
 function setPage(name) { $('pMain').hidden = name !== 'main'; $('pQual').hidden = name !== 'quality'; $('pCmd').hidden = name !== 'cmd'; $('pTitle').textContent = tr({main: 'menu.pause', quality: 'menu.quality', cmd: 'menu.command'}[name]); $('pInfo').hidden = name !== 'main'; pause.querySelectorAll('.item').forEach(b => b.classList.remove('is-sel')); }
 fpsRender();
@@ -853,6 +868,7 @@ pause.addEventListener('click', e => {
   else if (a === 'glbbld') { glbBldOn = !glbBldOn; try { localStorage.setItem('gridmarch.glbBld', glbBldOn ? '1' : '0'); } catch (e) {} bldRender(); toast(tr('toast.glbBldNext')); }
   else if (a === 'idle') { idleOn = !idleOn; try { localStorage.setItem(IDLE_KEY, idleOn ? '1' : '0'); } catch (e) {} idleRender(); }
   else if (a === 'canim') { combatOn = !combatOn; try { localStorage.setItem(CANIM_KEY, combatOn ? '1' : '0'); } catch (e) {} canimRender(); }
+  else if (a === 'edge') { edgeClean = !edgeClean; try { localStorage.setItem('gridmarch.edge', edgeClean ? 'clean' : 'classic'); } catch (e) {} edgeRender(); }
   else if (a === 'hptuck') { tuckPct = TUCKS[(TUCKS.indexOf(tuckPct) + 1) % TUCKS.length]; try { localStorage.setItem(TUCK_KEY, String(tuckPct)); } catch (e) {} tuckRender(); }
   else if (a === 'fps') { fpsOn = !fpsOn; try { localStorage.setItem(FPS_KEY, fpsOn ? '1' : '0'); } catch (e) {} fpsChain = false; fpsRender(); }
   else if (a === 'sfx') { sfx.setEnabled(!sfx.enabled); sfxRender(); }   // 0.94 界面音效开关（同主页设置里的「音效」）
@@ -904,12 +920,13 @@ let lastT = performance.now();
 function loop(now) {
   if (!alive) return;
   raf = requestAnimationFrame(loop);
-  const dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
+  const gap = now - lastT, dt = Math.min(.05, gap / 1000); lastT = now; jankCheck(gap);
   let camChanged = cam.update(dt);
   if (camChanged) applyLod();   // 1.35 缩放变了才重新选步兵细节等级
   if (!orbitOn) orbitAcc = 0; else if (!cam.rot && !cam.glide && (orbitAcc += dt) > .033) { cam.yaw += orbitAcc * .1; orbitAcc = 0; camChanged = true; }   // 0.91：约 30 帧 / 秒、每秒转 ~6°
   if (camChanged) { applyView(); hud(); barPlace(); dirty = true; shadowNeed = true; rs.cam++; }
-  const up = world.update(dt, cam.camA); if (up.moving) { dirty = true; shadowNeed = true; rs.move++; }
+  const mover = world.units.find(u => u.path), t2 = performance.now();
+  const up = world.update(dt, cam.camA); const updMs = performance.now() - t2; let renMs = 0; if (up.moving) { dirty = true; shadowNeed = true; rs.move++; }
   let cursorOnly = false;
   if (cursor.update(now / 1000) && now - lastCur > 30) { cursorOnly = !dirty; dirty = true; lastCur = now; rs.cursor++; }   // 光圈有动画：显示时约 30 帧/秒重画，没有光圈时仍然按需渲染
   if (idleOn && now - lastIdle > 66 && !document.hidden && !world.busy() && !document.querySelector('#battle .pmask:not([hidden])')) { world.animate(now / 1000); lastIdle = now; cursorOnly = cursorOnly || !dirty; dirty = true; rs.idle++; if (world.units.length && now - lastShadowIdle > 190) { shadowNeed = true; lastShadowIdle = now; } }   // 1.26 待机动画：约 15 帧/秒（不计入帧率）   // 待机动画是单位的小动作：影子每秒只跟着更新约 5 次
@@ -926,9 +943,10 @@ function loop(now) {
     dirty = false; cam.place(); if (world.fitShadow((cam.cam.right - cam.cam.left) / 2, (cam.cam.top - cam.cam.bottom) / 2, CAMERA.PITCH)) shadowNeed = true; world.sunFollow(cam.target.x, cam.target.z); world.cull(cam.cam); world.beforeRender();
     { const sig = cam.target.x.toFixed(3) + ',' + cam.target.z.toFixed(3) + ',' + cam.cells.toFixed(3) + ',' + cam.camA.toFixed(4); if (sig !== lastCamSig) { lastCamSig = sig; shadowNeed = true; } }   // 镜头位置 / 视距 / 朝向变了就重画阴影（不依赖各条输入路径都记得调 mark）
     if (shadowNeed) { renderer.shadowMap.needsUpdate = true; shadowNeed = false; pm.shU++; }
-    { const t1 = performance.now(); pm.shTri = 0; pm.shCalls = 0; world.cloudBegin(cam.cam, cam.cells); world.precipBegin(cam.cam, renderer); renderer.render(world.scene, cam.cam); world.precipEnd(); world.cloudEnd(); pm.cpu += performance.now() - t1; pm.renders++; pm.tri = renderer.info.render.triangles; pm.calls = renderer.info.render.calls; pm.shT = pm.shTri; pm.shC = pm.shCalls; if (pm.shT) pm.shLast = pm.shT; } frames++;   // 1.36 仪表盘：量这一遍 render 的 CPU 耗时、GPU 三角形和绘制调用（紧跟着读，后面兵工厂 / 详细面板的预览会再 render）
+    { const t1 = performance.now(); pm.shTri = 0; pm.shCalls = 0; world.cloudBegin(cam.cam, cam.cells); world.precipBegin(cam.cam, renderer); renderer.render(world.scene, cam.cam); world.precipEnd(); world.cloudEnd(); renMs = performance.now() - t1; pm.cpu += renMs; pm.renders++; pm.tri = renderer.info.render.triangles; pm.calls = renderer.info.render.calls; pm.shT = pm.shTri; pm.shC = pm.shCalls; if (pm.shT) pm.shLast = pm.shT; } frames++;   // 1.36 仪表盘：量这一遍 render 的 CPU 耗时、GPU 三角形和绘制调用（紧跟着读，后面兵工厂 / 详细面板的预览会再 render）
     barPlace(); if (fcEls.length) fcPlace();   // 0.68：浮条每次出帧都跟着单位走（拖镜头时 cam.update 不一定报变化）；0.73：伤害预估同理
-    if (cursorOnly) fpsChain = false; else { if (fpsChain) { fpsSum += now - fpsPrev; fpsN++; } fpsPrev = now; fpsChain = true; }   // 0.66 帧率采样：连续两个 rAF 都出帧才算一个样本（再慢也算，不会漏掉卡顿）
+if (mover) jank.prev = {who: tr('unit.' + JANK_KIND[mover.spec.k === 'tank' || mover.spec.type === 'mlrs' ? mover.spec.type : mover.spec.k]), upd: updMs, ren: renMs};
+        if (cursorOnly) fpsChain = false; else { if (fpsChain) { fpsSum += now - fpsPrev; fpsN++; } fpsPrev = now; fpsChain = true; }   // 0.66 帧率采样：连续两个 rAF 都出帧才算一个样本（再慢也算，不会漏掉卡顿）
     renderer.shadowMap.autoUpdate = true;   // 兵工厂转台 / 详细面板的展示窗有自己的场景和光，每次渲染都要自己更新阴影
     if (ars.isOpen) ars.renderPreview(dt);
     if (detail.isOpen) detail.renderPreview();
