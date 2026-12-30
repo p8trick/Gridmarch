@@ -8,6 +8,7 @@ import {preloadGlbDesert} from '../game/desert-glb.js';
 import {preloadGlbHq, setGlbHqEnabled} from '../game/hq-glb.js';
 import {preloadGlbDock} from '../game/dock-glb.js';
 import {preloadGlbApc} from '../game/units/apc-glb.js';
+import {preloadGlbLtTank} from '../game/units/ltank-glb.js';
 import {preloadGlbMdTank} from '../game/units/mdtank-glb.js';
 import {preloadGlbAirport} from '../game/airport-glb.js';
 import {makeLevel1, TEST_ARMY} from '../game/levels/level1.js';
@@ -116,7 +117,7 @@ ld.attach(host).label(tr('loading.building'));
   // 2.01 起只有 Blender 模型、没有旧模型可退：等素材全部到齐；失败再试一次，仍失败就报错。建筑开关只管建筑（旧建筑代码还在）
   try { glbBldOn = localStorage.getItem('gridmarch.glbBld') !== '0'; } catch (e) {}
   if (/[?&]glbb=0\b/.test(location.search)) glbBldOn = false;
-  const loadAll = async () => (await Promise.all([preloadGlbInfantry(), preloadGlbHq(), preloadGlbTrees(), preloadGlbMountains(), preloadGlbSwamp(), preloadGlbDesert(), preloadGlbDock(), preloadGlbAirport(), preloadGlbApc(), preloadGlbMdTank()])).every(Boolean);
+  const loadAll = async () => (await Promise.all([preloadGlbInfantry(), preloadGlbHq(), preloadGlbTrees(), preloadGlbMountains(), preloadGlbSwamp(), preloadGlbDesert(), preloadGlbDock(), preloadGlbAirport(), preloadGlbApc(), preloadGlbMdTank(), preloadGlbLtTank()])).every(Boolean);
   if (!await loadAll() && !await loadAll()) throw new Error('模型素材加载失败，请检查网络后重新打开');
   setGlbHqEnabled(glbBldOn); bldRender();
   const buildT0 = performance.now(); ld.to(92, lastBuildMs());
