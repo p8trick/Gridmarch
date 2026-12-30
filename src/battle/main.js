@@ -273,7 +273,6 @@ function atkRangeOf(eu) {
   return cells;
 }
 function pickUnit(eu) {
-  if (sel !== eu && fuelLevel(eu) === 2) { toast(tr('toast.noFuel')); sfx.play('deny', 'game'); }   // 2.26 燃料耗尽：点单位时说明（仍可原地待命 / 攻击）
   sel = eu; reach = engineReach(game, eu);
   world.showRange([...engineFoot(game, eu)].map(k => toWorld(k.split(',').map(Number))), world.unitById(eu.id));   // 1.14 底色铺到被单位占着的格子（点友军单位 = 重新选它；这些格子不在 reach 里，所以不会被当成落点）
 }
@@ -490,7 +489,9 @@ function handleTap(px, py) {
     if (sel && reach.has(ex + ',' + ey) && eu && eu !== sel && canLoadInto(game, sel, eu)) { sfx.play('select', 'game'); enterLoadPend(sel, eu); infoUpdate(); hud(); return; }   // 1.21 点能载自己的运输车：先弹「装载」，不先走过去
     if (sel && reach.has(ex + ',' + ey)) { sfx.play('go', 'game'); startMove(ex, ey); infoUpdate(); hud(); mark(); return; }
     const wasSel = !!sel; clearSel();   // 0.95 棋盘点按的游戏音效：选单位 / 点格 / 取消选中 / 走 / 撤销 / 开兵工厂（和菜单的声音是两套，见 sfx.js）
-    if (eu && eu.owner === game.turn && !eu.moved && !eu.acted && game.winner === null) { pickUnit(eu); sfx.play('select', 'game'); }
+    if (eu && eu.owner === game.turn && !eu.moved && !eu.acted && game.winner === null) { pickUnit(eu);
+      if (fuelLevel(eu) === 2) { sfx.play('deny', 'game'); startMove(ex, ey); toast(tr('toast.noFuel'), 3000); }   // 2.27 燃料耗尽：直接弹操作菜单（原地），提示几秒后淡出
+      else sfx.play('select', 'game'); }
     else if (game.terrain[ey][ex] === 'factory' && game.owners[ex + ',' + ey] === game.turn) { if (atUnitCap(game)) { toast(tr('toast.unitCap', {n: game.config.maxUnits})); sfx.play('deny', 'game'); } else { sfx.play('gear', 'game'); ars.open(c, game.turn === 0 ? 'blue' : 'red'); } }   // 0.98 兵工厂打开 = 齿轮机械声
     else if (game.terrain[ey][ex] === 'port' && !eu) { toast(tr('toast.dockSoon')); sfx.play('cell', 'game'); }   // 2.04 海军还没做
     else if (game.terrain[ey][ex] === 'airport' && !eu) { toast(tr('toast.airSoon')); sfx.play('cell', 'game'); }   // 2.05 空军还没做
@@ -612,9 +613,9 @@ const homeCam = side => {
   const [x, y] = k.split(',').map(Number), c = toWorld([x, y]); return {x: c[0] * 2 + (x < game.w / 2 ? 10 : -10), z: c[1] * 2};
 };
 let toastT = 0;
-function toast(text) {   // 0.88：屏幕上方一条短提示（红色底，1.8 秒后淡出）
+function toast(text, ms = 1900) {   // 0.88：屏幕上方一条短提示（红色底，1.8 秒后淡出）
   let el = $('gmToast'); if (!el) { el = document.createElement('div'); el.id = 'gmToast'; $('hudL').parentNode.appendChild(el); }
-  el.textContent = text; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 1900);
+  el.textContent = text; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), ms);
 }
 // ── 存档 / 投降 / 解散（0.99）──
 const SAVE_KEY = 'gridmarch.save';   // 只有一个存档位：主页「继续」读它。里面带 gid，投降 / 分出胜负 / 换图时只清自己这一局的
