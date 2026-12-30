@@ -461,7 +461,8 @@ function undoMove() {   // 撤销：单位退回原格，回到「选中」状�
   const u = acting; if (!u || !u.origin) return;
   const from = [u.origin.x, u.origin.y];
   if (!engineUndo(game, u.id).ok) return;
-  clearAct(); world.placeAt(world.unitById(u.id), toWorld(from)); picked = toWorld(from); showCursor(picked); pickUnit(u);
+  clearAct(); world.placeAt(world.unitById(u.id), toWorld(from)); picked = toWorld(from); showCursor(picked);
+  if (fuelLevel(u) !== 2) pickUnit(u);   // 2.29 燃料耗尽没有可选落点：取消一次就回到未选中
   syncActed(); hud(); infoUpdate(); mark();
 }
 function nearBar(px, py) {   // 浮条周围留一圈 36px 的缓冲：想点「待命」却点偏了，不算撤销
