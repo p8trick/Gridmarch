@@ -1,12 +1,15 @@
 # 方寸战线（GridMarch）
 
-回合制战棋（高级战争类）。画面是 55° 俯视的 3D 低面数沙盘，**所有美术资产都是程序化生成的 JS 模块**——没有贴图、没有二进制模型，仓库约 2 MB（其中 three.js 1.3 MB）。当前版本见 `index.html` 的 `GM_VERSION`。
+回合制战棋（高级战争类）。画面是 55° 俯视的 3D 低面数沙盘。美术以 Blender 制作的 glb 模型 + 色板贴图为主（`assets/`），地形、水面、棋盘边缘和部分单位仍由代码程序化生成（`src/art/`）。当前版本见 `index.html` 的 `GM_VERSION`。
 
-## 现状（1.29）
+## 现状（2.28）
 
-- **玩法**：红蓝对战（单人对战的 AI 还没做），11 种陆军（9 种已有模型：步兵 / 反坦克兵、轻中重坦、自行火炮、侦察车、装甲运输车、多管火箭车）；占领、合流、攻击 / 还击、间接火力、弹药、运输（装载 / 卸载）、运输车补给（手动 + 回合开始自动）、据点修理与收入、兵工厂生产、占总部 / 歼灭获胜。燃料开关 `CONFIG.fuel` 目前关着。
-- **画面**：待机动画（呼吸 / 炮塔缓扫 / 排气烟）、兵工厂烟囱冒烟、城市窗灯、总部信号灯（画质菜单可关）；装载走车尾门；步兵警戒瞄准；坦克攻击后炮口保持朝向。
-- **界面**：手机竖屏为主（系统竖屏时舞台自动转 90°，见 `src/battle/stage.js`），中 / 英文。
+- **玩法**：红蓝对战（单人 AI 还没做）。陆军单位的占领、合流、攻击 / 还击、间接火力、弹药、运输、补给、据点修理与收入、兵工厂生产、占总部 / 歼灭获胜。
+- **燃料**（高战 2 设定，菜单可关，下一局生效）：按移动力消耗扣；运输车或己方城市 / 总部 / 兵工厂补满；步兵类不耗。参数卡上低于 1/3 标「燃料不足」；耗尽后点单位直接弹原地操作菜单。
+- **天气**：晴 / 雨 / 雪，只影响移动力（菜单可关）。
+- **Blender 模型**：步兵、反坦克兵、轻坦、中坦、装甲运输车，六种建筑，树、山、沼泽和沙漠装饰。重坦、侦察车、自行火炮、火箭车等仍是代码模型。
+- **未开放**：海军、空军（船坞和机场已上图，点击提示即将开放）。
+- **界面**：手机为主（系统竖屏时舞台自动转 90°，见 `src/battle/stage.js`），中 / 英文。
 
 ## 本地运行
 
@@ -23,22 +26,23 @@ npm run serve                 # python3 -m http.server 8080 → http://localhost
 ```
 index.html, home.js, home.css   主页 + 战场（战场是 index.html 里的一个视图）
 src/
-  rules/     规则引擎：data.js（单位 / 地形 / 伤害表）、engine.js（移动 / 战斗 / 运输 / 补给 / 回合）、combat.js、save.js；纯数据 + 纯函数
-  game/      把美术接成「世界」：world.js（地块 / 单位 / 动画 / 建筑特效）、engine-map.js（引擎 ↔ 世界坐标）、map-builder.js、shell-fx.js、levels/（level1）、units/（坦克 / 轮式车 / 步兵适配层）
+  rules/     规则引擎：data.js（单位 / 地形 / 伤害表）、engine.js（移动 / 战斗 / 运输 / 补给 / 回合）、combat.js、weather.js、save.js；纯数据 + 纯函数
+  game/      把美术接成「世界」：world.js（地块 / 单位 / 动画 / 建筑特效）、engine-map.js（引擎 ↔ 世界坐标）、map-builder.js、shell-fx.js、levels/（level1）、units/（坦克 / 轮式车 / 步兵适配层）、*-glb.js（Blender 模型加载）
   battle/    战场页：main.js（关卡→世界→触控→循环）、camera / stage / detail / intel / arsenal / sfx 等
   i18n/      中英语言包
   app/       单位×地形测试页的 UI
-  art/       固定美术资产（程序化模型：units/ terrain/ water/ palette.js），一次做好、少改
+  art/       程序化美术（units/ terrain/ water/ board-edge.js palette.js）
   vendor/    three.module.js
+assets/      Blender 模型与贴图（每类一个文件夹）、主页与图标素材
 tools/       Node / Python 脚本：check-*.mjs（npm test）、smoke-*.py（浏览器冒烟）、pack / manifest / stamp / apply-package
-tests/       测试页（units-terrain、ui-style、orientation）
-docs/        HANDOFF（新窗口必读）、ARCHITECTURE、ART_PACKAGES、HOME、CHANGELOG、manifests/、archive/
+tests/       测试页（units-terrain、ui-style、orientation 等）
+docs/        HANDOFF（新窗口必读）、ARCHITECTURE、ART_PACKAGES、HOME、CHANGELOG、SIZES（单位车长）、manifests/、archive/
 ```
 
 ## 检查
 
 ```bash
-npm test                      # 布局 / 水域 / 海岸接缝 / 规则测试（45 项）/ 关卡适配器 / 语言包
+npm test                      # 布局 / 水域 / 海岸接缝 / 规则 / 天气测试/ 关卡适配器 / 语言包
 npm run stamp                 # 新增 / 删除 / 重命名 src/ 下的 js 后运行：重新生成各页面启动脚本里的文件清单
 ```
 
@@ -55,7 +59,7 @@ npm run stamp                 # 新增 / 删除 / 重命名 src/ 下的 js 后�
 把 zip **直接传到仓库根目录**，`.github/workflows/apply-package.yml` 会自动解压、覆盖、按清单删文件，再把 zip 删掉。
 
 - **升级包**（`升级包_x到y.zip`，只含改动的文件）：日常用这个；`升级说明.md` 写着改了什么，要删的文件在 `_delete.txt`。生成：`node tools/pack.mjs <你的版本> <新版本>`（需要 `docs/manifests/<你的版本>.json`，可以跳版本）。
-- **完整包**（`Gridmarch_vX_XX.zip`，整个仓库）：机器人会让仓库和包**完全一致**（包里没有的文件会被删），包必须带 `index.html`。每传一次 zip 都留在 git 历史里（约 15 MB），别频繁用；新开对话窗口时把它上传给 Claude 当起点，不一定要传 GitHub。
+- **完整包**（`Gridmarch_vX_XX.zip`，整个仓库）：机器人会让仓库和包**完全一致**（包里没有的文件会被删），包必须带 `index.html`。每传一次 zip 都留在 git 历史里，别频繁用；新开对话窗口时把它上传给 Claude 当起点，不一定要传 GitHub。
 - 操作：手机浏览器打开仓库根目录 → Add file → Upload files → 选 zip（别在「文件」App 里点开解压）→ Commit changes；一两分钟后看 Actions 页 `apply-package` 绿勾，再刷新页面确认版本号。
 - 机器人**没有权限改 `.github/workflows/`**，这类文件要手动上传；其他名字的 zip 一律不碰。脚本是 `tools/apply-package.py`，也能本地跑。
 
@@ -63,6 +67,7 @@ npm run stamp                 # 新增 / 删除 / 重命名 src/ 下的 js 后�
 
 - `docs/HANDOFF.md`：现状 + 已定决策 + 待决 + 下一步（新窗口唯一必读）
 - `docs/CROSS_PLATFORM.md`：跨平台协作指南（换 PC 客户端 / 换 AI 时的工作习惯、固定流程、开场白模板）
+- `docs/SIZES.md`：陆军单位建议车长
 - `docs/ARCHITECTURE.md`：分层、模块解析、世界约定、集成契约、测试
 - `docs/ART_PACKAGES.md`：美术包版本表与换包流程　`docs/HOME.md`：主页开发文档
 - `docs/CHANGELOG.md` + `docs/manifests/`：每个版本改了什么 / 文件指纹（生成升级包用，只留最近 5 个）
