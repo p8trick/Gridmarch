@@ -394,3 +394,11 @@
 #battle[data-lang=en] .ars-card .sub{white-space:nowrap}
 #battle[data-lang=en] .ars-card .pr b{font-size:11px}
 
+
+/* 2.26 低燃料强化提示：整行底色 + 标签；耗尽时呼吸 */
+#battle .drow.fwarn,#battle .drow.fcrit{border-radius:7px;padding-left:6px;padding-right:6px;margin-left:-6px;margin-right:-6px;background:rgba(255,212,90,.18)}
+#battle .drow.fwarn span,#battle .drow.fwarn b{color:#ffd45a}
+#battle .drow.fcrit{background:rgba(255,107,94,.24);animation:fuelPulse 1.2s ease-in-out infinite}
+#battle .drow.fcrit span,#battle .drow.fcrit b{color:#ff6b5e}
+#battle .drow em{font-style:normal;font-weight:800;font-size:.85em;margin-left:6px}
+@keyframes fuelPulse{50%{background:rgba(255,107,94,.45)}}

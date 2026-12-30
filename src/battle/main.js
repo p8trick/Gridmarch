@@ -57,6 +57,8 @@ export async function mountBattle(host, stage, opts = {}) {
   <ul class="pmenu" id="pMain">
     <li><button class="item" data-act="resume"><span class="txt"><span class="main" data-i18n="menu.resume">继续</span></span></button></li>
     <li><button class="item" data-act="quality"><span class="txt"><span class="main" data-i18n="menu.quality">画质</span></span></button></li>
+    <li><button class="item" data-act="fuel"><span class="txt"><span class="main" data-i18n="menu.fuel">燃料</span><span class="pst" id="pFuelSt">开</span></span></button></li>
+    <li class="pnote" data-i18n="menu.fuelNote">开：车辆每走 1 点移动力耗 1 点燃料，耗尽走不动；靠运输车或己方城市 / 总部 / 兵工厂补满。步兵不耗。下一局生效</li>
     <li><button class="item" data-act="weather"><span class="txt"><span class="main" data-i18n="menu.weather">天气</span><span class="pst" id="pWeatherSt">开</span></span></button></li>
     <li class="pnote" data-i18n="menu.weatherNote">开：每天随机天气（晴为主，偶尔下雨 / 下雪），不预告；雨 / 雪整天有效，两方回合都结束后消失。雪：陆军移动力 −1；雨：轮式单位离开公路后移动力 −1。关：永远晴。下一局生效（关卡规定的天气不受影响）</li>
     <li><button class="item" data-act="sfx"><span class="txt"><span class="main" data-i18n="menu.sfx">界面音效</span><span class="pst" id="pSfxSt">开</span></span></button></li>
@@ -129,6 +131,7 @@ const resume = opts.resume || null;   // 0.99 存档：主页「继续」传进�
 const seed = resume ? Math.max(1, parseInt(resume.seed) || 1) : Math.max(1, parseInt(opts.seed) || (1 + Math.floor(Math.random() * 999999)));
 const army = resume ? !!resume.army : !!opts.army;
 let preset = makeLevel1(seed, {army: army ? TEST_ARMY : undefined});   // 0.86：默认没有起始单位；网址加 &units=1 给每方 4 个（冒烟测试用）
+let fuelOn = true; try { fuelOn = localStorage.getItem('gridmarch.fuel') !== '0'; } catch (e) {}
 let weatherOn = true; try { weatherOn = localStorage.getItem('gridmarch.weather') !== '0'; } catch (e) {}   // 1.80 菜单「天气」开关（下一局生效；存档的这一局用开局时定下的设置）
 { const q = /[?&]wx=(clear|rain|snow|random)/.exec(location.search); if (q) preset.weather = q[1] === 'random' ? {mode: 'random'} : {mode: 'fixed', kind: q[1]}; }   // 调试 / 冒烟：&wx=clear|rain|snow 整局锁死那种天气，&wx=random 强制随机
 if (resume) for (const old of [{airport: false}, {airport: false, dock: false}]) {   // 旧存档：2.04 没有机场，更早的连船坞也没有
@@ -136,6 +139,7 @@ if (resume) for (const old of [{airport: false}, {airport: false, dock: false}])
   preset = Object.assign(makeLevel1(seed, {army: army ? TEST_ARMY : undefined, ...old}), {weather: preset.weather});
 }
 const {game, specs, toEngine, toWorld} = createGameFromPreset(preset, {weatherOn, seed});   // 0.40：关卡 → 规则引擎（建筑归属、开局资金、起始部队）；目前只显示，还不能操作
+game.config.fuel = fuelOn;   // 2.25 菜单「燃料」开关（存档局沿用开局时的设置）
 let resumed = false, resumeBad = false;
 if (resume) {
   if (restoreGame(game, resume.game)) {   // 引擎状态写回；渲染层的单位规格和建筑归属按它重排（单位位置 / 血量 / 行动状态在后面 syncActed 里补）
@@ -203,6 +207,7 @@ const syncThreats = () => {   // 1.21 步兵邻格有敌军 = 站立瞄准朝向
     }
   }
 };
+const fuelLevel = u => { const max = RULE_UNITS[u.type].fuel; return !game.config.fuel || max === Infinity ? 0 : u.fuel <= 0 ? 2 : u.fuel * 3 < max ? 1 : 0; };
 const syncActed = () => { world.setBuilt([...game.built]); for (const id of [...alerts.keys()]) if (!game.units.some(q => q.id === id)) { alerts.delete(id); lastHit.delete(id); } syncThreats(); for (const u of game.units) { world.setActed(u.id, game.winner !== null ? game.winner >= 0 && u.owner !== game.winner : u.acted && u.owner === game.turn); if (!holdHp.has(u.id)) world.setHp(u.id, dispHp(u.hp)); } syncCaps(); };   // 0.73：同时同步血量角标（显示血量 < 10 才挂数字牌）；0.91：胜负已分 = 败方全部压灰、胜方恢复原色
 const produceHere = (type, cell) => {
   const [ex, ey] = toEngine(cell), r = engineProduce(game, ex, ey, type);
@@ -268,6 +273,7 @@ function atkRangeOf(eu) {
   return cells;
 }
 function pickUnit(eu) {
+  if (sel !== eu && fuelLevel(eu) === 2) { toast(tr('toast.noFuel')); sfx.play('deny', 'game'); }   // 2.26 燃料耗尽：点单位时说明（仍可原地待命 / 攻击）
   sel = eu; reach = engineReach(game, eu);
   world.showRange([...engineFoot(game, eu)].map(k => toWorld(k.split(',').map(Number))), world.unitById(eu.id));   // 1.14 底色铺到被单位占着的格子（点友军单位 = 重新选它；这些格子不在 reach 里，所以不会被当成落点）
 }
@@ -511,7 +517,7 @@ function infoUpdate() {
     const d = RULE_UNITS[eu.type], hp = dispHp(eu.hp);
     $('uCard').innerHTML = `<h3><i class="dot ${eu.owner === 0 ? 'b' : 'r'}"></i>${d.name}</h3>` +
       `<div class="drow"><span>${tr('card.hp')}</span><span class="hpbar"><i style="width:${eu.hp}%;background:${hp >= 7 ? '#6ee06e' : hp >= 4 ? '#ffd45a' : '#ff6b5e'}"></i></span><b>${eu.hp}/100</b></div>` +
-      `<div class="drow"><span>${tr('card.fuel')}</span><b>${d.fuel === Infinity ? '∞' : eu.fuel + '/' + d.fuel}</b></div>` +
+      `<div class="drow${['', ' fwarn', ' fcrit'][fuelLevel(eu)]}"><span>${tr('card.fuel')}${fuelLevel(eu) ? `<em>${tr(fuelLevel(eu) > 1 ? 'card.fuelEmpty' : 'card.fuelLow')}</em>` : ''}</span><b>${d.fuel === Infinity ? '∞' : eu.fuel + '/' + d.fuel}</b></div>` +
       `<div class="drow"><span>${tr('card.ammo')}</span><b${d.ammo && eu.ammo <= 0 ? ' class="zero"' : ''}>${d.ammo ? eu.ammo + '/' + d.ammo : '—'}</b></div>` +
       (d.carry ? `<div class="drow"><span>${tr('card.cargo')}</span><b>${eu.cargo ? RULE_UNITS[eu.cargo.type].name + ' ' + eu.cargo.hp + '/100' : tr('card.cargoEmpty')}</b></div>` : '');   // 1.20 运输车显示载员
   }
@@ -845,8 +851,9 @@ let precipMode = 'off', lastPrecip = 0;
 const WX_MODE = {clear: 'off', rain: 'rain', snow: 'snow'};
 function precipRender() { $('pPrecipSt').textContent = tr(precipFxOn ? 'menu.on' : 'menu.off'); $('pPrecipSt').classList.toggle('on', precipFxOn); precipSync(); }
 function precipSync() { const m = precipForce || (precipFxOn ? WX_MODE[weatherOf(game)] : 'off'); precipMode = m; world.setPrecip(m); mark(); }
+function fuelRender() { $('pFuelSt').textContent = tr(fuelOn ? 'menu.on' : 'menu.off'); $('pFuelSt').classList.toggle('on', fuelOn); }
 function weatherRender() { $('pWeatherSt').textContent = tr(weatherOn ? 'menu.on' : 'menu.off'); $('pWeatherSt').classList.toggle('on', weatherOn); }
-precipRender(); weatherRender();
+precipRender(); weatherRender(); fuelRender();
 function cloudText() { const w = world.cloudInfo(); return w.mode === 'off' ? tr('menu.off') : w.mode === 'test' ? tr('cloud.k.test') : tr('cloud.k.' + w.kind) + ' · ' + Math.round(w.cov * 100) + '%'; }
 wstyleRender();
 ulodRender();
@@ -905,6 +912,7 @@ pause.addEventListener('click', e => {
   else if (a === 'wstyle') { wstyle = wstyle === 1 ? 2 : 1; try { localStorage.setItem(WSTYLE_KEY, String(wstyle)); } catch (e) {} wstyleRender(); }
   else if (a === 'cloud') { cloudMode = cloudMode === 'natural' ? 'test' : cloudMode === 'test' ? 'off' : 'natural'; try { localStorage.setItem(CLOUD_KEY, cloudCode[cloudMode]); } catch (e) {} cloudRender(); }   // 自然 → 测试 → 关 → 自然
   else if (a === 'precip') { precipFxOn = !precipFxOn; try { localStorage.setItem('gridmarch.precipFx', precipFxOn ? '1' : '0'); } catch (e) {} precipRender(); }
+  else if (a === 'fuel') { fuelOn = !fuelOn; try { localStorage.setItem('gridmarch.fuel', fuelOn ? '1' : '0'); } catch (e) {} fuelRender(); toast(tr('toast.fuelNext')); }
   else if (a === 'weather') { weatherOn = !weatherOn; try { localStorage.setItem('gridmarch.weather', weatherOn ? '1' : '0'); } catch (e) {} weatherRender(); toast(tr('toast.weatherNext')); }
   else if (a === 'glint') { glintStar = !glintStar; try { localStorage.setItem('gridmarch.glint', glintStar ? 'star' : 'shard'); } catch (e) {} glintRender(); }
   else if (a === 'fx') { fxOn = !fxOn; try { localStorage.setItem(FX_KEY, fxOn ? '1' : '0'); } catch (e) {} fxRender(); }
