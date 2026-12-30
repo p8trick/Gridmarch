@@ -1,15 +1,20 @@
 // 2.18 棋盘边缘「干净切割」版：整圈边缘做成一个不受光照的网格（颜色固定，不因背光变脏）。
-// 陆地：高光细线 → 表层薄唇 → 土层 → 岩层（底部渐隐进背景）。水：亮水线 → 上浅下深的水体 → 海床沙线 → 土 / 岩。
+// 陆地：高光细线 → 表层薄唇 → 两层土 → 切面岩体（底部渐隐进背景）。水：亮水线 → 上浅下深的水体 → 海床沙线 → 土 / 岩。
 // 输入 runs：[{dx, dz, surface:'land'|'water', top:[[s, y, r, g, b], ...]}]，s = 沿边世界坐标，颜色为线性 RGB。
 import * as T from 'three';
 
 const clamp = x => Math.max(0, Math.min(1, x)), smooth = x => { x = clamp(x); return x * x * (3 - 2 * x); };
 const C = h => new T.Color(h);
-const SOIL_HI = C(0xa97c50), SOIL_LO = C(0x7d5637), ROCK_HI = C(0x596175), ROCK_LO = C(0x3b4252), BG = C(0x1b2227);
-const HUMUS = C(0x5e3f2a), CLAY = C(0xa35a3c), GRAVEL = C(0xc9a878), STONE = C(0xb59a78), ROCK_MID = C(0x4a5265), ROCK_SEAM = C(0x2c3240);
+const SOIL_HI = C(0x9d714a), SOIL_LO = C(0x7d5637), ROCK_HI = C(0x596175), ROCK_LO = C(0x3b4252), BG = C(0x1b2227);
+const HUMUS = C(0x5e3f2a);
 const FOAM = C(0xe4faff), WATER_HI = C(0x5fd0f0), WATER_MID = C(0x2389cf), WATER_LO = C(0x124c93), SAND = C(0xdcc48e), SAND_DEEP = C(0x6f7a78), WHITE = C(0xffffff);
 const LIP = .13, LINE = .032;
 const mix = (a, b, t) => a.clone().lerp(b, clamp(t));
+const STEP = .46, ROCK = C(0x565d70);
+const hash = i => { const v = Math.sin(i * 127.1) * 43758.5453; return v - Math.floor(v); };
+// 按世界坐标的折线起伏（节点间线性），跨格连续
+const jag = (u, base, amp, seed) => { const x = u / STEP, i = Math.floor(x), f = x - i; return base + amp * ((hash(i + seed * 17) * (1 - f) + hash(i + 1 + seed * 17) * f) * 2 - 1); };
+const rockLine = u => jag(u, -.66, .14, 2);
 const waterAt = d => d < .4 ? mix(WATER_HI, WATER_MID, d / .4) : mix(WATER_MID, WATER_LO, (d - .4) / .5);
 
 export function buildBoardEdge(runs, {x0, x1, z0, z1, bottom = -1.6}) {
@@ -42,30 +47,22 @@ export function buildBoardEdge(runs, {x0, x1, z0, z1, bottom = -1.6}) {
           const t = new T.Color(rgb[0], rgb[1], rgb[2]), hi = mix(t, WHITE, .22), lip = t.clone().multiplyScalar(.72);
           band(y - LINE, hi, hi); band(y - LIP, lip, lip.clone().multiplyScalar(.82));
         }
-        // 地层：腐殖土 → 黄土 → 红黏土 → 砾石带 → 灰岩 → 深岩；分界按世界坐标起伏，跨格连续
-        const w = (base, amp, f, ph) => base + amp * (Math.sin(u * f + ph) + .5 * Math.sin(u * f * 2.7 + ph * 1.9));
-        const phase = dx * 1.7 + dz * 3.1;
-        band(w(-.3, .045, 2.1, phase), HUMUS, HUMUS);
-        band(w(-.56, .06, 1.3, phase + 2), SOIL_HI, SOIL_LO);
-        band(w(-.68, .05, 1.7, phase + 4), CLAY, CLAY);
-        band(w(-.76, .05, 1.7, phase + 4.3), GRAVEL, GRAVEL);
-        band(w(-1.1, .085, .9, phase + 1), ROCK_HI, ROCK_MID);
-        band(w(-1.16, .085, .9, phase + 1), ROCK_SEAM, ROCK_SEAM);
-        band(bottom + .2, ROCK_MID, ROCK_LO);
+        // 两层土，分界折线状；下面的岩体另用切面三角形盖住（这里只垫底色防漏缝）
+        band(jag(u, -.34, .07, 1), HUMUS, HUMUS);
+        band(rockLine(u), SOIL_HI, SOIL_LO);
+        const rockTop = last;
         band(bottom, ROCK_LO, BG);
+        out.rockTop = rockTop;
         return out;
       };
       const lo = top[0][0], hi = top.at(-1)[0];
-      // 嵌石与岩块：不规则六边形，伪随机只取决于世界坐标（每次开局一致）
-      const rnd = n => { const v = Math.sin(n * 127.1 + dx * 31.7 + dz * 57.3) * 43758.5453; return v - Math.floor(v); };
-      const stones = [];
-      for (let i = Math.ceil(lo / .42); i * .42 < hi; i++) {
-        stones.push([i * .42 + rnd(i) * .2, -.36 - rnd(i + 9) * .14, .05 + rnd(i + 3) * .045, STONE]);
-        if (rnd(i + 5) > .4) stones.push([i * .42 + .2, -1.29 - rnd(i + 7) * .08, .09 + rnd(i + 2) * .07, ROCK_HI]);
-      }
+      const rnd = (n, m) => { const v = Math.sin(n * 12.9898 + m * 78.233 + dx * 31.7 + dz * 57.3) * 43758.5453; return v - Math.floor(v); };
+      const knots = [lo];
+      for (let i = Math.ceil(lo / STEP); i * STEP < hi - .12; i++) { const u = i * STEP + (hash(i) - .5) * .24; if (u > lo + .12 && u < hi - .12) knots.push(u); }
+      knots.push(hi);
       const at = s => { let k = 0; while (k < top.length - 2 && top[k + 1][0] < s) k++; const a = top[k], b = top[k + 1], f = b[0] - a[0] > 1e-9 ? clamp((s - a[0]) / (b[0] - a[0])) : 0; return a.map((v, i) => v + (b[i] - v) * f); };
       // 保留原始顶点（和地表严丝合缝），再补细分点让海床曲线圆滑
-      const ss = top.map(p => p[0]);
+      const ss = top.map(p => p[0]).concat(knots);
       for (let s = lo + .2; s < hi - .05; s += .2) ss.push(s);
       ss.sort((a, b) => a - b);
       let prev = null;
@@ -78,13 +75,21 @@ export function buildBoardEdge(runs, {x0, x1, z0, z1, bottom = -1.6}) {
         }
         prev = cur;
       }
+      // 切面岩体：抖动网格，每格两个三角形、明暗不同（和低多边形山体同一种语言）
       const out3 = (dx + dz) * .004;
-      for (const [u, y, r, c] of stones) {
-        if (u - r < lo || u + r > hi) continue;
-        if (water && y > at(u)[1] - .95) continue;   // 水体里不放石头
-        const q = (s, h, k) => { const v = c.clone().multiplyScalar(k * shade); const p = P(s, h); if (dx) p[0] += out3; else p[2] += out3; pos.push(...p); col.push(v.r, v.g, v.b); };
-        const ring = [0, 1, 2, 3, 4, 5].map(i => { const an = i * Math.PI / 3, l = r * (.7 + .5 * rnd(u * 7 + i)); return [u + Math.cos(an) * l, y + Math.sin(an) * l * .62]; });
-        ring.forEach((a, i) => { const b = ring[(i + 1) % 6], k = i < 3 ? 1.18 : .72; q(u, y, k); q(a[0], a[1], k); q(b[0], b[1], k); });
+      const tri = (a, b, c, k) => { for (const [u, y] of [a, b, c]) {
+        const v = mix(BG, ROCK, smooth((y - bottom) / .55)).multiplyScalar(k * shade), p = P(u, y);
+        if (dx) p[0] += out3; else p[2] += out3; pos.push(...p); col.push(v.r, v.g, v.b); } };
+      const nodes = knots.map(u => {
+        const p = at(u), t = column(u, p[1], p.slice(2)).rockTop, n = Math.round(u * 50);
+        const mu = u > lo && u < hi ? Math.max(lo, Math.min(hi, u + (rnd(n, 2) - .5) * .24)) : u;
+        return [[u, t], [mu, t - (t - bottom) * (.3 + .35 * rnd(n, 3))], [u, bottom]];
+      });
+      for (let i = 1; i < nodes.length; i++) for (let r = 0; r < 2; r++) {
+        const a = nodes[i - 1][r], b = nodes[i][r], c = nodes[i][r + 1], d = nodes[i - 1][r + 1];
+        const n = Math.round(nodes[i][0][0] * 50), k = r ? .8 : 1;
+        if (rnd(n, r + 5) > .5) { tri(a, b, c, k * (1.1 + .25 * rnd(n, r + 7))); tri(a, c, d, k * (.72 + .18 * rnd(n, r + 9))); }
+        else { tri(a, b, d, k * (1.15 + .2 * rnd(n, r + 7))); tri(b, c, d, k * (.76 + .18 * rnd(n, r + 9))); }
       }
     }
   }
