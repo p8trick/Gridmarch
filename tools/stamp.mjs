@@ -15,7 +15,7 @@ import fs from 'fs'; import path from 'path';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const walk = d => fs.readdirSync(path.join(root, d), {withFileTypes: true}).flatMap(e => e.isDirectory() ? walk(path.posix.join(d, e.name)) : [path.posix.join(d, e.name)]);
 const files = walk('src').filter(f => f.endsWith('.js')).sort();
-const pages = [...fs.readdirSync(root), ...fs.readdirSync(path.join(root, 'tests')).map(f => 'tests/' + f)].filter(f => f.endsWith('.html'));
+const pages = [...fs.readdirSync(root), ...(fs.existsSync(path.join(root, 'tests')) ? fs.readdirSync(path.join(root, 'tests')) : []).map(f => 'tests/' + f)].filter(f => f.endsWith('.html'));
 const bare = {three: 'src/vendor/three.module.js', palette: 'src/art/palette.js'};   // 裸名导入（美术模块里写 import 'three' / 'palette'）
 const MARK = /<!--GM-BOOT([^>]*?)-->[\s\S]*?<!--\/GM-BOOT-->/;
 let n = 0;

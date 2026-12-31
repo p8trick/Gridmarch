@@ -5,7 +5,7 @@ import fs from 'fs'; import path from 'path';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const walk = d => fs.readdirSync(path.join(root, d), {withFileTypes: true}).flatMap(e => e.isDirectory() ? walk(path.posix.join(d, e.name)) : [path.posix.join(d, e.name)]);
 const actual = new Set(walk('src').filter(f => f.endsWith('.js')).map(f => f.replace(/^src\//, '')));
-const pages = [...fs.readdirSync(root), ...fs.readdirSync(path.join(root, 'tests')).map(f => 'tests/' + f)].filter(f => f.endsWith('.html'));
+const pages = [...fs.readdirSync(root), ...(fs.existsSync(path.join(root, 'tests')) ? fs.readdirSync(path.join(root, 'tests')) : []).map(f => 'tests/' + f)].filter(f => f.endsWith('.html'));
 let bad = 0, n = 0;
 for (const page of pages) {
   const html = fs.readFileSync(path.join(root, page), 'utf8'); if (!/<!--GM-BOOT/.test(html)) continue; n++;

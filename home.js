@@ -5,7 +5,6 @@
   /* ===== 配置：增删菜单只改这里 ===== */
   var VER = window.GM_VERSION || 'dev';       // 版本号在 index.html 里（唯一位置）；跳转时带上 ?v=，各页面据此给所有文件加版本号
   var PARAMS = new URLSearchParams(location.search);   // 开发用：index.html?go=battle&seed=N&debug=1 直接进战场
-  var DEV_URL = 'tests/units-terrain.html?v=' + VER;   // 开发入口：连点标题 5 次 → 单位×地形测试页
   var SAVE_KEY = 'gridmarch.save';            // 有这个键就视为有存档
   var LANG_KEY = 'gridmarch.lang';
   var SFX_KEY = 'gridmarch.sfx';              // 界面音效开关（src/battle/sfx.js 读同一个键；'0' = 关）
@@ -140,14 +139,6 @@
     renderSfx();
   }
 
-  /* ===== 开发入口：连点标题 5 次 → 单位×地形测试页 ===== */
-  var taps = 0, tapTimer = 0;
-  $('.title').addEventListener('click', function () {
-    taps++;
-    clearTimeout(tapTimer);
-    tapTimer = setTimeout(function () { taps = 0; }, 2000);
-    if (taps >= 5) { taps = 0; location.href = DEV_URL; }
-  });
 
   /* ===== 虚拟横屏舞台：iPhone 竖屏锁定时整页转 90°（src/battle/stage.js，主页和战场共用这一个舞台）。主页没有换边按钮：在战场里换，选择存在本机，主页自动跟着 ===== */
   var stageEl = $('#stage'), bgEl = $('#bg');
