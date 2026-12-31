@@ -19,7 +19,6 @@ import {glbDockReady, createGlbDock, placeGlbDock, DOCK_BEACON, DOCK_UNIT_MAX} f
 import {glbAirportReady, createGlbAirport, AIRPORT_BEACON, AIRPORT_BACK, AIRPORT_STAND_Z} from './airport-glb.js';
 import {PALETTE as P, MAT_TERRAIN, MAT_ACCENT} from 'palette';
 import {PRESETS, createWaterWorld, boardGrass, validateLayout, bridgeCellsOf} from './map-builder.js';
-import {emitLandStrataCell} from '../art/board-strata.js';
 import {buildBoardEdge} from '../art/board-edge.js';
 import {createRiverBridgeRun, createSeaBridgeHead, createSeaBridgeModule, BRIDGE_SPEC, seaBridgeHeadHeight, getBridgeSurfaceY} from '../art/terrain/bridges/bridge-performance.js';
 import {createDesertRegion, createSwampRegion} from '../art/terrain/desert-swamp/expansion-performance.js';
@@ -99,7 +98,7 @@ const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi
 const fbm = (x, y) => vn(x, y) * .6 + vn(x * 2.1 + 7.3, y * 2.1 + 3.1) * .3 + vn(x * 4.3 + 1.7, y * 4.3 + 9.2) * .1;
 
 // 棋盘：连续草地 + 海 + 岸壁；沙盘模式再加"地层截面"边缘与底座
-function makeBoard(sandbox, sampleH, floorTint, water, clean) {
+function makeBoard(sandbox, sampleH, floorTint, water) {
   const edgeRuns = [], pos = [], col = [], c3 = new THREE.Color();
   const tri = (a, b, c, color, out) => {
     const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
@@ -129,20 +128,13 @@ function makeBoard(sandbox, sampleH, floorTint, water, clean) {
       {out: [0, 0, -1], n: MAP.x, fix: Z0, along: 'x', cellOf: cx => [cx, MAP.z[0]]},
       {out: [0, 0, 1], n: MAP.x, fix: Z1, along: 'x', cellOf: cx => [cx, MAP.z[1]]},
     ];
-    // —— 陆地侧壁：统一地质切面（art/board-strata.js，与海岸 / 海水切面共用地层高度）
-    const isPureWaterCell = (cx, cz) => { const t = water.typeAt(cx, cz); return t === 'sea' || t === 'river'; };
     for (let si = 0; si < sides.length; si++) { const sd = sides[si];
       for (let c = sd.n[0]; c <= sd.n[1]; c++) {
         const [cx, cz] = sd.cellOf(c);
         if (water.typeAt(cx, cz) !== 'land') continue;   // 水 / 海岸 / 河格的棋盘外缘由水域组件自己的切面负责
         const k = cx + ',' + cz, biome = SAND_SET.has(k) ? 'desert' : SWAMP_SET.has(k) ? 'swamp' : 'grass';
-        if (clean) {   // 2.18 干净切割：只记下顶边，整圈边缘在 rebuildBoard 里统一生成
           const t = new THREE.Color(biome === 'desert' ? 0xe3b450 : biome === 'swamp' ? 0x5d6632 : boardGrass(cx, cz));
           edgeRuns.push({dx: sd.out[0], dz: sd.out[2], surface: 'land', top: Array.from({length: 9}, (_, j) => { const u = c * 2 - 1 + j * .25; return [u, sampleH ? (sd.along === 'z' ? sampleH(sd.fix - sd.out[0] * .02, u) : sampleH(u, sd.fix - sd.out[2] * .02)) : 0, t.r, t.g, t.b]; })});
-          continue;
-        }
-        emitLandStrataCell(pos, col, {sd, si, c, sampleH, biome, topColorHex: biome === 'grass' ? boardGrass(cx, cz) : null, bottom: BASE_Y,
-          touchWaterLo: c > sd.n[0] && isPureWaterCell(...sd.cellOf(c - 1)), touchWaterHi: c < sd.n[1] && isPureWaterCell(...sd.cellOf(c + 1))});
       }
     }
     // 0.62：去掉了原来比棋盘大一圈的底座（外扩 0.2 的台阶 + 深色裙边）——棋盘四周的地层侧壁 / 深海切面直接落到 BASE_Y，像沙盘切出来的一块
@@ -197,7 +189,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   function fitShadow(halfW, halfH, pitchDeg) { const r = Math.max(12, Math.ceil((Math.hypot(halfW, halfH / Math.sin(pitchDeg * Math.PI / 180)) + 4) / 2) * 2); if (r === shadowR) return false; shadowR = r; setShadowRadius(r); return true; }
   function sunFollow(x, z) { const sx = Math.round(x), sz = Math.round(z); sun.target.position.set(sx, 0, sz); sun.position.set(sx + SUN_OFF[0], SUN_OFF[1], sz + SUN_OFF[2]); sun.target.updateMatrixWorld(); }
 
-  const state = {infPose: 'idle', infGait: 'run', treeK: .86, mtnK: 1, unitK: 1, artK: ART_K, artElev: ART_ELEV, annexPush: true, rings: false, units: true, cull: true, idle: false, badges: false, selected: null, clsK: {...CLS_DEFAULT}, treeMode: 1, edgeClean: true, sizeMode: 0, floorTint: false, terrBadges: false, camA: 0, pitchDeg: 55, hpK: 1, hpTuck: .4, capStyle: 'bar', viewQuarter: 0, bldFollow: true, sandbox: true};
+  const state = {infPose: 'idle', infGait: 'run', treeK: .86, mtnK: 1, unitK: 1, artK: ART_K, artElev: ART_ELEV, annexPush: true, rings: false, units: true, cull: true, idle: false, badges: false, selected: null, clsK: {...CLS_DEFAULT}, treeMode: 1, sizeMode: 0, floorTint: false, terrBadges: false, camA: 0, pitchDeg: 55, hpK: 1, hpTuck: .4, capStyle: 'bar', viewQuarter: 0, bldFollow: true, sandbox: true};
 
   const water = createWaterWorld(mapPreset, {cutaway: true}); scene.add(water.group);   // 海 / 浅滩 / 断崖 / 河（外缘切面随"沙盘边缘"开关）
   // 桥：A 型河桥（河格上）/ B 型跨海桥（两端桥头在海岸格里，中间在海格上）。桥是叠在水域上的附加模型，桥格对陆军可通行
@@ -273,7 +265,6 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   const rc = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0);
   const sampleH = (x, z) => { rc.set(new THREE.Vector3(x, 5, z), down); const h = rc.intersectObject(mountain, true)[0]; return h ? Math.max(0, h.point.y) : 0; };
   let ground = null, boardShadow = null, lastMtnK = -1, lastSand = null, lastTint = false;
-  let lastEdge = true;
   function addCleanEdge() {   // 海岸 / 深海切面的顶边取自水域组件，换掉它们的旧网格；挂在 ground 下面，重建时一起清掉
     const runs = [...ground.userData.edgeRuns];
     water.group.traverse(m => { if (m.isMesh && /cutaway/i.test(m.name) && m.userData.runs?.every(r => r.top)) { runs.push(...m.userData.runs); m.visible = false; } });
@@ -283,8 +274,8 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   function rebuildBoard() {
     if (ground) { scene.remove(ground); ground.geometry.dispose(); for (const c of ground.children) { c.geometry.dispose(); c.material.dispose(); } }
     applyMountainHeights();
-    ground = makeBoard(state.sandbox, sampleH, state.floorTint, water, state.edgeClean); scene.add(ground); lastTint = state.floorTint; water.setCutaway(state.sandbox);
-    lastEdge = state.edgeClean; if (state.sandbox && state.edgeClean) addCleanEdge();
+    ground = makeBoard(state.sandbox, sampleH, state.floorTint, water); scene.add(ground); lastTint = state.floorTint; water.setCutaway(state.sandbox);
+    if (state.sandbox) addCleanEdge();
     scene.background.set(state.sandbox ? '#1b2227' : '#26333c');
     lastMtnK = state.mtnK; lastSand = state.sandbox;
     // 0.62：去掉底座后，在棋盘底下垫一层很淡的软阴影（深色背景上让这块「切出来的沙盘」不至于悬空）
@@ -1547,7 +1538,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     addUnit(spec) { const u = makeUnit(spec, units.length); units.push(u); this.apply(state.camA); return u; },   // 0.55：生产出的新单位（spec 同开局单位）；重排一次让它落到兵工厂上、建筑附楼让位
     TREE_LABELS, SIZE_LABELS, cycleOwner, setInfPose, fireInfantry, buildings, bldMap, animate, flowTick, flow, waterTick, swampTick, setWaterStyle, setFx, setGlint, setPrecip, precipTick, precipBegin, precipEnd, fxInfo: () => contact.info(), wfx, setUnitLod: setInfantryLod, unitLod: infantryLod, setMountainLod: setMtnLod, mountainLod: () => mtnLod, setVegLod, vegLod: () => vegLod, setVehicleLod: setVehLod, vehicleLod: () => vehLod, setCloud, cloudTick, cloudBegin, cloudEnd, cloudAmt: () => CLOUD_U.uCloudA.value.x, cloudInfo: () => weather.info(), setIdle, setBuilt, cull, update, select, deselect, canMoveTo, moveTo, cellFromRay, reachable, tkey, MOVE,
     beforeRender() {},
-    apply(camAngle) { state.camA = camAngle; state.viewQuarter = (((Math.round((camAngle - .08 * Math.PI) / (Math.PI / 2))) % 4) + 4) % 4; if (state.sandbox !== lastSand || state.mtnK !== lastMtnK || state.floorTint !== lastTint || state.edgeClean !== lastEdge) rebuildBoard(); syncMountains(); applyUnits(); rings.visible = state.rings && state.units; return refreshTrees(camAngle); },
+    apply(camAngle) { state.camA = camAngle; state.viewQuarter = (((Math.round((camAngle - .08 * Math.PI) / (Math.PI / 2))) % 4) + 4) % 4; if (state.sandbox !== lastSand || state.mtnK !== lastMtnK || state.floorTint !== lastTint) rebuildBoard(); syncMountains(); applyUnits(); rings.visible = state.rings && state.units; return refreshTrees(camAngle); },
     stats() {
       const visTri = o => { let n = 0; o.traverseVisible(m => { if (m.isMesh) { const g = m.geometry; n += (g.index ? g.index.count : g.attributes.position.count) / 3; } }); return Math.round(n); };
       const t = {buildings: buildings.reduce((n, b) => n + visTri(b.visual), 0), ground: triCount(ground), water: visTri(water.group), bridges: triCount(bridgeGroup), infantry: infantryTriCount(), roads: triCount(roads), desert: sand ? triCount(sand) : 0, swamp: marsh ? triCount(marsh) : 0, mountain: triCount(mountain), trees: trees.reduce((n, x) => n + visTri(x.obj), 0), units: units.reduce((n, u) => n + u.tris, 0)};

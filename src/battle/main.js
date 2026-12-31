@@ -77,7 +77,6 @@ export async function mountBattle(host, stage, opts = {}) {
   <ul class="pmenu" id="pQual" hidden>
     <li><button class="item" data-act="canim"><span class="txt"><span class="main" data-i18n="menu.combatAnim">作战动画</span><span class="pst" id="pCombatSt">开</span></span></button></li>
     <li><button class="item" data-act="mshadow"><span class="txt"><span class="main" data-i18n="menu.mshadow">移动中阴影</span><span class="pst" id="pMShadowSt">简易</span></span></button></li>
-  <li><button class="item" data-act="edge"><span class="txt"><span class="main" data-i18n="menu.edge">棋盘边缘</span><span class="pst" id="pEdgeSt">新版</span></span></button></li>
   <li><button class="item" data-act="hptuck"><span class="txt"><span class="main" data-i18n="menu.hpTuck">血量角标左移</span><span class="pst" id="pTuckSt">40%</span></span></button></li>
     <li class="pnote" data-i18n="menu.tuckNote">角标左边压进模型的量（占角标宽度）：0% = 角标整块在模型右下角外面，数值越大越贴向模型。点一下换下一档</li>
     <li><button class="item" data-act="glbbld"><span class="txt"><span class="main" data-i18n="menu.glbBld">新建筑模型</span><span class="pst" id="pBldSt">开</span></span></button></li>
@@ -865,9 +864,6 @@ let tuckPct = 40; try { const v = +localStorage.getItem(TUCK_KEY); if (TUCKS.inc
 const tuckRender = () => { $('pTuckSt').textContent = tuckPct + '%'; world.setHpView({tuck: tuckPct / 100}); mark(); };
 tuckRender();
 // 2.18 棋盘边缘：新版（干净切割）/ 旧版（地质切面），方便真机对比
-let edgeClean = true; try { edgeClean = localStorage.getItem('gridmarch.edge') !== 'classic'; } catch (e) {}
-const edgeRender = () => { $('pEdgeSt').textContent = tr(edgeClean ? 'menu.edgeNew' : 'menu.edgeOld'); world.state.edgeClean = edgeClean; world.apply(cam.camA); mark(); };
-edgeRender();
 // 2.21 移动中阴影：默认「简易」（移动单位暂时不投影、脚下换柔和影子，整张阴影贴图不重画）；「实时」= 每帧重画（旧做法，对比用）
 let mShadow = 'blob'; try { if (localStorage.getItem('gridmarch.mshadow2') === 'every') mShadow = 'every'; } catch (e) {}
 const mShadowRender = () => { $('pMShadowSt').textContent = tr('menu.mshadow.' + mShadow); };
@@ -922,7 +918,6 @@ pause.addEventListener('click', e => {
   else if (a === 'idle') { idleOn = !idleOn; try { localStorage.setItem(IDLE_KEY, idleOn ? '1' : '0'); } catch (e) {} idleRender(); }
   else if (a === 'canim') { combatOn = !combatOn; try { localStorage.setItem(CANIM_KEY, combatOn ? '1' : '0'); } catch (e) {} canimRender(); }
   else if (a === 'mshadow') { mShadow = mShadow === 'blob' ? 'every' : 'blob'; try { localStorage.setItem('gridmarch.mshadow2', mShadow); } catch (e) {} mShadowRender(); }
-  else if (a === 'edge') { edgeClean = !edgeClean; try { localStorage.setItem('gridmarch.edge', edgeClean ? 'clean' : 'classic'); } catch (e) {} edgeRender(); }
   else if (a === 'hptuck') { tuckPct = TUCKS[(TUCKS.indexOf(tuckPct) + 1) % TUCKS.length]; try { localStorage.setItem(TUCK_KEY, String(tuckPct)); } catch (e) {} tuckRender(); }
   else if (a === 'fps') { fpsOn = !fpsOn; try { localStorage.setItem(FPS_KEY, fpsOn ? '1' : '0'); } catch (e) {} fpsChain = false; fpsRender(); }
   else if (a === 'sfx') { sfx.setEnabled(!sfx.enabled); sfxRender(); }   // 0.94 界面音效开关（同主页设置里的「音效」）
