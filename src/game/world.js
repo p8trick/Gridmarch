@@ -7,7 +7,7 @@ import {patchGrayTree, setMatGray} from '../art/gray.js';
 import {createInfantryActor, releaseInfantryActor, infantryTriCount, setInfantryLod, infantryLod} from './units/infantry-actors.js';
 import {createMountainRegion, createRoadStraight, createRoadBend, createRoadT, createRoadCross, createRoadEnd} from '../art/terrain/terrain-nature.js';
 // 六建筑 V1.6 R3 双版本 + P1 性能版 + D1 港口地形接入（性能版：同一建筑的多个部件合成少量 Mesh；直接改部件 Group 的位置 / 可见性后要 syncBuildingPerformance）
-import {createBuildingDisplay, setBuildingDisplayState, setBuildingAccent, getBuildingAccessories, createAirport, createDockyard, setDockyardState, syncBuildingPerformance, createDockyardTerrainSampler, mountDockyardOnTerrain} from '../art/terrain/buildings-index.js';
+import {createDockyardTerrainSampler} from './dock-terrain.js';
 import {pickTree, makeGlbTree, glbTreeMats, createFoliage, scaleTree} from './trees-glb.js';
 import {createGlbMountains} from './mountains-glb.js';
 import {createGlbSwamp} from './swamp-glb.js';
@@ -417,46 +417,18 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   // 建筑（按相机象限旋转；空置 = 完整街区，驻扎 = 主楼归位并露出站位锚点）
   const accentMats = {};
   const accentOf = o => accentMats[o] || (accentMats[o] = (m => (m.color.setHex(ACCENT_COL[o]), m))(MAT_ACCENT.clone()));
-  // 主建筑正面（朝向系内 z 最大值）。驻军时主建筑会缩回，贴着正面的附件（台阶）要跟着缩
-  const measureFront = display => {
-    const body = display.getObjectByName('view_facing').getObjectByName('building'); body.updateMatrix();
-    let zmax = -Infinity;
-    body.traverse(o => {
-      if (!o.isMesh) return;
-      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
-      const m = new THREE.Matrix4(); for (let n = o; n && n !== body; n = n.parent) { n.updateMatrix(); m.premultiply(n.matrix); }
-      m.premultiply(body.matrix);
-      zmax = Math.max(zmax, o.geometry.boundingBox.clone().applyMatrix4(m).max.z);
-    });
-    return zmax;
-  };
-  const TRANSPORT_MAKE = {bld_airport: createAirport, bld_dockyard: createDockyard};
   const buildings = BUILD_LIST.map(b => {
-    const tr = TRANSPORT_MAKE[b.type];
     let v, acc = [], dockAnchor = null;
-    if (b.type === 'bld_dockyard' && glbDockReady()) {   // 2.04 Blender 船坞
+    if (b.type === 'bld_dockyard') {
       v = createGlbDock(b.owner);
       const seaDirs = [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([dx, dz], q) => water.typeAt(b.cell[0] + dx, b.cell[1] + dz) === 'sea' ? q : -1).filter(q => q >= 0);
       dockAnchor = placeGlbDock(v, {cell: b.cell, seaDirs, sampleTerrain: createDockyardTerrainSampler(water.group), waterY: WATER_Y});
-    }
-    else if (b.type === 'bld_dockyard') {   // 船坞 D1：贴着实际海岸地形安装（自动找能放下水池的朝向）；根对象直接放进场景，不能套在带平移的父级下
-      v = tr(); v.userData.transport = true; v.userData.dock = true;   // 注意：不能改根对象的 name，D1 用它识别是不是船坞
-      let placement = null, lastErr = null; const sampler = createDockyardTerrainSampler(water.group);
-      for (const q of (b.quarter !== undefined ? [b.quarter] : [0, 1, 2, 3])) { try { placement = mountDockyardOnTerrain(v, {cell: b.cell, quarter: q, landY: 0, waterY: WATER_Y, sampleTerrain: sampler, autoFit: true, maxBerthShift: .70, allowNeighborOverhang: true}); break; } catch (e) { lastErr = e; } }
-      if (!placement) throw Error('船坞放不下 @ ' + b.cell + '：' + (lastErr?.message || '') );
-      const g = placement.anchors.ground; dockAnchor = {x: g.x ?? g[0], y: g.y ?? g[1], z: g.z ?? g[2]};
-    }
-    else if (b.type === 'bld_airport' && glbAirportReady()) { v = createGlbAirport(b.owner); Object.assign(bldMap.get(b.cell[0] + ',' + b.cell[1]), {stand: [0, AIRPORT_STAND_Z], pad: true}); }   // 2.05 Blender 机场（随视角转向）
-    else if (tr) { v = new THREE.Group(); v.name = b.type + '_display'; v.add(tr()); v.userData.transport = true; }
-    else if ((b.type === 'bld_hq' || b.type === 'bld_factory' || b.type === 'bld_city_large' || b.type === 'bld_city_small') && glbHqReady()) {   // Blender 新建筑：总部 / 兵工厂 / 大小城市
-      v = createGlbHq(b.owner, b.type.slice(4)); acc = v.userData.hqGlb.moving;
-      for (const p of acc) p.userData.cur = [...p.userData.home], p.userData.tgt = [...p.userData.home];
-    }
-    else { v = createBuildingDisplay(b.type); acc = getBuildingAccessories(v); for (const p of acc) p.userData.cur = [p.position.x, p.position.z], p.userData.tgt = [p.position.x, p.position.z]; }
+    } else if (b.type === 'bld_airport') { v = createGlbAirport(b.owner); Object.assign(bldMap.get(b.cell[0] + ',' + b.cell[1]), {stand: [0, AIRPORT_STAND_Z], pad: true}); }
+    else { v = createGlbHq(b.owner, b.type.slice(4)); acc = v.userData.hqGlb.moving; for (const p of acc) p.userData.cur = [...p.userData.home], p.userData.tgt = [...p.userData.home]; }
     if (dockAnchor) bldMap.get(b.cell[0] + ',' + b.cell[1]).dockAnchor = dockAnchor;   // 2.06 站位 / 高度查的是 bldMap，要挂上去（以前没挂，单位按普通建筑默认点站、还跟着视角转）
     if (!dockAnchor) v.position.set(b.cell[0] * 2, 0, b.cell[1] * 2);
     v.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(v);
-    return {...b, visual: v, acc, dockAnchor, front0: tr || v.userData.hqGlb ? 0 : measureFront(v)};
+    return {...b, visual: v, acc, dockAnchor};
   });
   const bq = () => state.bldFollow ? state.viewQuarter : 0;
   const bTheta = b => b.follow === false ? 0 : bq() * Math.PI / 2;
@@ -503,34 +475,6 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
 
   const ghostCache = new Map();
   const ghostOf = m => { let g = ghostCache.get(m); if (!g) { g = m.clone(); g.transparent = true; g.opacity = .5; g.depthWrite = false; ghostCache.set(m, g); } return g; };
-  // 附楼规则（按建筑类型 × 附件类型）：attach = 驻军时跟着主建筑正面一起后缩（贴着楼不悬空），被单位挡住即可；sym = 左右对称向外挤，两侧位移相同；挤到极限仍压到单位就整对一起消失
-  const ACC_RULES = {bld_hq: {steps: 'attach', wall: 'sym'}};
-  function applyAccRules(b, fp) {
-    const rules = ACC_RULES[b.type]; if (!rules || !fp) return;
-    const R = [-fp[0] / 2 - .04, .45 - fp[1] / 2 - .04, fp[0] / 2 + .04, .45 + fp[1] / 2 + .04];   // 与 v1.6 排布一致的单位占地框（朝向系）
-    const home = p => { p.position.set(p.userData.home[0], 0, p.userData.home[1]); p.rotation.y = 0; p.visible = true; };
-    const rect = p => { const [w, d] = Math.abs(Math.sin(p.rotation.y)) > .5 ? [p.userData.size[1], p.userData.size[0]] : p.userData.size; return [p.position.x - w / 2, p.position.z - d / 2, p.position.x + w / 2, p.position.z + d / 2]; };
-    const ov = (a, c) => a[0] < c[2] - .005 && a[2] > c[0] + .005 && a[1] < c[3] - .005 && a[3] > c[1] + .005;
-    const fixed = [];
-    const dz = measureFront(b.visual) - b.front0;          // 主建筑正面相对空置时的位移（驻军时为负）
-    for (const p of b.acc) if (rules[p.userData.type] === 'attach') { home(p); p.position.z += dz; fixed.push(rect(p)); }
-    const sym = b.acc.filter(p => rules[p.userData.type] === 'sym');
-    if (sym.length) {
-      let need = 0, room = Infinity;
-      for (const p of sym) {
-        home(p);
-        const [w, d] = p.userData.size, hx = Math.abs(p.userData.home[0]), hz = p.userData.home[1];
-        room = Math.min(room, .99 - (hx + w / 2));                                   // 向外还能挤多远（不出格）
-        if (hz + d / 2 > R[1] && hz - d / 2 < R[3]) need = Math.max(need, R[2] - (hx - w / 2));   // 要完全让开单位占地框需要挤多远
-      }
-      const sft = Math.max(0, Math.min(need, room));
-      for (const p of sym) p.position.x += (Math.sign(p.userData.home[0]) || 1) * sft;
-      // 兜底：挤到极限仍压到单位占地框时，该对镜像围墙一起消失（左右同时，保持对称）
-      const pairs = new Map(); for (const p of sym) { const k = Math.abs(p.userData.home[0]).toFixed(3) + '|' + p.userData.home[1].toFixed(3); (pairs.get(k) || pairs.set(k, []).get(k)).push(p); }
-      for (const ps of pairs.values()) { const hit = ps.some(p => ov(rect(p), R)); for (const p of ps) { p.visible = !hit; if (!hit) fixed.push(rect(p)); } }
-    }
-    for (const p of b.acc) if (!rules[p.userData.type] && p.visible) { const r = rect(p); if (fixed.some(f => ov(r, f))) p.visible = false; }   // 树 / 灌木若压到保留件就隐藏
-  }
   function refreshBuildings() {
     syncMountains();   // 1.75：单位出生 / 开始走 / 到达 / 被消灭 / 撤销移动 都会走到这里，山格的驻扎顶面要同步切换（原来只在转相机 apply() 里同步，镜头不动时单位站在没切驻扎的自然山顶上，靴子埋进山里，转一下镜头才好）
     for (const u of units) {   // 2.06 船坞 / 2.07 机场上的车太长会插进建筑：进驻期间临时缩小，离开即恢复
@@ -542,43 +486,13 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     for (const b of buildings) {
       const ou = units.find(u => !u.path && u.cell[0] === b.cell[0] && u.cell[1] === b.cell[1]), occ = !!ou;
       const hq = b.visual.userData.hqGlb;
-      if (!hq) setBuildingAccent(b.visual, b.capMat || accentOf(b.owner));   // 0.77：占领中的建筑用渐变色的专属材质
       if (hq) {   // 新总部：整栋换阵营贴图；占领进度只看头顶条
         hq.setOwner(b.owner); b.visual.rotation.y = hq.fixedYaw ?? bTheta(b);
         if (hq.kind === 'air') b.visual.position.set(b.cell[0] * 2 - AIRPORT_BACK * Math.sin(bTheta(b)), 0, b.cell[1] * 2 - AIRPORT_BACK * Math.cos(bTheta(b)));
         const was = hq.moving.map(p => [p.position.x, p.position.z]);
         layoutHqProps(b.visual, occ, state.annexPush && !!ou?.actors);
         hq.moving.forEach((p, i) => { const d = p.userData; d.tgt = [p.position.x, p.position.z]; d.cur = was[i]; if (p.visible) p.position.set(was[i][0], 0, was[i][1]); else d.cur = [...d.tgt]; });
-      } else if (b.visual.userData.transport) {
-        if (b.type === 'bld_airport') b.visual.rotation.y = bTheta(b);
-        else setDockyardState(b.visual.userData.dock ? b.visual : b.visual.children[0], {landOccupied: occ});
-      } else {
-        const th = bTheta(b);
-        let fp;
-        if (occ && state.annexPush) {   // 单位占地（相对建筑朝向的外接矩形），量化到 0.05 防止每帧重排
-          const psi = ou.yaw - th, cp = Math.abs(Math.cos(psi)), sp = Math.abs(Math.sin(psi));
-          const q = v => Math.min(2.6, Math.ceil(v / .05) * .05);
-          fp = [q(ou.fw * cp + ou.fl * sp), q(ou.fw * sp + ou.fl * cp)];
-        }
-        const prevKey = b.visual.userData.accessoryLayoutKey;
-        setBuildingDisplayState(b.visual, {occupied: occ, viewQuarter: bq(), ...(fp ? {unitFootprint: fp} : {})});
-        const grpA = b.visual.getObjectByName('vacant_annexes');
-        if (state.annexPush) {
-          grpA.visible = true;
-          if (b.visual.userData.accessoryLayoutKey !== prevKey) { applyAccRules(b, fp); for (const p of b.acc) { const d = p.userData; d.tgt = [p.position.x, p.position.z]; p.position.set(d.cur[0], 0, d.cur[1]); } syncBuildingPerformance(b.visual); }
-        } else {   // 不挤开：驻军时整组附楼隐藏，空置时归位
-          let ch = grpA.visible !== !occ; grpA.visible = !occ;
-          for (const p of b.acc) { const d = p.userData; d.cur = [p.userData.home[0], p.userData.home[1]]; d.tgt = [d.cur[0], d.cur[1]]; if (p.position.x !== d.cur[0] || p.position.z !== d.cur[1] || p.rotation.y !== 0 || !p.visible) ch = true; p.position.set(d.cur[0], 0, d.cur[1]); p.rotation.y = 0; p.visible = true; }
-          b.visual.userData.accessoryLayoutKey = undefined;
-          if (ch) syncBuildingPerformance(b.visual);
-        }
       }
-      const ghost = state.treeMode === 2 && occ;
-      b.visual.traverse(o => {
-        if (!o.isMesh) return;
-        if (o.name === 'accent' || o.name === 'tower_flag_accent') o.userData.orig = o.material; else o.userData.orig = o.userData.orig || o.material;
-        o.material = ghost ? ghostOf(o.userData.orig) : o.userData.orig;
-      });
     }
   }
   // 步兵测试接口：姿态（idle / aim / kneel）与开火。有选中的步兵就只作用于它，否则作用于全部不在移动中的步兵
@@ -667,7 +581,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
   }
   function capTint(b, from, to, f) {
     if (!b.capMat) b.capMat = accentOf('neutral').clone();
-    b.capMat.color.setHex(ACCENT_COL[from]).lerp(_cc.setHex(ACCENT_COL[to]), f); if (!b.visual.userData.hqGlb) setBuildingAccent(b.visual, b.capMat);
+    b.capMat.color.setHex(ACCENT_COL[from]).lerp(_cc.setHex(ACCENT_COL[to]), f);
   }
   function capClear(b) {
     const v = capVis.get(b);
@@ -677,7 +591,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
       if (v.wipe) { for (const o of [v.wipe.ov, v.wipe.edge]) { scene.remove(o); o.geometry.dispose(); o.material.dispose(); } for (const g of v.wipe.ghosts) { scene.remove(g); g.material.dispose(); } }
       capVis.delete(b);
     }
-    b.capMat = null; const hq = b.visual.userData.hqGlb; if (hq) hq.setOwner(b.owner); else setBuildingAccent(b.visual, accentOf(b.owner));
+    b.capMat = null; const hq = b.visual.userData.hqGlb; if (hq) hq.setOwner(b.owner);
   }
   function setCapStyle(st) { if (state.capStyle === st) return; state.capStyle = st; for (const b of [...capVis.keys()]) capClear(b); }   // 换样式：全部清掉，调用方再 setCaptureMarks 重建
   function setBuildingOwner(cell, owner) { const b = capB(cell); if (!b) return false; b.owner = owner; if (!capFx.some(e => e.b === b)) capClear(b); refreshBuildings(); return true; }

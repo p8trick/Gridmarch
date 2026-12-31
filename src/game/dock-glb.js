@@ -3,7 +3,7 @@
 // 对外借用新建筑的 userData.hqGlb 接口（换阵营贴图 / 驻军摆放），kind = 'dock'。
 import * as THREE from 'three';
 import {loadGlb, loadTexture} from './units/glb-lite.js';
-import {inspectDockyardBasin} from '../art/terrain/dockyard-terrain.js';
+import {inspectDockyardBasin} from './dock-terrain.js';
 
 const DIR = new URL('../../assets/dockyard/', import.meta.url).href;
 const VER = '?v=' + (globalThis.GM_VERSION || 'dev');

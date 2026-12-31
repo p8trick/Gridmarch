@@ -9,7 +9,6 @@ import {glbAirportReady, createGlbAirport} from '../game/airport-glb.js';
 import {PALETTE as P, MAT_TERRAIN, MAT_ACCENT} from 'palette';
 import {boardGrass} from '../game/map-builder.js';
 import {createSeaRegion} from '../art/water/sea-board-components.js';
-import {createBuildingDisplay, setBuildingAccent, createAirport, createDockyard} from '../art/terrain/buildings-performance.js';
 import {createDesertTile, createSwampTile} from '../art/terrain/desert-swamp/expansion-performance.js';
 import {desertSampler} from '../art/terrain/desert-swamp/expansion-terrain.js';
 import {createRoadStraight} from '../art/terrain/terrain-nature.js';
@@ -125,9 +124,9 @@ function build(tid, owner) {
     case 'cliff': topObj = grassTop(P.rock); [[-.35, -.2, 3], [.4, .35, 2], [.05, .1, 5]].forEach(([x, z, v], i) => { const t = tryMake(() => createMtnRock(v, i + 1)); if (t) props.push(place(t, x, z, 0, 1)); }); break;
     case 'hq': case 'city_large': case 'city_small': case 'factory': {
       topObj = grassTop(0xb9b7a0);
-      const v = tryMake(() => { if ((tid === 'hq' || tid === 'factory' || tid === 'city_large' || tid === 'city_small') && glbHqReady()) return createGlbHq(ownKey, tid); const b = createBuildingDisplay(BUILD[tid]); setBuildingAccent(b, accentOf(ownKey)); return b; }); if (v) props.push(v); break; }
-    case 'airport': topObj = grassTop(0xb9b7a0); { const v = tryMake(() => glbAirportReady() ? createGlbAirport(ownKey) : createAirport()); if (v) props.push(v); } break;
-    case 'port': topObj = grassTop(0xb9b7a0); { const v = tryMake(() => glbDockReady() ? createGlbDock(ownKey) : createDockyard()); if (v) props.push(v); }
+      const v = tryMake(() => createGlbHq(ownKey, tid)); if (v) props.push(v); break; }
+    case 'airport': topObj = grassTop(0xb9b7a0); { const v = tryMake(() => createGlbAirport(ownKey)); if (v) props.push(v); } break;
+    case 'port': topObj = grassTop(0xb9b7a0); { const v = tryMake(() => createGlbDock(ownKey)); if (v) props.push(v); }
       if (glbDockReady()) { const w = new THREE.Mesh(new THREE.PlaneGeometry(1.22, .8).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({color: 0x2f8fd6, roughness: .4})); w.position.set(0, .006, .6); props.push(w); } break;
     default: topObj = grassTop(grass);
   }

@@ -73,8 +73,6 @@ export default {
   "menu.back": "返回",
   "menu.combatAnim": "作战动画",
   "menu.idleAnim": "待机动画",
-  "menu.glbBld": "新建筑模型",
-  "toast.glbBldNext": "新建筑模型：下一局生效",
   "hud.sCloud": "云",
   "menu.cloud": "云影天气",
   "menu.cloudNat": "自然",

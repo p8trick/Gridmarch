@@ -73,8 +73,6 @@ export default {
   "menu.back": "Back",
   "menu.combatAnim": "Combat Animation",
   "menu.idleAnim": "Idle Animation",
-  "menu.glbBld": "New Building Models",
-  "toast.glbBldNext": "New building models: take effect next battle",
   "hud.sCloud": "cloud",
   "menu.cloud": "Cloud Weather",
   "menu.cloudNat": "Natural",
