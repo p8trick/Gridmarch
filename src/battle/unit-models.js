@@ -1,4 +1,4 @@
-import {addPlaceholder} from '../game/units/aa-placeholder.js';
+import {createPlaceholder} from '../game/units/aa-placeholder.js';
 import {createTank, createMLRSUnit} from '../game/units/tank-family.js';
 import {createArtillery} from '../art/units/artillery/artillery-performance.js';
 import {createGlbInfantryPreview, createGlbATPreview} from '../game/units/infantry-glb-actors.js';
@@ -14,8 +14,8 @@ const MAKE = {
   arty: team => createArtillery({faction: team, paint: true}),
   recon: team => createTank('scout', {faction: team}),
   apc: team => createTank('apc', {faction: team}),
-  aa: team => addPlaceholder(createTank('light', {faction: team}), 'aa', team),
-  missile: team => addPlaceholder(createTank('apc', {faction: team}), 'missile', team),
+  aa: team => createPlaceholder('aa', team),
+  missile: team => createPlaceholder('missile', team),
   rocket: team => { const m = createMLRSUnit({faction: team}); m.resetAnimation({travel: false}); return m; },   // 特写：展开待发（40°）
 };
 export const hasUnitModel = type => !!MAKE[type];

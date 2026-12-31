@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {addPlaceholder} from './units/aa-placeholder.js';
+import {createPlaceholder} from './units/aa-placeholder.js';
 import {createTank, createMLRSUnit, TRACK_GAUGE} from './units/tank-family.js';
 import {createShellFx} from './shell-fx.js';
 import {glbRocketMesh} from './units/infantry-glb-actors.js';
@@ -151,7 +151,7 @@ function makeBoard(sandbox, sampleH, floorTint, water) {
 
 // 步兵 V6.7：一个骨架原型 + 每队着色 + 共享几何的实例（units/soldier-instance.js）
 function createUnitModel(spec, idx) {
-  if (spec.k === 'tank') { const m = createTank(spec.type, {faction: spec.team}); return spec.ph ? addPlaceholder(m, spec.ph, spec.team) : m; }
+  if (spec.k === 'tank') return spec.ph ? createPlaceholder(spec.ph, spec.team) : createTank(spec.type, {faction: spec.team});
   if (spec.k === 'art') return spec.type === 'mlrs' ? createMLRSUnit({faction: spec.team}) : createArtillery({faction: spec.team, paint: true});
   return null;   // 步兵走 createInfantryActor（需要动画句柄）
 }
