@@ -4,8 +4,8 @@ with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
     pg = b.new_page(viewport={'width': 874, 'height': 402}); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
-    pg.add_init_script("localStorage.setItem('gridmarch.ai','1');localStorage.setItem('gridmarch.fx','0')")
-    pg.goto('http://localhost:8099/index.html?go=battle&seed=7&idle=0')
+    pg.add_init_script("localStorage.setItem('gridmarch.fx','0')")
+    pg.goto('http://localhost:8099/index.html?go=battle&ai=1&seed=7&idle=0')
     pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=90000)
     ok = pg.evaluate("""()=>{const B=window.battle,g=B.game;g.funds[0]=99999;const f=Object.keys(g.owners).filter(k=>g.owners[k]===0).map(k=>k.split(',').map(Number)).filter(([x,y])=>g.terrain[y][x]==='factory');
       return ['aa','missile'].map((t,i)=>{if(!f[i])return 'nofactory';if(t==='missile'){const u={...g.units[0]};return 'skip'}return B.produce(t,...f[i]).ok})}""")

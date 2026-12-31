@@ -60,7 +60,6 @@ export async function mountBattle(host, stage, opts = {}) {
     <li><button class="item" data-act="quality"><span class="txt"><span class="main" data-i18n="menu.quality">画质</span></span></button></li>
     <li><button class="item" data-act="fuel"><span class="txt"><span class="main" data-i18n="menu.fuel">燃料</span><span class="pst" id="pFuelSt">开</span></span></button></li>
     <li class="pnote" data-i18n="menu.fuelNote">开：车辆每走 1 点移动力耗 1 点燃料，耗尽走不动；靠运输车或己方城市 / 总部 / 兵工厂补满。步兵不耗。下一局生效</li>
-    <li><button class="item" data-act="ai"><span class="txt"><span class="main" data-i18n="menu.ai">电脑对手（红方）</span><span class="pst" id="pAiSt">关</span></span></button></li>
     <li><button class="item" data-act="weather"><span class="txt"><span class="main" data-i18n="menu.weather">天气</span><span class="pst" id="pWeatherSt">开</span></span></button></li>
     <li class="pnote" data-i18n="menu.weatherNote">开：每天随机天气（晴为主，偶尔下雨 / 下雪），不预告；雨 / 雪整天有效，两方回合都结束后消失。雪：陆军移动力 −1；雨：轮式单位离开公路后移动力 −1。关：永远晴。下一局生效（关卡规定的天气不受影响）</li>
     <li><button class="item" data-act="sfx"><span class="txt"><span class="main" data-i18n="menu.sfx">界面音效</span><span class="pst" id="pSfxSt">开</span></span></button></li>
@@ -129,7 +128,6 @@ const seed = resume ? Math.max(1, parseInt(resume.seed) || 1) : Math.max(1, pars
 const army = resume ? !!resume.army : !!opts.army;
 let preset = makeLevel1(seed, {army: army ? TEST_ARMY : undefined});   // 0.86：默认没有起始单位；网址加 &units=1 给每方 4 个（冒烟测试用）
 let fuelOn = true; try { fuelOn = localStorage.getItem('gridmarch.fuel') !== '0'; } catch (e) {}
-let aiOn = false; try { aiOn = localStorage.getItem('gridmarch.ai') === '1'; } catch (e) {}   // 2.35 菜单「电脑对手」（红方，立即生效）
 let weatherOn = true; try { weatherOn = localStorage.getItem('gridmarch.weather') !== '0'; } catch (e) {}   // 1.80 菜单「天气」开关（下一局生效；存档的这一局用开局时定下的设置）
 { const q = /[?&]wx=(clear|rain|snow|random)/.exec(location.search); if (q) preset.weather = q[1] === 'random' ? {mode: 'random'} : {mode: 'fixed', kind: q[1]}; }   // 调试 / 冒烟：&wx=clear|rain|snow 整局锁死那种天气，&wx=random 强制随机
 if (resume) for (const old of [{airport: false}, {airport: false, dock: false}]) {   // 旧存档：2.04 没有机场，更早的连船坞也没有
@@ -147,7 +145,7 @@ if (resume) {
   } else resumeBad = true;   // 地图和存档对不上（生成器改过）：开新局，见下面的提示
 }
 const gid = resumed ? resume.gid : Date.now().toString(36) + Math.random().toString(36).slice(2, 6);   // 这一局的身份：存档里带着它，投降 / 分出胜负 / 换图时只清掉「自己的」存档
-if (!resumed) game.config.ai = aiOn;
+game.config.ai = opts.mode === 'single';   // 2.37 单人固定对电脑，同屏固定两边玩家
 preset.layout.units = specs; preset.resumed = resumed;   // 1.00：继续存档时放宽「单位不能站在建筑上」的开局布局校验
 world = buildWorld({preset}); world.setOnFire((name, delay) => sfx.play(name, 'game', delay));   // 0.97 开火声由世界在开火那一刻回调
 const PITCH = {light: 1.1, medium: 1, heavy: .85, art: .95, scout: 1.25, apc: .95, mlrs: .9};   // 0.98 移动声：重型更低沉
@@ -648,7 +646,7 @@ function toast(text, ms = 1900) {   // 0.88：屏幕上方一条短提示（红�
   el.textContent = text; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), ms);
 }
 // ── 存档 / 投降 / 解散（0.99）──
-const SAVE_KEY = 'gridmarch.save';   // 只有一个存档位：主页「继续」读它。里面带 gid，投降 / 分出胜负 / 换图时只清自己这一局的
+const SAVE_KEY = opts.mode === 'hot' ? 'gridmarch.save.hot' : 'gridmarch.save';   // 只有一个存档位：主页「继续」读它。里面带 gid，投降 / 分出胜负 / 换图时只清自己这一局的
 function saveGame() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify({v: 1, gid, seed, army, ver: window.GM_VERSION || '', savedAt: Date.now(), game: serializeGame(game), cam: {x: cam.target.x, z: cam.target.z, yaw: cam.yaw}, camMem})); return true; } catch (e) { return false; }
 }
@@ -882,9 +880,8 @@ const WX_MODE = {clear: 'off', rain: 'rain', snow: 'snow'};
 function precipRender() { $('pPrecipSt').textContent = tr(precipFxOn ? 'menu.on' : 'menu.off'); $('pPrecipSt').classList.toggle('on', precipFxOn); precipSync(); }
 function precipSync() { const m = precipForce || (precipFxOn ? WX_MODE[weatherOf(game)] : 'off'); precipMode = m; world.setPrecip(m); mark(); }
 function fuelRender() { $('pFuelSt').textContent = tr(fuelOn ? 'menu.on' : 'menu.off'); $('pFuelSt').classList.toggle('on', fuelOn); }
-function aiRender() { $('pAiSt').textContent = tr(game.config.ai ? 'menu.on' : 'menu.off'); $('pAiSt').classList.toggle('on', !!game.config.ai); }
 function weatherRender() { $('pWeatherSt').textContent = tr(weatherOn ? 'menu.on' : 'menu.off'); $('pWeatherSt').classList.toggle('on', weatherOn); }
-precipRender(); weatherRender(); fuelRender(); aiRender();
+precipRender(); weatherRender(); fuelRender();
 function cloudText() { const w = world.cloudInfo(); return w.mode === 'off' ? tr('menu.off') : w.mode === 'test' ? tr('cloud.k.test') : tr('cloud.k.' + w.kind) + ' · ' + Math.round(w.cov * 100) + '%'; }
 wstyleRender();
 ulodRender();
@@ -935,7 +932,6 @@ pause.addEventListener('click', e => {
   else if (a === 'cmd') setPage('cmd');
   else if (a === 'back') setPage('main');
   else if ((a === 'disband' || a === 'surrender') && aiTurn()) toast(tr('toast.aiTurn'));
-  else if (a === 'ai') { aiOn = !aiOn; try { localStorage.setItem('gridmarch.ai', aiOn ? '1' : '0'); } catch (e) {} if (aiTurn() && acting) { undoMove(); clearAct(); } game.config.ai = aiOn; aiPlan = null; aiRender(); hud(); mark(); }
   else if (a === 'disband') { pause.hidden = true; startDisband(); }
   else if (a === 'surrender') { pause.hidden = true; askConfirm(tr('confirm.surrender.title'), tr('confirm.surrender.body'), tr('confirm.surrender.ok'), () => { clearSave(); unmountBattle(); if (opts.onExit) opts.onExit(); }); }
   else if (a === 'ulod') { ulodMode = ulodMode === 'auto' ? '0' : ulodMode === '0' ? 'low' : 'auto'; try { localStorage.setItem(ULOD_KEY, ulodMode); } catch (e) {} ulodRender(); }

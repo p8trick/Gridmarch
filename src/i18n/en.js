@@ -57,7 +57,6 @@ export default {
   "menu.command": "Command",
   "menu.resume": "Resume",
   "menu.sfx": "UI Sound",
-  "menu.ai": "CPU opponent (Red)",
   "toast.aiTurn": "CPU is moving, please wait",
   "menu.weather": "Weather",
   "menu.weatherNote": "On: random weather each day (mostly clear, sometimes rain or snow), never announced in advance. Rain / snow lasts the whole day and clears once both sides have played. Snow: land units −1 move. Rain: wheeled units −1 move after leaving roads. Off: always clear. Takes effect next battle (weather fixed by a level is not affected)",

@@ -40,7 +40,7 @@ with sync_playwright() as p:
     before = snap(); gid = pg.evaluate('()=>window.battle.gid')
     pg.wait_for_function('()=>!window.battle.world.busy()', timeout=60000)
     pause('home'); pg.wait_for_timeout(500)
-    assert pg.is_visible('#homeView') and pg.evaluate('()=>!!localStorage.getItem("gridmarch.save")'), '回到主页且有存档'
+    assert pg.is_visible('#homeView') and pg.evaluate('()=>!!localStorage.getItem("gridmarch.save.hot")'), '回到主页且有存档'
     assert pg.get_attribute('.item[data-id=continue]', 'aria-disabled') is None, '有存档时「继续」应亮'
     # 4. 继续
     pg.click('.item[data-id=continue]'); ready()
@@ -49,10 +49,10 @@ with sync_playwright() as p:
     assert pg.evaluate('([id])=>!!window.battle.world.unitById(id).acted', [u['id']]), '已待命的步兵继续后应仍是灰的'
     assert pg.evaluate('([gid])=>window.battle.gid===gid', [gid]), '继续后仍是同一局（gid 相同）'
     # 5. 投降撤退：不存档，存档被清掉（1.00：不管存档属于哪一局，一律清空——先塞一个别的局的存档进去）
-    pg.evaluate('()=>localStorage.setItem("gridmarch.save", JSON.stringify({gid:"other-game", seed:1, game:{}}))')
+    pg.evaluate('()=>localStorage.setItem("gridmarch.save.hot", JSON.stringify({gid:"other-game", seed:1, game:{}}))')
     pause('cmd', 'surrender'); assert not pg.is_hidden('#endm') and '投降' in pg.inner_text('#eTitle'), pg.inner_text('#eTitle')
     pg.click('#endm [data-act=ok]'); pg.wait_for_timeout(600)
-    assert pg.is_visible('#homeView') and pg.evaluate('()=>localStorage.getItem("gridmarch.save")') is None, '投降后存档应被清掉'
+    assert pg.is_visible('#homeView') and pg.evaluate('()=>localStorage.getItem("gridmarch.save.hot")') is None, '投降后存档应被清掉'
     assert pg.get_attribute('.item[data-id=continue]', 'aria-disabled') == 'true', '没有存档了「继续」应变灰'
     assert not errs, errs
     print('PASS smoke-save'); b.close()

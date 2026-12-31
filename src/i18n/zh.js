@@ -57,7 +57,6 @@ export default {
   "menu.command": "军务",
   "menu.resume": "继续",
   "menu.sfx": "界面音效",
-  "menu.ai": "电脑对手（红方）",
   "toast.aiTurn": "电脑行动中，请稍候",
   "menu.weather": "天气",
   "menu.weatherNote": "开：每天随机天气（晴为主，偶尔下雨 / 下雪），不预告；雨 / 雪整天有效，两方回合都结束后消失。雪：陆军移动力 −1；雨：轮式单位离开公路后移动力 −1。关：永远晴。下一局生效（关卡规定的天气不受影响）",

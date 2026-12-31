@@ -5,17 +5,31 @@
   /* ===== 配置：增删菜单只改这里 ===== */
   var VER = window.GM_VERSION || 'dev';       // 版本号在 index.html 里（唯一位置）；跳转时带上 ?v=，各页面据此给所有文件加版本号
   var PARAMS = new URLSearchParams(location.search);   // 开发用：index.html?go=battle&seed=N&debug=1 直接进战场
-  var SAVE_KEY = 'gridmarch.save';            // 有这个键就视为有存档
   var LANG_KEY = 'gridmarch.lang';
   var SFX_KEY = 'gridmarch.sfx';              // 界面音效开关（src/battle/sfx.js 读同一个键；'0' = 关）
 
-  var MENU = [
-    { id: 'continue', zh: '继续',     en: 'Continue',      needsSave: true, go: { resume: true } },
-    { id: 'single',   zh: '单人对战', en: 'Single Player', go: { battle: true } },
-    { id: 'multi',    zh: '多人对战', en: 'Multiplayer',   go: { toast: 'soon' } },
-    { id: 'editor',   zh: '编辑器',   en: 'Editor',        go: { toast: 'soon' } },
-    { id: 'settings', zh: '设置',     en: 'Settings',      go: { settings: true } }
-  ];
+  // 2.37：主页分层菜单。单人 = 固定对电脑；多人 → 同屏（两边都是玩家）/ 联机（未开放）。两种模式各存一份档。
+  var SLOTS = { single: 'gridmarch.save', hot: 'gridmarch.save.hot' };
+  function readSave(mode) { try { var d = JSON.parse(load(SLOTS[mode])); return d && d.game ? d : null; } catch (e) { return null; } }
+  function latest() { var a = readSave('single'), b = readSave('hot'); return b && (!a || (b.savedAt || 0) > (a.savedAt || 0)) ? 'hot' : a ? 'single' : null; }
+  function item(id, zh, en, go, off) { return { id: id, zh: zh, en: en, go: go, off: off }; }
+  function cont(mode, tag) {
+    var d = mode && readSave(mode), day = d ? d.game.day : 0;
+    var zhTag = tag ? (mode === 'hot' ? '同屏 ' : '单人 ') : '', enTag = tag ? (mode === 'hot' ? 'Hot-seat ' : 'Solo ') : '';
+    return item('continue', d ? '继续 · ' + zhTag + '第' + day + '天' : '继续', d ? 'Continue · ' + enTag + 'Day ' + day : 'Continue', { resume: mode }, !d);
+  }
+  var BACK = function (to) { return item('back', '返回', 'Back', { page: to }); };
+  function start(mode) { var has = !!readSave(mode); return item('new', '新开一局', 'New Game', has ? { page: 'over-' + mode } : { battle: mode }); }
+  var PAGES = {
+    root: function () { return [cont(latest(), true), item('single', '单人对战', 'Single Player', { page: 'single' }), item('multi', '多人对战', 'Multiplayer', { page: 'multi' }),
+      item('editor', '编辑器', 'Editor', { toast: 'soon' }), item('settings', '设置', 'Settings', { settings: true })]; },
+    single: function () { return [cont('single'), start('single'), BACK('root')]; },
+    multi: function () { return [item('hot', '同屏对战', 'Hot-seat', { page: 'hot' }), item('lan', '联机对战', 'Online', { toast: 'soon' }), BACK('root')]; },
+    hot: function () { return [cont('hot'), start('hot'), BACK('multi')]; },
+    'over-single': function () { return [item('yes', '覆盖旧存档并开局', 'Overwrite save & start', { battle: 'single', wipe: true }), BACK('single')]; },
+    'over-hot': function () { return [item('yes', '覆盖旧存档并开局', 'Overwrite save & start', { battle: 'hot', wipe: true }), BACK('hot')]; }
+  };
+  var page = 'root', MENU = [];
 
   var TITLE = {
     zh: { src: 'assets/title/title-zh.webp', alt: '方寸战线' },
@@ -33,7 +47,6 @@
 
   var menuEl = $('#menu'), titleEl = $('#title'), toastEl = $('#toast'), sheet = $('#settings');
   var lang = load(LANG_KEY) === 'en' ? 'en' : 'zh';
-  var hasSave = !!load(SAVE_KEY);
   var items = [], sel = -1, toastTimer = 0;
   /* 界面音效（0.94）：合成音，没有音频文件；主页 + 战场所有按钮的点击声都在 sfx.js 里统一挂（document 捕获阶段），这里只负责设置里的开关 */
   var sfxP = import('./src/battle/sfx.js').then(function (m) { m.sfx.install(); return m.sfx; });
@@ -41,6 +54,7 @@
 
   /* ===== 菜单 ===== */
   function build() {
+    MENU = PAGES[page](); menuEl.innerHTML = ''; items = []; sel = -1;
     MENU.forEach(function (m, i) {
       var li = document.createElement('li');
       li.style.setProperty('--i', i);
@@ -48,13 +62,14 @@
       b.type = 'button';
       b.className = 'item';
       b.dataset.id = m.id;
-      if (m.needsSave && !hasSave) b.setAttribute('aria-disabled', 'true');
+      if (m.off) b.setAttribute('aria-disabled', 'true');
       b.innerHTML = '<span class="txt"><span class="main"></span></span>';
       li.appendChild(b);
       menuEl.appendChild(li);
       items.push(b);
     });
   }
+  function show(p) { page = p; build(); applyLang(); for (var i = 0; i < items.length; i++) if (!isDisabled(i)) { select(i); break; } }
   function isDisabled(i) { return items[i].getAttribute('aria-disabled') === 'true'; }
   function select(i, focus) {
     if (i < 0 || i >= items.length || isDisabled(i)) return;
@@ -79,8 +94,9 @@
   function activate(i) {
     if (isDisabled(i)) return;
     var g = MENU[i].go;
-    if (g.battle) { setTimeout(function () { enterBattle(); }, 120); }
-    else if (g.resume) { setTimeout(function () { enterBattle(null, true); }, 120); }   // 0.99 继续：读存档回到战场
+    if (g.battle) { if (g.wipe) { try { localStorage.removeItem(SLOTS[g.battle]); } catch (e) {} } setTimeout(function () { enterBattle(null, false, g.battle); }, 120); }
+    else if (g.resume) { setTimeout(function () { enterBattle(null, true, g.resume); }, 120); }   // 0.99 继续：读存档回到战场
+    else if (g.page) { show(g.page); }
     else if (g.settings) { openSettings(); }
     else if (g.toast) { toast(g.toast); }
   }
@@ -162,16 +178,12 @@
      战场是 src/battle/main.js 里的模块，第一次进入时才载入；退出时它自己释放显存。 */
   var homeEl = $('#homeView'), battleEl = $('#battle'), battleOn = false;
   /* 存档（0.99）：战场里暂停菜单「返回主页」写 gridmarch.save（src/battle/main.js saveGame）；「继续」读它，没有存档时灰着 */
-  function refreshSave() {
-    hasSave = !!load(SAVE_KEY);
-    for (var i = 0; i < items.length; i++) if (MENU[i].needsSave) { if (hasSave) items[i].removeAttribute('aria-disabled'); else items[i].setAttribute('aria-disabled', 'true'); }
-  }
-  function enterBattle(seed, resume) {
+  function enterBattle(seed, resume, mode) {
     if (battleOn) return;
     var save = null;
     if (resume) {
-      try { save = JSON.parse(load(SAVE_KEY)); } catch (e) { save = null; }
-      if (!save || !save.game) { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} refreshSave(); toast(lang === 'en' ? 'Save data is damaged' : '存档已损坏，无法继续'); return; }
+      try { save = JSON.parse(load(SLOTS[mode])); } catch (e) { save = null; }
+      if (!save || !save.game) { try { localStorage.removeItem(SLOTS[mode]); } catch (e) {} show(page); toast(lang === 'en' ? 'Save data is damaged' : '存档已损坏，无法继续'); return; }
     }
     battleOn = true;
     homeEl.hidden = true; battleEl.hidden = false;
@@ -184,16 +196,15 @@
       return L.preload(urls, function (p) { ld.to(4 + p * 36, 150); }).then(function () { return ld; });
     }).catch(function () { return null; });   // 进度条本身出问题：不影响进入战场，mountBattle 会自己建一个
     ldP.then(function (ld) { return Promise.all([stageP, import('./src/battle/main.js')]).then(function (r) { return [r[0], r[1], ld]; }); }).then(function (r) {
-      return r[1].mountBattle(battleEl, r[0], { seed: seed, army: PARAMS.has('units'), resume: save, debug: PARAMS.has('debug'), onExit: exitBattle, loading: r[2] });
+      return r[1].mountBattle(battleEl, r[0], { mode: mode, seed: seed, army: PARAMS.has('units'), resume: save, debug: PARAMS.has('debug'), onExit: exitBattle, loading: r[2] });
     }).catch(function (e) {
       exitBattle(); toast('载入战场失败：' + (e && e.message || e));
     });
   }
   function exitBattle() {
-    battleOn = false; refreshSave();
+    battleOn = false;
     battleEl.hidden = true; battleEl.innerHTML = '';
-    homeEl.hidden = false;
-    if (sel >= 0) items[sel].focus({ preventScroll: true });
+    homeEl.hidden = false; show('root');
   }
 
   /* ===== 启动 ===== */
@@ -203,7 +214,7 @@
   build();
   applyLang();
   for (var i = 0; i < items.length; i++) { if (!isDisabled(i)) { select(i); break; } }
-  if (PARAMS.get('go') === 'battle') enterBattle(PARAMS.get('seed'));   // 开发直达
+  if (PARAMS.get('go') === 'battle') enterBattle(PARAMS.get('seed'), false, PARAMS.has('ai') ? 'single' : 'hot');   // 开发直达
   // 预载另一种语言的标题，切换时无延迟
   setTimeout(function () { new Image().src = TITLE[lang === 'zh' ? 'en' : 'zh'].src; }, 800);
 })();
