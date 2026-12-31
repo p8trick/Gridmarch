@@ -8,7 +8,7 @@ import {t} from '../i18n/index.js';
 
 export const CONFIG = {
   ammo: true,          // 弹药：主武器耗弹，打光后只能用副武器（机枪）
-  fuel: false,         // 燃料：0.33 先关，移动只受移动力限制
+  fuel: true,          // 燃料：2.25 启用（菜单可关）；移动花费几点扣几点，0 = 走不动
   joinRefund: 0.9,     // 合流溢出血量的返现比例（合流本身等定价后实现）
   swampDamage: 10,     // 沼泽：每次轮回到自己这一方的回合开始时（0.84 起；以前是自己回合结束时），站在上面的陆军掉 1 格血（内部血量 10 点 = 显示 1 格）；可致死
   swampKills: true,
