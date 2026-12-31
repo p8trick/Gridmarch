@@ -38,6 +38,7 @@ with sync_playwright() as p:
         u.x=c[0];u.y=c[1];B.world.placeAt(B.world.unitById(u.id),B.toWorld(c))}''', [u['id'], v['id']])
     # 3. 存档并回主页
     before = snap(); gid = pg.evaluate('()=>window.battle.gid')
+    pg.wait_for_function('()=>!window.battle.world.busy()', timeout=60000)
     pause('home'); pg.wait_for_timeout(500)
     assert pg.is_visible('#homeView') and pg.evaluate('()=>!!localStorage.getItem("gridmarch.save")'), '回到主页且有存档'
     assert pg.get_attribute('.item[data-id=continue]', 'aria-disabled') is None, '有存档时「继续」应亮'

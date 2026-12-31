@@ -8,7 +8,9 @@ with sync_playwright() as p:
     pg = b.new_page(viewport={'width':874,'height':402}); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
     pg.goto('http://localhost:8099/index.html?go=battle&seed=7&units=1&idle=0'); pg.wait_for_function('window.battle && window.battle.world && !document.querySelector("#loading")', timeout=120000); pg.wait_for_timeout(800)
-    info = pg.evaluate('''()=>{const B=window.battle,g=B.game,a=g.units.find(u=>u.owner===0&&u.type==='inf');
+    info = pg.evaluate('''()=>{const B=window.battle,g=B.game,inf=g.units.filter(u=>u.owner===0&&u.type==='inf');
+      const free=(a)=>[[1,0],[-1,0],[0,1],[0,-1],[2,0],[-2,0],[0,2],[0,-2],[1,1],[1,-1],[-1,1],[-1,-1]].some(([dx,dy])=>['plain','road'].includes(g.terrain[a.y+dy]?.[a.x+dx])&&!g.units.some(u=>u.x===a.x+dx&&u.y===a.y+dy));
+      const a=inf.find(free); if(!a) return {err:'没有身边有空地的步兵'};
       let fx=null;for(const k in g.owners){const [x,y]=k.split(',').map(Number);if(g.owners[k]===0&&g.terrain[y][x]==='factory'&&!g.units.some(u=>u.x===x&&u.y===y)&&!fx)fx=[x,y]}
       g.funds[0]=9999; const r=B.produce('apc',fx[0],fx[1]); if(!r.ok) return {err:r.err};
       const used=new Set(g.units.map(u=>u.x+','+u.y)); let cell=null;
