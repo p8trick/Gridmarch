@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {addPlaceholder} from './units/aa-placeholder.js';
 import {createTank, createMLRSUnit, TRACK_GAUGE} from './units/tank-family.js';
 import {createShellFx} from './shell-fx.js';
 import {glbRocketMesh} from './units/infantry-glb-actors.js';
@@ -150,7 +151,7 @@ function makeBoard(sandbox, sampleH, floorTint, water) {
 
 // 步兵 V6.7：一个骨架原型 + 每队着色 + 共享几何的实例（units/soldier-instance.js）
 function createUnitModel(spec, idx) {
-  if (spec.k === 'tank') return createTank(spec.type, {faction: spec.team});
+  if (spec.k === 'tank') { const m = createTank(spec.type, {faction: spec.team}); return spec.ph ? addPlaceholder(m, spec.ph, spec.team) : m; }
   if (spec.k === 'art') return spec.type === 'mlrs' ? createMLRSUnit({faction: spec.team}) : createArtillery({faction: spec.team, paint: true});
   return null;   // 步兵走 createInfantryActor（需要动画句柄）
 }
@@ -465,7 +466,7 @@ export function buildWorld({map = 'bay', preset = null} = {}) {
     const ring = new THREE.Mesh(new THREE.RingGeometry(STAND_R - .02, STAND_R + .02, 48), new THREE.MeshBasicMaterial({color: 0xffeed0, side: THREE.DoubleSide}));
     ring.rotation.x = -Math.PI / 2; rings.add(ring);
     const grayMats = actors ? null : patchGrayTree(model);   // 0.78：已行动变灰——坦克 / 火炮材质是每个单位自己的，直接改 uniform；步兵走批量绘制的实例颜色（见 art/gray.js）
-    const label = BADGE[spec.k === 'tank' || spec.type === 'at' || spec.type === 'mlrs' ? spec.type : spec.k];
+    const label = spec.ph ? (spec.ph === 'aa' ? '防' : '导') : BADGE[spec.k === 'tank' || spec.type === 'at' || spec.type === 'mlrs' ? spec.type : spec.k];
     const badge = makeBadge(label, spec.team); if (badge) { badge.visible = false; scene.add(badge); }
     const unit = {spec, holder, model, ring, badge, actors, grayMats, gear, grayK: 0, grayT: 0, msz, lbox, fw: 1, fl: 1, tbadge: null, phase: idx * 1.7, baseY: 0, baseScale: 1, cell: [...spec.c], yaw: spec.face, path: null, dist: 0, curY: 0, topOff: 1.5, x: spec.c[0] * 2, z: spec.c[1] * 2, tris: triCount(model)};
     applyVehShadow(unit); return unit;

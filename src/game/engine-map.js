@@ -17,9 +17,10 @@ export const MODEL_OF = {
   inf: {k: 'inf'}, mech: {k: 'inf', type: 'at'},
   tank: {k: 'tank', type: 'light'}, mdtank: {k: 'tank', type: 'medium'}, neotank: {k: 'tank', type: 'heavy'},
   arty: {k: 'art'},
-  recon: {k: 'tank', type: 'scout'}, apc: {k: 'tank', type: 'apc'}, rocket: {k: 'art', type: 'mlrs'},   // 1.16 轮式
+  recon: {k: 'tank', type: 'scout'}, apc: {k: 'tank', type: 'apc'}, rocket: {k: 'art', type: 'mlrs'},
+  aa: {k: 'tank', type: 'light', ph: 'aa'}, missile: {k: 'tank', type: 'apc', ph: 'missile'},   // 2.35 占位模型   // 1.16 轮式
 };
-const NAME = {inf: '步兵', mech: '反坦克兵', tank: '轻坦', mdtank: '中坦', neotank: '重坦', arty: '自行火炮', recon: '快速侦察车', apc: '装甲运输车', rocket: '多管火箭车'};
+const NAME = {inf: '步兵', mech: '反坦克兵', tank: '轻坦', mdtank: '中坦', neotank: '重坦', arty: '自行火炮', recon: '快速侦察车', apc: '装甲运输车', rocket: '多管火箭车', aa: '防空炮', missile: '防空导弹车'};
 
 export function terrainGrid(preset) {
   const L = preset.layout, plan = planWater(preset), [x0, x1] = preset.x, [z0, z1] = preset.z;

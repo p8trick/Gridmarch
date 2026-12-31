@@ -27,6 +27,7 @@ import {serializeGame, restoreGame, terrainSig} from '../rules/save.js';
 import {UNITS as RULE_UNITS, TERRAINS as RULE_TERRAINS} from '../rules/data.js';
 import {strike, pickWeapon} from '../rules/combat.js';
 import {weatherOf} from '../rules/weather.js';
+import {nextPlan} from '../rules/ai.js';
 import {dispHp, unitAt, produce as engineProduce, canProduce, endTurn as engineEndTurn, reachable as engineReach, footprint as engineFoot, pathOf, move as engineMove, undoMove as engineUndo, wait as engineWait, capture as engineCapture, disband as engineDisband, canCapture, attack as engineAttack, targetsOf, forecast, atUnitCap, join as engineJoin, joinTargetOf, load as engineLoad, unload as engineUnload, supply as engineSupply, supplyNeighbors, unloadCells, loadTargetOf, canLoadInto, relocated} from '../rules/engine.js';
 
 // 战场（正式游戏的页面层）：关卡 → 世界 → 相机 → 触控。规则引擎接入前，这里只负责把战场"摆出来、看得清、转得动"。
@@ -59,6 +60,7 @@ export async function mountBattle(host, stage, opts = {}) {
     <li><button class="item" data-act="quality"><span class="txt"><span class="main" data-i18n="menu.quality">画质</span></span></button></li>
     <li><button class="item" data-act="fuel"><span class="txt"><span class="main" data-i18n="menu.fuel">燃料</span><span class="pst" id="pFuelSt">开</span></span></button></li>
     <li class="pnote" data-i18n="menu.fuelNote">开：车辆每走 1 点移动力耗 1 点燃料，耗尽走不动；靠运输车或己方城市 / 总部 / 兵工厂补满。步兵不耗。下一局生效</li>
+    <li><button class="item" data-act="ai"><span class="txt"><span class="main" data-i18n="menu.ai">电脑对手（红方）</span><span class="pst" id="pAiSt">关</span></span></button></li>
     <li><button class="item" data-act="weather"><span class="txt"><span class="main" data-i18n="menu.weather">天气</span><span class="pst" id="pWeatherSt">开</span></span></button></li>
     <li class="pnote" data-i18n="menu.weatherNote">开：每天随机天气（晴为主，偶尔下雨 / 下雪），不预告；雨 / 雪整天有效，两方回合都结束后消失。雪：陆军移动力 −1；雨：轮式单位离开公路后移动力 −1。关：永远晴。下一局生效（关卡规定的天气不受影响）</li>
     <li><button class="item" data-act="sfx"><span class="txt"><span class="main" data-i18n="menu.sfx">界面音效</span><span class="pst" id="pSfxSt">开</span></span></button></li>
@@ -127,6 +129,7 @@ const seed = resume ? Math.max(1, parseInt(resume.seed) || 1) : Math.max(1, pars
 const army = resume ? !!resume.army : !!opts.army;
 let preset = makeLevel1(seed, {army: army ? TEST_ARMY : undefined});   // 0.86：默认没有起始单位；网址加 &units=1 给每方 4 个（冒烟测试用）
 let fuelOn = true; try { fuelOn = localStorage.getItem('gridmarch.fuel') !== '0'; } catch (e) {}
+let aiOn = false; try { aiOn = localStorage.getItem('gridmarch.ai') === '1'; } catch (e) {}   // 2.35 菜单「电脑对手」（红方，立即生效）
 let weatherOn = true; try { weatherOn = localStorage.getItem('gridmarch.weather') !== '0'; } catch (e) {}   // 1.80 菜单「天气」开关（下一局生效；存档的这一局用开局时定下的设置）
 { const q = /[?&]wx=(clear|rain|snow|random)/.exec(location.search); if (q) preset.weather = q[1] === 'random' ? {mode: 'random'} : {mode: 'fixed', kind: q[1]}; }   // 调试 / 冒烟：&wx=clear|rain|snow 整局锁死那种天气，&wx=random 强制随机
 if (resume) for (const old of [{airport: false}, {airport: false, dock: false}]) {   // 旧存档：2.04 没有机场，更早的连船坞也没有
@@ -144,6 +147,7 @@ if (resume) {
   } else resumeBad = true;   // 地图和存档对不上（生成器改过）：开新局，见下面的提示
 }
 const gid = resumed ? resume.gid : Date.now().toString(36) + Math.random().toString(36).slice(2, 6);   // 这一局的身份：存档里带着它，投降 / 分出胜负 / 换图时只清掉「自己的」存档
+if (!resumed) game.config.ai = aiOn;
 preset.layout.units = specs; preset.resumed = resumed;   // 1.00：继续存档时放宽「单位不能站在建筑上」的开局布局校验
 world = buildWorld({preset}); world.setOnFire((name, delay) => sfx.play(name, 'game', delay));   // 0.97 开火声由世界在开火那一刻回调
 const PITCH = {light: 1.1, medium: 1, heavy: .85, art: .95, scout: 1.25, apc: .95, mlrs: .9};   // 0.98 移动声：重型更低沉
@@ -290,7 +294,37 @@ function ammoNote(only) {
   }
   btn.classList.toggle('dis', dis); mh.hidden = !note; mh.textContent = note;
 }
-function showBar() {   // 0.89：走到「可合流」的友军格上 = 浮条只有「合流」（这格不能待命 / 占领 / 攻击）；撤销照旧（点别处）
+// ── 电脑对手（2.35）：决策在 rules/ai.js，这里只负责一步步照着演（走的是和玩家同一套动作函数）──
+const AI_SIDE = 1;
+function aiTurn() { return game.config.ai === true && game.turn === AI_SIDE && game.winner === null; }
+let aiPlan = null;
+function aiTick() {
+  if (!alive) return;
+  if (!aiTurn()) { aiPlan = null; return; }
+  if (world.busy() || econBusy || !$('banner').hidden || !$('pause').hidden || !$('endm').hidden || ars.isOpen || detail.isOpen || intel.isOpen) return;
+  if (aiPlan) {   // 走完了：执行后续动作
+    const p = aiPlan, u = acting; aiPlan = null;
+    if (u && u.id === p.id) {
+      const t = p.then === 'attack' && targetsOf(game, u).find(e => e.id === p.target);
+      if (t) doAttack(t);
+      else if (p.then === 'capture' && canCapture(game, u)) doCapture();
+      else { engineWait(game, u.id); engage(u); acting = null; hideBar(); syncActed(); hud(); infoUpdate(); mark(); }
+      return;
+    }
+  }
+  if (acting) { undoMove(); clearAct(); return; }
+  const p = nextPlan(game);
+  if (p.kind === 'end') { doEndTurn(); return; }
+  const c = toWorld([p.x, p.y]);
+  if (p.kind === 'produce') { cam.panTo(c[0] * 2, c[1] * 2, .4); window.battle.produce(p.type, p.x, p.y); if (!unitAt(game, p.x, p.y)) game.built.add(p.x + ',' + p.y); return; }
+  const u = game.units.find(o => o.id === p.id), from = toWorld([u.x, u.y]);
+  cam.panTo(from[0] * 2, from[1] * 2, .4);
+  clearSel(); sel = u; aiPlan = p; startMove(p.x, p.y);
+  if (!acting) { aiPlan = null; u.moved = u.acted = true; syncActed(); }   // 走不了也要往下推进，避免卡死
+}
+const aiTimer = setInterval(aiTick, 450);
+function showBar() {
+  if (aiTurn()) return;   // 0.89：走到「可合流」的友军格上 = 浮条只有「合流」（这格不能待命 / 占领 / 攻击）；撤销照旧（点别处）
   if (loadPend) { for (const b of bar.querySelectorAll('.abtn')) b.hidden = b.dataset.act !== 'load'; bar.classList.remove('pick', 'unl'); bar.querySelector('.ahint.m').hidden = true; bar.hidden = false; barPlace(); return; }   // 1.21 还没走：浮条只有「装载」
   const jt = joinTargetOf(game, acting), lt = loadTargetOf(game, acting), only = !!(jt || lt); bar.querySelector('[data-act=join]').hidden = !jt; bar.querySelector('[data-act=load]').hidden = !lt; bar.querySelector('[data-act=wait]').hidden = only;   // 1.20 走到运输车上 = 浮条只有「装载」
   bar.querySelector('[data-act=capture]').hidden = only || !canCapture(game, acting); bar.querySelector('[data-act=attack]').hidden = only || !targetsOf(game, acting).length; bar.querySelector('[data-act=unload]').hidden = only || !unloadCells(game, acting).length; bar.querySelector('[data-act=supply]').hidden = only || !supplyNeighbors(game, acting).length; bar.classList.remove('pick', 'unl');
@@ -465,7 +499,7 @@ function nearBar(px, py) {   // 浮条周围留一圈 36px 的缓冲：想点「
   return px > l - M && px < l + bar.offsetWidth + M && py > t - M && py < t + bar.offsetHeight + M;
 }
 function handleTap(px, py) {
-  if (world.busy() || econBusy || previewing) return;
+  if (world.busy() || econBusy || previewing || aiTurn()) return;
   if (disbandMode) {   // 0.99 解散部队：点己方单位 → 确认；点别处 = 取消
     const c = selectAt(px, py), eu = c && unitAt(game, ...toEngine(c));
     if (eu && eu.owner === game.turn) askConfirm(tr('confirm.disband.title', {name: RULE_UNITS[eu.type].name}), tr('confirm.disband.body'), tr('confirm.disband.ok'), () => { endDisband(); doDisband(eu.id); });
@@ -579,7 +613,7 @@ function hud() {   // 左上角：第 N 天 · 当前回合方 · 金币（0.55 
   const t = game.turn, shown = econShown !== null ? econShown : game.funds[t], idle = game.winner === null ? game.units.filter(u => u.owner === t && !u.acted).length : 0, wx = weatherOf(game), sig = game.day + '|' + t + '|' + shown + '|' + idle + '|' + wx;
   if (sig !== hudSig) { hudSig = sig; $('hDay').textContent = tr('hud.day', {n: game.day}) + (wx === 'clear' ? '' : ' · ' + tr('weather.' + wx)); $('hTeam').textContent = OWN[t]; $('hDot').className = 'dot ' + (t === 0 ? 'b' : 'r'); $('hFunds').textContent = shown; $('nCnt').textContent = idle > 99 ? '99' : (idle || ''); $('nCnt').classList.toggle('two', idle > 9); $('bNext').classList.toggle('off', !idle); }
   // 0.69：两档提醒。① 本方单位全部行动完 = 状态条脉冲（可以结束回合了，但可能还想造兵）；② 脉冲的同时再也没有有效操作了（没有能造兵的兵工厂：都造过了 / 被单位占着 / 钱不够最便宜的单位）= 才自动弹出结束确认。
-  const mine = game.units.filter(u => u.owner === game.turn), ready = game.winner === null && mine.every(u => u.acted), stuck = ready && !canProduce(game), pulse = ready && mine.length > 0;   // 0.86：开局没有单位时不脉冲（还没东西可「行动完」），但钱不够造兵 = 无事可做，照样弹确认
+  const mine = game.units.filter(u => u.owner === game.turn), ready = game.winner === null && mine.every(u => u.acted), stuck = ready && !canProduce(game) && !aiTurn(), pulse = ready && mine.length > 0 && !aiTurn();   // 0.86：开局没有单位时不脉冲（还没东西可「行动完」），但钱不够造兵 = 无事可做，照样弹确认
   if (pulse !== hudReady) { hudReady = pulse; $('hudL').classList.toggle('ready', pulse); }
   if (!stuck) hudStuck = false;
   else if (!hudStuck) {   // 刚刚变成「无事可做」的这一刻：弹出确认；兵工厂 / 详细面板 / 暂停菜单开着就先等着（它们关上时会再检查一次）；确认已经开着就不重复弹
@@ -704,7 +738,7 @@ function playBanner() {   // 换回合的大横幅：深蓝斜切横幅从左滑
   b.hidden = false; void b.offsetWidth; b.classList.add('play');
   clearTimeout(bannerT); bannerT = setTimeout(() => { b.hidden = true; b.classList.remove('play'); }, 1700);
 }
-$('hudL').onclick = () => { if (game.winner !== null) return; if (!world.busy() && !econBusy && $('pause').hidden && !ars.isOpen && !detail.isOpen && !intel.isOpen) openEnd(); };
+$('hudL').onclick = () => { if (game.winner !== null || aiTurn()) return; if (!world.busy() && !econBusy && $('pause').hidden && !ars.isOpen && !detail.isOpen && !intel.isOpen) openEnd(); };
 $('endm').addEventListener('click', e => {
   if (e.target.id === 'endm') return closeEnd();   // 点外面 = 取消
   const b = e.target.closest('button'); if (!b) return;
@@ -724,7 +758,7 @@ bNext.addEventListener('pointerdown', () => { intelFired = false; intelEnd(); if
 bNext.oncontextmenu = e => e.preventDefault();
 $('bNext').onclick = () => {
   if (intelFired) { intelFired = false; return; }
-  if (world.busy() || econBusy || !$('pause').hidden || ars.isOpen || detail.isOpen || intel.isOpen || game.winner !== null) return;
+  if (world.busy() || econBusy || !$('pause').hidden || ars.isOpen || detail.isOpen || intel.isOpen || game.winner !== null || aiTurn()) return;
   const list = game.units.filter(u => u.owner === game.turn && !u.acted).sort((a, b) => a.id - b.id); if (!list.length) return;
   // 1.01 重写：镜头只在闲置单位之间轮换，不再有「回到开始前位置 / 基地视角」这一步。
   // 多个闲置单位：每按一下去下一个（轮完回到第一个）；镜头已经停在某个单位身上时这一下直接看下一个。只有一个：每按一下都对准它。
@@ -848,8 +882,9 @@ const WX_MODE = {clear: 'off', rain: 'rain', snow: 'snow'};
 function precipRender() { $('pPrecipSt').textContent = tr(precipFxOn ? 'menu.on' : 'menu.off'); $('pPrecipSt').classList.toggle('on', precipFxOn); precipSync(); }
 function precipSync() { const m = precipForce || (precipFxOn ? WX_MODE[weatherOf(game)] : 'off'); precipMode = m; world.setPrecip(m); mark(); }
 function fuelRender() { $('pFuelSt').textContent = tr(fuelOn ? 'menu.on' : 'menu.off'); $('pFuelSt').classList.toggle('on', fuelOn); }
+function aiRender() { $('pAiSt').textContent = tr(game.config.ai ? 'menu.on' : 'menu.off'); $('pAiSt').classList.toggle('on', !!game.config.ai); }
 function weatherRender() { $('pWeatherSt').textContent = tr(weatherOn ? 'menu.on' : 'menu.off'); $('pWeatherSt').classList.toggle('on', weatherOn); }
-precipRender(); weatherRender(); fuelRender();
+precipRender(); weatherRender(); fuelRender(); aiRender();
 function cloudText() { const w = world.cloudInfo(); return w.mode === 'off' ? tr('menu.off') : w.mode === 'test' ? tr('cloud.k.test') : tr('cloud.k.' + w.kind) + ' · ' + Math.round(w.cov * 100) + '%'; }
 wstyleRender();
 ulodRender();
@@ -899,6 +934,8 @@ pause.addEventListener('click', e => {
   else if (a === 'quality') setPage('quality');
   else if (a === 'cmd') setPage('cmd');
   else if (a === 'back') setPage('main');
+  else if ((a === 'disband' || a === 'surrender') && aiTurn()) toast(tr('toast.aiTurn'));
+  else if (a === 'ai') { aiOn = !aiOn; try { localStorage.setItem('gridmarch.ai', aiOn ? '1' : '0'); } catch (e) {} if (aiTurn() && acting) { undoMove(); clearAct(); } game.config.ai = aiOn; aiPlan = null; aiRender(); hud(); mark(); }
   else if (a === 'disband') { pause.hidden = true; startDisband(); }
   else if (a === 'surrender') { pause.hidden = true; askConfirm(tr('confirm.surrender.title'), tr('confirm.surrender.body'), tr('confirm.surrender.ok'), () => { clearSave(); unmountBattle(); if (opts.onExit) opts.onExit(); }); }
   else if (a === 'ulod') { ulodMode = ulodMode === 'auto' ? '0' : ulodMode === '0' ? 'low' : 'auto'; try { localStorage.setItem(ULOD_KEY, ulodMode); } catch (e) {} ulodRender(); }
@@ -1027,7 +1064,7 @@ window.battle = {perf: () => ({...pm}), precipMode: () => precipMode, renderer, 
 function destroy() {
   if (!alive) return; alive = false;
   ars.dispose(); detail.dispose(); intel.dispose(); result.dispose(); clearTimeout(intelLp); clearTimeout(resT);
-  cancelAnimationFrame(raf); clearTimeout(wheelTimer); clearTimeout(zoomT); clearTimeout(bannerT); clearTimeout(lpT); clearTimeout(cellsSaveT); clearTimeout(toastT); econTok++; econTimers.forEach(clearTimeout);
+  clearInterval(aiTimer); cancelAnimationFrame(raf); clearTimeout(wheelTimer); clearTimeout(zoomT); clearTimeout(bannerT); clearTimeout(lpT); clearTimeout(cellsSaveT); clearTimeout(toastT); econTok++; econTimers.forEach(clearTimeout);
   removeEventListener('error', onErr); removeEventListener('unhandledrejection', onRej);
   stage.offChange(resize); stage.offChange(syncSide);
   if (stage.dbg) stage.dbg.close();
