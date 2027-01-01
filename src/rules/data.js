@@ -38,9 +38,9 @@ export const UNITS = {
   mech:    {name: '反坦克兵',   move: 2, vision: 2, mt: 'mech',  range: [1, 1], fuel: Infinity, ammo: 3, primary: true,  secondary: true,  indirect: false, capture: true,  cost: 3000},
   recon:   {name: '快速侦察车', move: 8, vision: 5, mt: 'wheel', range: [1, 1], fuel: 80, ammo: 0, primary: false, secondary: true,  indirect: false, capture: false, cost: 4000},
   apc:     {name: '装甲运输车', move: 6, vision: 1, mt: 'tread', range: [1, 1], fuel: 70, ammo: 0, primary: false, secondary: false, indirect: false, capture: false, cost: 4000, carry: ['inf', 'mech'], supply: true, rainSlow: true},   // 1.80 rainSlow：引擎按履带算地形，但车是轮式，雨天按轮式算（weather.js）
-  tank:    {name: '轻坦',     move: 6, vision: 3, mt: 'tread', range: [1, 1], fuel: 70, ammo: 9, primary: true,  secondary: true,  indirect: false, capture: false, cost: 7000},
-  mdtank:  {name: '中坦',     move: 5, vision: 1, mt: 'tread', range: [1, 1], fuel: 50, ammo: 8, primary: true,  secondary: true,  indirect: false, capture: false, cost: 16000},
-  neotank: {name: '重坦',     move: 6, vision: 1, mt: 'tread', range: [1, 1], fuel: 99, ammo: 9, primary: true,  secondary: true,  indirect: false, capture: false, cost: 20000},
+  tank:    {name: '轻坦',     move: 6, vision: 3, mt: 'tread', range: [1, 1], fuel: 80, ammo: 9, primary: true,  secondary: true,  indirect: false, capture: false, cost: 7000},
+  mdtank:  {name: '中坦',     move: 5, vision: 1, mt: 'tread', range: [1, 1], fuel: 70, ammo: 8, primary: true,  secondary: true,  indirect: false, capture: false, cost: 16000},
+  neotank: {name: '重坦',     move: 5, vision: 1, mt: 'tread', range: [1, 1], fuel: 60, ammo: 7, primary: true,  secondary: true,  indirect: false, capture: false, cost: 20000},
   arty:    {name: '自行火炮', move: 5, vision: 1, mt: 'tread', range: [2, 3], fuel: 50, ammo: 9, primary: true,  secondary: false, indirect: true,  capture: false, cost: 6000},
   rocket:  {name: '火箭炮',   move: 5, vision: 1, mt: 'wheel', range: [3, 5], fuel: 50, ammo: 6, primary: true,  secondary: false, indirect: true,  capture: false, cost: 15000},
   aa:      {name: '防空炮',   move: 6, vision: 2, mt: 'tread', range: [1, 1], fuel: 60, ammo: 9, primary: true,  secondary: false, indirect: false, capture: false, cost: 8000},
