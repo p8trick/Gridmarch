@@ -125,6 +125,16 @@ function planBuild(g, all) {
   const base = all.filter(p => (p.t === 'factory' || p.t === 'hq') && p.owner === g.turn);
   const near = (e, d) => base.some(p => dist(p, e) <= d);
   const raid = foe.filter(e => near(e, 6));
+  const make = t => t ? {kind: 'produce', type: t, x: free[0].x, y: free[0].y} : null;
+  // 对面出了中坦 / 重坦：火炮优先（便宜、打得动、不吃反击），其次同级坦克，反坦克兵只当少量肉垫；不再出轻坦和防空炮
+  const heavy = foe.filter(e => e.type === 'mdtank' || e.type === 'neotank').length;
+  if (heavy && n('inf') + n('mech') >= 2) {
+    if (can('arty') && n('arty') < heavy * 2 + 1) return make('arty');
+    if (can('neotank')) return make('neotank');
+    if (can('mdtank')) return make('mdtank');
+    if (can('mech') && n('mech') < heavy + 1) return make('mech');
+    return make(raid.some(e => near(e, 3)) && can('inf') && n('inf') < 4 ? 'inf' : null);   // 攒钱
+  }
   if (raid.length) {
     const armor = raid.filter(e => !UNITS[e.type].capture).length;
     const guards = k => g.units.filter(u => u.owner === g.turn && u.type === k && near(u, 6)).length;
@@ -141,7 +151,8 @@ function planBuild(g, all) {
   else if (can('neotank')) type = 'neotank';
   else if (can('mdtank')) type = 'mdtank';
   else if (can('arty') && n('arty') < Math.ceil(n('tank') / 2)) type = 'arty';
-  else if (can('aa') && n('aa') < 2 && foe.filter(e => UNITS[e.type].capture).length > n('aa') * 3 + 1) type = 'aa';
+  // 没有空军时防空炮只是贵的杀步兵刺客：对面几乎全是步兵才出一辆
+  else if (can('aa') && !n('aa') && foe.filter(e => UNITS[e.type].capture).length >= 5 && foe.filter(e => UNITS[e.type].capture).length >= foe.length * .75) type = 'aa';
   else if (can('tank')) type = 'tank';
   else if (can('mech') && n('mech') < 2 && foe.some(e => !UNITS[e.type].capture)) type = 'mech';
   else if (n('tank') >= 2 && g.units.filter(u => u.owner === g.turn).length >= foe.length) type = null;   // 够用了就攒钱
