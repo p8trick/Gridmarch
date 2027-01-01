@@ -307,6 +307,7 @@ function aiTick() {
     if (u && u.id === p.id) {
       const t = p.then === 'attack' && targetsOf(game, u).find(e => e.id === p.target);
       if (t) doAttack(t);
+      else if (p.then === 'join' && joinTargetOf(game, u)) doJoin();
       else if (p.then === 'capture' && canCapture(game, u)) doCapture();
       else { engineWait(game, u.id); engage(u); acting = null; hideBar(); syncActed(); hud(); infoUpdate(); mark(); }
       return;

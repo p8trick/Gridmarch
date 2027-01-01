@@ -65,7 +65,21 @@ function goalsFor(g, u, all) {
   return all.filter(p => p.t === 'hq' && p.owner !== u.owner);
 }
 
+// 合流（2.43）：残血单位并进够得着的同类（对方已行动或也残血，不浪费人家的回合），溢出越少越好
+function joinPlan(g, u) {
+  if (u.hp > 45) return null;
+  let best = null;
+  for (const k of reachable(g, u).keys()) {
+    const [x, y] = k.split(',').map(Number), o = unitAt(g, x, y);
+    if (!o || o === u || o.owner !== u.owner || o.type !== u.type || o.hp > 70 || !(o.acted || o.hp <= 45)) continue;
+    const sc = (o.cap ? 500 : 0) + o.hp - Math.max(0, o.hp + u.hp - 100) * 3;
+    if (!best || sc > best.sc) best = {sc, kind: 'act', id: u.id, x, y, then: 'join'};
+  }
+  return best;
+}
+
 function planUnit(g, u, all, threats) {
+  const j = joinPlan(g, u); if (j) return j;
   const t = UNITS[u.type], goals = goalsFor(g, u, all), dm = distMap(g, t.mt, goals);
   const mine = all.filter(p => p.t === 'hq' && p.owner === u.owner);
   let best = null;

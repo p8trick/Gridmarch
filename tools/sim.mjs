@@ -33,6 +33,7 @@ function play(seed, ais) {
       const u = E.getUnit(g, p.id), from = u.x + ',' + u.y;
       if (!E.move(g, p.id, p.x, p.y).ok) { u.moved = u.acted = true; continue; }
       const t = p.then === 'attack' && E.targetsOf(g, u).find(e => e.id === p.target);
+      if (p.then === 'join' && E.join(g, u.id).ok) continue;
       if (t) E.attack(g, u.id, t.id);
       else if (p.then === 'capture' && E.canCapture(g, u)) E.capture(g, u.id);
       else { E.wait(g, u.id); if (from !== u.x + ',' + u.y) moved.add(u.id); }
