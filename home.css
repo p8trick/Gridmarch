@@ -138,3 +138,8 @@ body{
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
+
+/* 2.38 开局设置页项目多，压紧 */
+.menu.compact li .item{min-height:0;height:min(44px,11vh);font-size:15px}
+.menu.compact{gap:4px}
+.menu.compact{display:grid;grid-template-columns:1fr 1fr;width:max-content;max-width:100%}

@@ -19,15 +19,20 @@
     return item('continue', d ? '继续 · ' + zhTag + '第' + day + '天' : '继续', d ? 'Continue · ' + enTag + 'Day ' + day : 'Continue', { resume: mode }, !d);
   }
   var BACK = function (to) { return item('back', '返回', 'Back', { page: to }); };
-  function start(mode) { var has = !!readSave(mode); return item('new', '新开一局', 'New Game', has ? { page: 'over-' + mode } : { battle: mode }); }
+  function start(mode) { var has = !!readSave(mode); return item('new', '新开一局', 'New Game', has ? { page: 'over-' + mode } : mode === 'hot' ? { page: 'setup' } : { battle: mode }); }
+  var setup = { red: 0, blue: 0, wx: 0, money: 0 }, MONEY = [0, 5000, 10000, 20000], WHO = [['玩家', 'Player'], ['电脑', 'CPU']];
+  function opt(k, zh, en, v) { return item(k, zh + '：' + v[0], en + ': ' + v[1], { cycle: k, n: k === 'money' ? MONEY.length : 2 }); }
+  function setupOpts() { return { ai: [setup.blue ? 0 : -1, setup.red ? 1 : -1].filter(function (x) { return x >= 0; }), weather: !setup.wx, bonus: MONEY[setup.money] }; }
   var PAGES = {
     root: function () { return [cont(latest(), true), item('single', '单人对战', 'Single Player', { page: 'single' }), item('multi', '多人对战', 'Multiplayer', { page: 'multi' }),
       item('editor', '编辑器', 'Editor', { toast: 'soon' }), item('settings', '设置', 'Settings', { settings: true })]; },
     single: function () { return [cont('single'), start('single'), BACK('root')]; },
     multi: function () { return [item('hot', '同屏对战', 'Hot-seat', { page: 'hot' }), item('lan', '联机对战', 'Online', { toast: 'soon' }), BACK('root')]; },
     hot: function () { return [cont('hot'), start('hot'), BACK('multi')]; },
+    setup: function () { var m = '+' + MONEY[setup.money]; return [opt('blue', '蓝方', 'Blue', WHO[setup.blue]), opt('red', '红方', 'Red', WHO[setup.red]), opt('wx', '天气', 'Weather', setup.wx ? ['关', 'Off'] : ['开', 'On']),
+      opt('money', '资金加成', 'Bonus', [m, m]), item('go', '开始', 'Start', { battle: 'hot', wipe: true }), BACK('hot')]; },
     'over-single': function () { return [item('yes', '覆盖旧存档并开局', 'Overwrite save & start', { battle: 'single', wipe: true }), BACK('single')]; },
-    'over-hot': function () { return [item('yes', '覆盖旧存档并开局', 'Overwrite save & start', { battle: 'hot', wipe: true }), BACK('hot')]; }
+    'over-hot': function () { return [item('yes', '覆盖旧存档并开局', 'Overwrite save & start', { page: 'setup' }), BACK('hot')]; }
   };
   var page = 'root', MENU = [];
 
@@ -54,7 +59,7 @@
 
   /* ===== 菜单 ===== */
   function build() {
-    MENU = PAGES[page](); menuEl.innerHTML = ''; items = []; sel = -1;
+    MENU = PAGES[page](); menuEl.innerHTML = ''; menuEl.classList.toggle('compact', page === 'setup'); items = []; sel = -1;
     MENU.forEach(function (m, i) {
       var li = document.createElement('li');
       li.style.setProperty('--i', i);
@@ -97,6 +102,7 @@
     if (g.battle) { if (g.wipe) { try { localStorage.removeItem(SLOTS[g.battle]); } catch (e) {} } setTimeout(function () { enterBattle(null, false, g.battle); }, 120); }
     else if (g.resume) { setTimeout(function () { enterBattle(null, true, g.resume); }, 120); }   // 0.99 继续：读存档回到战场
     else if (g.page) { show(g.page); }
+    else if (g.cycle) { setup[g.cycle] = (setup[g.cycle] + 1) % g.n; show(page); select(i); }
     else if (g.settings) { openSettings(); }
     else if (g.toast) { toast(g.toast); }
   }
@@ -196,7 +202,7 @@
       return L.preload(urls, function (p) { ld.to(4 + p * 36, 150); }).then(function () { return ld; });
     }).catch(function () { return null; });   // 进度条本身出问题：不影响进入战场，mountBattle 会自己建一个
     ldP.then(function (ld) { return Promise.all([stageP, import('./src/battle/main.js')]).then(function (r) { return [r[0], r[1], ld]; }); }).then(function (r) {
-      return r[1].mountBattle(battleEl, r[0], { mode: mode, seed: seed, army: PARAMS.has('units'), resume: save, debug: PARAMS.has('debug'), onExit: exitBattle, loading: r[2] });
+      return r[1].mountBattle(battleEl, r[0], { mode: mode, setup: mode === 'hot' && !resume && !PARAMS.has('go') ? setupOpts() : null, seed: seed, army: PARAMS.has('units'), resume: save, debug: PARAMS.has('debug'), onExit: exitBattle, loading: r[2] });
     }).catch(function (e) {
       exitBattle(); toast('载入战场失败：' + (e && e.message || e));
     });

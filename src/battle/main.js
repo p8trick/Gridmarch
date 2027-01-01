@@ -129,6 +129,7 @@ const army = resume ? !!resume.army : !!opts.army;
 let preset = makeLevel1(seed, {army: army ? TEST_ARMY : undefined});   // 0.86：默认没有起始单位；网址加 &units=1 给每方 4 个（冒烟测试用）
 let fuelOn = true; try { fuelOn = localStorage.getItem('gridmarch.fuel') !== '0'; } catch (e) {}
 let weatherOn = true; try { weatherOn = localStorage.getItem('gridmarch.weather') !== '0'; } catch (e) {}   // 1.80 菜单「天气」开关（下一局生效；存档的这一局用开局时定下的设置）
+if (opts.setup) weatherOn = opts.setup.weather;
 { const q = /[?&]wx=(clear|rain|snow|random)/.exec(location.search); if (q) preset.weather = q[1] === 'random' ? {mode: 'random'} : {mode: 'fixed', kind: q[1]}; }   // 调试 / 冒烟：&wx=clear|rain|snow 整局锁死那种天气，&wx=random 强制随机
 if (resume) for (const old of [{airport: false}, {airport: false, dock: false}]) {   // 旧存档：2.04 没有机场，更早的连船坞也没有
   if (resume.game?.sig === terrainSig(createGameFromPreset(preset, {weatherOn, seed}).game)) break;
@@ -145,7 +146,8 @@ if (resume) {
   } else resumeBad = true;   // 地图和存档对不上（生成器改过）：开新局，见下面的提示
 }
 const gid = resumed ? resume.gid : Date.now().toString(36) + Math.random().toString(36).slice(2, 6);   // 这一局的身份：存档里带着它，投降 / 分出胜负 / 换图时只清掉「自己的」存档
-game.config.ai = opts.mode === 'single';   // 2.37 单人固定对电脑，同屏固定两边玩家
+game.config.ai = opts.mode === 'single';   // 2.37 单人固定对电脑
+if (!resumed) { const su = opts.setup; game.config.aiSides = su ? su.ai : game.config.ai ? [1] : []; if (su && su.bonus) game.funds = game.funds.map(f => f + su.bonus); }
 preset.layout.units = specs; preset.resumed = resumed;   // 1.00：继续存档时放宽「单位不能站在建筑上」的开局布局校验
 world = buildWorld({preset}); world.setOnFire((name, delay) => sfx.play(name, 'game', delay));   // 0.97 开火声由世界在开火那一刻回调
 const PITCH = {light: 1.1, medium: 1, heavy: .85, art: .95, scout: 1.25, apc: .95, mlrs: .9};   // 0.98 移动声：重型更低沉
@@ -293,8 +295,8 @@ function ammoNote(only) {
   btn.classList.toggle('dis', dis); mh.hidden = !note; mh.textContent = note;
 }
 // ── 电脑对手（2.35）：决策在 rules/ai.js，这里只负责一步步照着演（走的是和玩家同一套动作函数）──
-const AI_SIDE = 1;
-function aiTurn() { return game.config.ai === true && game.turn === AI_SIDE && game.winner === null; }
+const aiSides = () => game.config.aiSides || (game.config.ai ? [1] : []);   // 2.38 任一方都可以交给电脑
+function aiTurn() { return aiSides().includes(game.turn) && game.winner === null; }
 let aiPlan = null;
 function aiTick() {
   if (!alive) return;

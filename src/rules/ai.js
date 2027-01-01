@@ -69,12 +69,17 @@ function planUnit(g, u, all, threats) {
   const t = UNITS[u.type], goals = goalsFor(g, u, all), dm = distMap(g, t.mt, goals);
   const mine = all.filter(p => p.t === 'hq' && p.owner === u.owner);
   let best = null;
+  // 兵力占优（或拖得太久）就放开打，不然两边对峙永远分不出胜负
+  const army = o => g.units.filter(e => (e.owner === u.owner) === o).reduce((s, e) => s + value(e), 0);
+  const bold = army(true) > army(false) * 1.2 || (g.day > 25 && army(true) >= army(false)) || g.day > 40;
   const offer = (score, x, y, then, target) => { if (!best || score > best.score) best = {score, kind: 'act', id: u.id, x, y, then, target}; };
   for (const k of reachable(g, u).keys()) {
     const [x, y] = k.split(',').map(Number), o = unitAt(g, x, y); if (o && o !== u) continue;   // 不做合流 / 装载
     const me = {...u, x, y}, here = terr(g, x, y), stay = x === u.x && y === u.y;
     let pos = -(dm.get(k) ?? 99) * 300 + here.stars * UNITS[u.type].cost * .015;
-    pos -= danger(g, threats, me) * (t.indirect ? .8 : .45);
+    const risk = danger(g, threats, me);
+    pos -= risk * (bold ? .25 : t.capture ? .6 : .9);
+    if (!bold && risk >= value(u) * .6) pos -= value(u) * .6 + 500;   // 这一格下回合多半会被打掉
     if (here.repair && g.owners[k] === u.owner && u.hp < 80) pos += (80 - u.hp) * t.cost / 250;
     if (g.terrain[y][x] === 'factory' && g.owners[k] === u.owner && u.hp >= 80) pos -= 1500;   // 别堵自己的兵工厂
     offer(pos, x, y, 'wait');
@@ -93,7 +98,10 @@ function planUnit(g, u, all, threats) {
       const dealt = Math.min(s.damage, e.hp), kill = dealt >= e.hp;
       let taken = 0;
       if (!kill && r === 1 && !UNITS[e.type].indirect) { const c = strike(g, {...e, hp: e.hp - dealt}, me); if (c) taken = Math.min(c.damage, u.hp); }
-      let v = dealt / 100 * UNITS[e.type].cost * 1.4 - taken / 100 * t.cost * .7 + (kill ? value(e) * .4 + 800 : 0) + 600;
+      // 亏本的交换不打（能击杀、打断占领、守总部除外）
+      const guard = kill || e.cap || mine.some(h => dist(h, e) <= 3);
+      if (!guard && dealt / 100 * UNITS[e.type].cost < (taken / 100 * t.cost + risk * (bold ? 0 : .6)) * (bold ? .45 : .7)) continue;
+      let v = dealt / 100 * UNITS[e.type].cost * 1.4 - taken / 100 * t.cost * .7 + (kill ? value(e) * .4 + 800 : 0) + 150;
       if (e.cap) v += 3000;
       if (mine.some(h => dist(h, e) <= 3)) v += 2000;
       offer(pos + v, x, y, 'attack', e.id);
@@ -113,6 +121,22 @@ function planBuild(g, all) {
   const money = g.funds[g.turn], open = all.filter(p => p.owner !== g.turn).length;
   const can = type => money >= UNITS[type].cost;
   let type = null;
+  // 被压到家门口：买得起肉盾 / 火力就买；买不起只留少量挡线和反坦克，其余攒钱
+  const base = all.filter(p => (p.t === 'factory' || p.t === 'hq') && p.owner === g.turn);
+  const near = (e, d) => base.some(p => dist(p, e) <= d);
+  const raid = foe.filter(e => near(e, 6));
+  if (raid.length) {
+    const armor = raid.filter(e => !UNITS[e.type].capture).length;
+    const guards = k => g.units.filter(u => u.owner === g.turn && u.type === k && near(u, 6)).length;
+    const income = all.filter(p => p.owner === g.turn).reduce((s, p) => s + (TERRAINS[p.t].income || 0), 0);
+    if (can('neotank')) type = 'neotank';
+    else if (can('mdtank')) type = 'mdtank';
+    else if (can('arty') && guards('arty') < 2 && guards('tank') + guards('mech') + guards('inf') >= 2) type = 'arty';
+    else if (can('tank') && (money + income < 16000 || guards('tank') < 1)) type = 'tank';
+    else if (armor && can('mech') && guards('mech') < Math.min(2, armor)) type = 'mech';
+    else if (raid.some(e => near(e, 3)) && can('inf') && guards('inf') + guards('mech') < raid.length) type = 'inf';
+    return type ? {kind: 'produce', type, x: free[0].x, y: free[0].y} : null;
+  }
   if (n('inf') + n('mech') < Math.min(5, Math.ceil(open / 2) + 1)) type = 'inf';
   else if (can('neotank')) type = 'neotank';
   else if (can('mdtank')) type = 'mdtank';

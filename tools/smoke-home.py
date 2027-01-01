@@ -10,9 +10,14 @@ with sync_playwright() as p:
     def leave(): pg.evaluate("()=>{delete window.__x;const h=document.querySelector('#battle [data-act=home]');h.click()}"); pg.wait_for_selector('#menu', state='visible')
     for mode, path, key in (('single', ['single'], 'gridmarch.save'), ('hot', ['multi', 'hot'], 'gridmarch.save.hot')):
         for i in path: tap(i)
-        tap('new'); battle(); assert pg.evaluate('window.battle.game.config.ai') == (mode == 'single')
+        tap('new')
+        if mode == 'hot':
+            tap('red'); tap('money')
+            assert pg.evaluate("[...document.querySelectorAll('#menu .item')].every(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight})"), '设置页超出屏幕'
+            tap('go')
+        battle(); assert pg.evaluate('window.battle.game.config.aiSides') == [1], mode
         leave(); assert pg.evaluate(f"!!localStorage.getItem('{key}')"), key
-    tap('continue'); battle(); assert pg.evaluate('window.battle.game.config.ai') is False; leave()
+    tap('continue'); battle(); assert pg.evaluate('window.battle.game.config.aiSides') == [1]; leave()
     tap('single'); tap('new'); assert pg.locator('#menu .item[data-id=yes]').count() == 1; tap('back'); tap('continue'); battle()
     assert pg.evaluate('window.battle.game.config.ai') is True and not errs, errs
     print('PASS smoke-home'); b.close()
