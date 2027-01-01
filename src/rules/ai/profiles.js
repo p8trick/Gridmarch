@@ -1,0 +1,12 @@
+// AI 配置层（2.44）：指挥官的打分权重。换一套就是另一种性格；产兵数字以后随 production.js 搬进来。
+export const DEFAULT = {
+  lowHp: 45, lowFuel: .3,                 // 回去维修 / 补给
+  joinHp: 45, joinTargetHp: 70,           // 合流
+  boldRatio: 1.2, boldDay: 25, allInDay: 40,   // 什么时候放开打
+  path: 300, cover: .015,                 // 靠近目标、掩体
+  riskBold: .25, riskCapture: .6, risk: .9,    // 避险
+  capture: 2500, captureStep: 120, captureHq: 6000, captureDone: 2000,
+  dealt: 1.4, taken: .7, killValue: .4, kill: 800, attack: 150,
+  stopCapture: 3000, guardHq: 2000,
+  focusIndirect: 1.8, focus: 1.4,
+};

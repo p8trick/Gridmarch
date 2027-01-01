@@ -3,57 +3,12 @@
 import {UNITS, TERRAINS} from './data.js';
 import {strike} from './combat.js';
 import {reachable, unitAt} from './engine.js';
-
-const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-const key = (x, y) => x + ',' + y;
-const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-const terr = (g, x, y) => TERRAINS[g.terrain[y][x]];
-const value = u => UNITS[u.type].cost * u.hp / 100;
-const props = g => { const out = []; for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) if (terr(g, x, y).property) out.push({x, y, t: g.terrain[y][x], owner: g.owners[key(x, y)]}); return out; };
-
-// 从目标格反推的地形路程（不考虑单位阻挡）：这样绕山、过桥都算得对
-function distMap(g, mt, goals) {
-  const d = new Map(), q = goals.map(c => { d.set(key(c.x, c.y), 0); return [c.x, c.y, 0]; });
-  while (q.length) {
-    let i = 0; for (let j = 1; j < q.length; j++) if (q[j][2] < q[i][2]) i = j;
-    const [x, y, c] = q.splice(i, 1)[0]; if (c > d.get(key(x, y))) continue;
-    const step = terr(g, x, y).cost[mt] ?? 1;
-    for (const [dx, dy] of D4) {
-      const nx = x + dx, ny = y + dy;
-      if (nx < 0 || ny < 0 || nx >= g.w || ny >= g.h || (terr(g, nx, ny).cost[mt] ?? null) === null) continue;
-      const nc = c + step, old = d.get(key(nx, ny));
-      if (old === undefined || nc < old) { d.set(key(nx, ny), nc); q.push([nx, ny, nc]); }
-    }
-  }
-  return d;
-}
-
-// 敌人下回合能打到哪些格
-function threatsOf(g) {
-  return g.units.filter(e => e.owner !== g.turn).map(e => {
-    const t = UNITS[e.type], cells = new Set();
-    if (t.indirect) {
-      for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) { const r = dist(e, {x, y}); if (r >= t.range[0] && r <= t.range[1]) cells.add(key(x, y)); }
-    } else {
-      for (const k of reachable(g, e).keys()) { const [x, y] = k.split(',').map(Number); for (const [dx, dy] of D4) cells.add(key(x + dx, y + dy)); }
-    }
-    return {e, cells};
-  });
-}
-
-function danger(g, threats, me) {
-  let worst = 0, sum = 0;
-  for (const {e, cells} of threats) {
-    if (!cells.has(key(me.x, me.y))) continue;
-    const s = strike(g, e, me); if (!s) continue;
-    const loss = Math.min(s.damage, me.hp) / 100 * UNITS[me.type].cost; worst = Math.max(worst, loss); sum += loss;
-  }
-  return worst + (sum - worst) * .4;
-}
+import {D4, key, dist, terr, value, props, distMap, threatsOf, danger} from './ai/situation.js';
+import {DEFAULT as W} from './ai/profiles.js';
 
 function goalsFor(g, u, all) {
   const t = UNITS[u.type], enemies = g.units.filter(e => e.owner !== u.owner);
-  const low = u.hp < 45 || u.fuel < t.fuel * .3 || (t.primary && t.ammo && u.ammo === 0);
+  const low = u.hp < W.lowHp || u.fuel < t.fuel * W.lowFuel || (t.primary && t.ammo && u.ammo === 0);
   if (low) { const r = all.filter(p => p.owner === u.owner && TERRAINS[p.t].repair); if (r.length) return r; }
   if (t.capture) {
     // 别的占领兵已经站着的建筑不重复去
@@ -67,11 +22,11 @@ function goalsFor(g, u, all) {
 
 // 合流（2.43）：残血单位并进够得着的同类（对方已行动或也残血，不浪费人家的回合），溢出越少越好
 function joinPlan(g, u) {
-  if (u.hp > 45) return null;
+  if (u.hp > W.joinHp) return null;
   let best = null;
   for (const k of reachable(g, u).keys()) {
     const [x, y] = k.split(',').map(Number), o = unitAt(g, x, y);
-    if (!o || o === u || o.owner !== u.owner || o.type !== u.type || o.hp > 70 || !(o.acted || o.hp <= 45)) continue;
+    if (!o || o === u || o.owner !== u.owner || o.type !== u.type || o.hp > W.joinTargetHp || !(o.acted || o.hp <= W.joinHp)) continue;
     const sc = (o.cap ? 500 : 0) + o.hp - Math.max(0, o.hp + u.hp - 100) * 3;
     if (!best || sc > best.sc) best = {sc, kind: 'act', id: u.id, x, y, then: 'join'};
   }
@@ -85,23 +40,23 @@ function planUnit(g, u, all, threats) {
   let best = null;
   // 兵力占优（或拖得太久）就放开打，不然两边对峙永远分不出胜负
   const army = o => g.units.filter(e => (e.owner === u.owner) === o).reduce((s, e) => s + value(e), 0);
-  const bold = army(true) > army(false) * 1.2 || (g.day > 25 && army(true) >= army(false)) || g.day > 40;
+  const bold = army(true) > army(false) * W.boldRatio || (g.day > W.boldDay && army(true) >= army(false)) || g.day > W.allInDay;
   const offer = (score, x, y, then, target) => { if (!best || score > best.score) best = {score, kind: 'act', id: u.id, x, y, then, target}; };
   for (const k of reachable(g, u).keys()) {
     const [x, y] = k.split(',').map(Number), o = unitAt(g, x, y); if (o && o !== u) continue;   // 不做合流 / 装载
     const me = {...u, x, y}, here = terr(g, x, y), stay = x === u.x && y === u.y;
-    let pos = -(dm.get(k) ?? 99) * 300 + here.stars * UNITS[u.type].cost * .015;
+    let pos = -(dm.get(k) ?? 99) * W.path + here.stars * UNITS[u.type].cost * W.cover;
     const risk = danger(g, threats, me);
-    pos -= risk * (bold ? .25 : t.capture ? .6 : .9);
+    pos -= risk * (bold ? W.riskBold : t.capture ? W.riskCapture : W.risk);
     if (!bold && risk >= value(u) * .6) pos -= value(u) * .6 + 500;   // 这一格下回合多半会被打掉
     if (here.repair && g.owners[k] === u.owner && u.hp < 80) pos += (80 - u.hp) * t.cost / 250;
     if (g.terrain[y][x] === 'factory' && g.owners[k] === u.owner && u.hp >= 80) pos -= 1500;   // 别堵自己的兵工厂
     offer(pos, x, y, 'wait');
     if (t.capture && here.property && g.owners[k] !== u.owner) {
       const cap = (stay ? u.cap || 0 : 0) + Math.ceil(u.hp / 10);
-      let v = 2500 + (here.income || 0) * 2 + cap * 120;
-      if (g.terrain[y][x] === 'hq') v += cap >= here.capture ? 1e7 : 6000;
-      else if (cap >= here.capture) v += 2000;
+      let v = W.capture + (here.income || 0) * 2 + cap * W.captureStep;
+      if (g.terrain[y][x] === 'hq') v += cap >= here.capture ? 1e7 : W.captureHq;
+      else if (cap >= here.capture) v += W.captureDone;
       offer(pos + v, x, y, 'capture');
     }
     if (t.indirect && !stay) continue;
@@ -115,9 +70,9 @@ function planUnit(g, u, all, threats) {
       // 亏本的交换不打（能击杀、打断占领、守总部除外）
       const guard = kill || e.cap || mine.some(h => dist(h, e) <= 3);
       if (!guard && dealt / 100 * UNITS[e.type].cost < (taken / 100 * t.cost + risk * (bold ? 0 : .6)) * (bold ? .45 : .7)) continue;
-      let v = dealt / 100 * UNITS[e.type].cost * 1.4 - taken / 100 * t.cost * .7 + (kill ? value(e) * .4 + 800 : 0) + 150;
-      if (e.cap) v += 3000;
-      if (mine.some(h => dist(h, e) <= 3)) v += 2000;
+      let v = dealt / 100 * UNITS[e.type].cost * W.dealt - taken / 100 * t.cost * W.taken + (kill ? value(e) * W.killValue + W.kill : 0) + W.attack;
+      if (e.cap) v += W.stopCapture;
+      if (mine.some(h => dist(h, e) <= 3)) v += W.guardHq;
       offer(pos + v, x, y, 'attack', e.id);
     }
   }
@@ -212,9 +167,9 @@ function focusPlan(g, ready, all, threats) {
       loss += danger(g, rest, me) * .25;
     }
     if (hp > 0 || seq.length < 2) continue;
-    let v = value(e) * (UNITS[e.type].indirect ? 1.8 : 1.4) + 800 - loss * .7;
-    if (e.cap) v += 3000;
-    if (mine.some(h => dist(h, e) <= 3)) v += 2000;
+    let v = value(e) * (UNITS[e.type].indirect ? W.focusIndirect : W.focus) + W.kill - loss * W.taken;
+    if (e.cap) v += W.stopCapture;
+    if (mine.some(h => dist(h, e) <= 3)) v += W.guardHq;
     if (v > 0 && (!best || v > best.v)) best = {v, kind: 'act', id: seq[0].o.u.id, x: seq[0].c.x, y: seq[0].c.y, then: 'attack', target: e.id};
   }
   return best;
