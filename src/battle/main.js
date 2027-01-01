@@ -48,7 +48,7 @@ export async function mountBattle(host, stage, opts = {}) {
   current = handle;
   host.innerHTML = `<div id="ui">
   <div id="hudL" class="hud"><span id="hDay"></span><i class="sep"></i><span class="team"><i id="hDot" class="dot b"></i><span id="hTeam"></span></span><i class="sep"></i><span class="coin"></span><b id="hFunds"></b><span class="endchip" aria-hidden="true"></span></div>
-  <div id="hudR"><button class="gbtn" id="bNext" aria-label="找下一个还没行动的单位" data-i18n-aria="hud.aria.next"><span>${NEXT_SVG}<b class="cnt" id="nCnt"></b></span></button><button class="gbtn" id="bRot" aria-label="旋转画面" data-i18n-aria="hud.aria.rotate"><span>${ROT_SVG}</span></button><button class="gbtn" id="bMenu" aria-label="菜单" data-i18n-aria="hud.aria.menu"><span class="burger"><i></i><i></i><i></i></span></button></div>
+  <div id="hudR"><button class="gbtn" id="bSpeed" style="display:none"><span><b id="nSpd">1x</b></span></button><button class="gbtn" id="bNext" aria-label="找下一个还没行动的单位" data-i18n-aria="hud.aria.next"><span>${NEXT_SVG}<b class="cnt" id="nCnt"></b></span></button><button class="gbtn" id="bRot" aria-label="旋转画面" data-i18n-aria="hud.aria.rotate"><span>${ROT_SVG}</span></button><button class="gbtn" id="bMenu" aria-label="菜单" data-i18n-aria="hud.aria.menu"><span class="burger"><i></i><i></i><i></i></span></button></div>
   <div id="dp" class="dpanel r" hidden><div id="uCard" class="dcard" hidden></div><div id="tCard" class="dcard"></div></div>
   <div id="dBtns" class="dbtns" hidden><button class="rbtn" data-k="move"><span data-i18n="rng.move">移动范围</span></button><button class="rbtn" data-k="atk"><span data-i18n="rng.atk">攻击范围</span></button></div>
   <div id="dbg"></div>
@@ -379,7 +379,7 @@ function showWinner() {   // 胜负已分：先放换回合横幅样式的「胜
   dropSave();   // 0.99 这一局结束了：清掉自己的存档（主页「继续」不再指向它）
   const b = $('banner'); $('bDay').textContent = tr(w < 0 ? 'banner.mutual' : 'banner.win'); $('bTeam').textContent = w < 0 ? tr('banner.allDead') : tr('banner.winner', {team: OWN[w]});
   $('bDot').className = 'dot ' + (w === 1 ? 'r' : 'b'); b.className = 'banner ' + (w === 1 ? 'r' : 'b'); b.hidden = false; void b.offsetWidth; b.classList.add('play');
-  clearTimeout(bannerT); bannerT = setTimeout(() => { b.hidden = true; b.classList.remove('play'); }, 1700);
+  clearTimeout(bannerT); bannerT = setTimeout(() => { b.hidden = true; b.classList.remove('play'); }, 1700 / spd());
   syncActed();
   const wc = game.winCell || (w >= 0 && (game.units.find(u => u.owner === w) || {}).x !== undefined ? [game.units.find(u => u.owner === w).x, game.units.find(u => u.owner === w).y] : null);   // 0.92：占领 = 被占总部；歼灭 = 打出最后一击的我方单位；沼泽拖垮没有「最后一击」= 随便一个胜方单位
   if (wc) { const c = toWorld(wc); cam.panTo(c[0] * 2, c[1] * 2, .8); }
@@ -712,7 +712,7 @@ function tweenFunds(from, to, ms, done) {
   requestAnimationFrame(step);
 }
 function playEconomy(r) {
-  const tok = ++econTok, later = (fn, ms) => econTimers.push(setTimeout(() => { if (alive && tok === econTok) fn(); }, ms));
+  const tok = ++econTok, later = (fn, ms) => econTimers.push(setTimeout(() => { if (alive && tok === econTok) fn(); }, ms / spd()));
   const after = (r.income || 0) > 0 ? r.fundsBefore + r.income : r.fundsBefore, reps = r.repairs || [], swamp = r.swamp || [], sup = r.supplied || [];
   const finish = () => { econShown = null; econBusy = false; holdHp.clear(); syncActed(); hud(); infoUpdate(); mark(); if (game.winner !== null) showWinner(); };
   const repairPhase = () => {
@@ -737,7 +737,7 @@ function playBanner() {   // 换回合的大横幅：深蓝斜切横幅从左滑
   const b = $('banner'), t = game.turn;
   $('bDay').textContent = tr('hud.day', {n: game.day}); $('bTeam').textContent = tr('banner.turn', {team: OWN[t]}); $('bDot').className = 'dot ' + (t === 0 ? 'b' : 'r'); b.className = 'banner ' + (t === 0 ? 'b' : 'r');
   b.hidden = false; void b.offsetWidth; b.classList.add('play');
-  clearTimeout(bannerT); bannerT = setTimeout(() => { b.hidden = true; b.classList.remove('play'); }, 1700);
+  clearTimeout(bannerT); bannerT = setTimeout(() => { b.hidden = true; b.classList.remove('play'); }, 1700 / spd());
 }
 $('hudL').onclick = () => { if (game.winner !== null || aiTurn()) return; if (!world.busy() && !econBusy && $('pause').hidden && !ars.isOpen && !detail.isOpen && !intel.isOpen) openEnd(); };
 $('endm').addEventListener('click', e => {
@@ -752,6 +752,11 @@ const pause = $('pause');
 let nextFocus = 0, cycleHome = null, lastJump = null;   // lastJump：最近一次「找单位」镜头跳到的位置   // cycleHome：开始轮流找单位那一刻的镜头位置；轮完一圈后再点一下，镜头回到这里（不用手动拖回自己阵营），再点才重新从第一个开始
 // 0.93 长按这个键（约 0.45 秒）= 战场情报；按住时按钮外圈金环慢慢扩开。长按触发后抬手那一下不再算「点一下找单位」
 let intelLp = 0, intelFired = false; const bNext = $('bNext');
+// 2.45 AI 对 AI 时的倍速键：1 / 2 / 4 / 8，记在本机
+let speed = 1; try { speed = +localStorage.getItem('gm.speed') || 1; } catch (e) {}
+const spd = () => aiSides().length > 1 ? speed : 1;
+if (aiSides().length > 1) { $('bSpeed').style.display = ''; $('nSpd').textContent = speed + 'x'; }
+$('bSpeed').onclick = () => { speed = speed >= 8 ? 1 : speed * 2; $('nSpd').textContent = speed + 'x'; try { localStorage.setItem('gm.speed', speed); } catch (e) {} };
 const canIntel = () => !world.busy() && !econBusy && $('pause').hidden && !ars.isOpen && !detail.isOpen && !intel.isOpen && game.winner === null;
 const intelEnd = () => { clearTimeout(intelLp); intelLp = 0; bNext.classList.remove('charge'); };
 bNext.addEventListener('pointerdown', () => { intelFired = false; intelEnd(); if (!canIntel()) return; bNext.classList.add('charge'); intelLp = setTimeout(() => { intelLp = 0; bNext.classList.remove('charge'); if (!alive || !canIntel()) return; intelFired = true; sfx.play('open', 'game'); intel.open(); }, 450); });
@@ -1010,7 +1015,7 @@ function loop(now) {
   const mx = mover ? mover.x : 0, mz = mover ? mover.z : 0, last = !!mover && (mover.path.length - 1) * 2 - mover.dist <= 2;
   if (frozen && (!mover || frozen.model !== mover.model)) thawShadow();
   if (mover && mShadow === 'blob' && !frozen) freezeShadow(mover);
-  const up = world.update(dt, cam.camA); const updMs = performance.now() - t2; let renMs = 0; if (up.moving) { dirty = true; rs.move++; if (mShadow === 'every') shadowNeed = true; }
+  const up = world.update(dt, cam.camA); for (let i = spd(); i > 1; i--) if (world.update(dt, cam.camA).moving) up.moving = true; const updMs = performance.now() - t2; let renMs = 0; if (up.moving) { dirty = true; rs.move++; if (mShadow === 'every') shadowNeed = true; }
   else if (wasMoving) { dirty = true; shadowNeed = true; }   // 附楼 / 树滑完：阴影补画一次
   wasMoving = up.moving;
   if (frozen && mover) placeBlob(mover);

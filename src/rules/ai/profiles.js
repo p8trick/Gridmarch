@@ -8,5 +8,6 @@ export const DEFAULT = {
   capture: 2500, captureStep: 120, captureHq: 6000, captureDone: 2000,
   dealt: 1.4, taken: .7, killValue: .4, kill: 800, attack: 150,
   stopCapture: 3000, guardHq: 2000,
+  blockFactory: 2500,                        // 2.45 踩住对面兵工厂，让它出不了兵
   focusIndirect: 1.8, focus: 1.4,
 };

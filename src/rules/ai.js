@@ -51,6 +51,7 @@ function planUnit(g, u, all, threats) {
     if (!bold && risk >= value(u) * .6) pos -= value(u) * .6 + 500;   // 这一格下回合多半会被打掉
     if (here.repair && g.owners[k] === u.owner && u.hp < 80) pos += (80 - u.hp) * t.cost / 250;
     if (g.terrain[y][x] === 'factory' && g.owners[k] === u.owner && u.hp >= 80) pos -= 1500;   // 别堵自己的兵工厂
+    if (!t.indirect && g.terrain[y][x] === 'factory' && g.owners[k] !== undefined && g.owners[k] !== u.owner) pos += W.blockFactory;
     offer(pos, x, y, 'wait');
     if (t.capture && here.property && g.owners[k] !== u.owner) {
       const cap = (stay ? u.cap || 0 : 0) + Math.ceil(u.hp / 10);
@@ -94,11 +95,13 @@ function planBuild(g, all) {
   const base = all.filter(p => (p.t === 'factory' || p.t === 'hq') && p.owner === g.turn);
   const near = (e, d) => base.some(p => dist(p, e) <= d);
   const raid = foe.filter(e => near(e, 6));
+  // 2.45 这座兵工厂门口已经有敌人：远程脆皮出来就被贴脸，不造
+  const pinned = foe.some(e => dist(e, free[0]) <= 4);
   const make = t => t ? {kind: 'produce', type: t, x: free[0].x, y: free[0].y} : null;
   // 对面出了中坦 / 重坦：火炮优先（便宜、打得动、不吃反击），其次同级坦克，反坦克兵只当少量肉垫；不再出轻坦和防空炮
   const heavy = foe.filter(e => e.type === 'mdtank' || e.type === 'neotank').length;
   if (heavy && n('inf') + n('mech') >= 2) {
-    if (can('arty') && n('arty') < heavy * 2 + 1) return make('arty');
+    if (!pinned && can('arty') && n('arty') < heavy * 2 + 1) return make('arty');
     if (can('neotank')) return make('neotank');
     if (can('mdtank')) return make('mdtank');
     if (can('mech') && n('mech') < heavy + 1) return make('mech');
@@ -110,7 +113,7 @@ function planBuild(g, all) {
     const income = all.filter(p => p.owner === g.turn).reduce((s, p) => s + (TERRAINS[p.t].income || 0), 0);
     if (can('neotank')) type = 'neotank';
     else if (can('mdtank')) type = 'mdtank';
-    else if (can('arty') && guards('arty') < 2 && guards('tank') + guards('mech') + guards('inf') >= 2) type = 'arty';
+    else if (!pinned && can('arty') && guards('arty') < 2 && guards('tank') + guards('mech') + guards('inf') >= 2) type = 'arty';
     else if (can('tank') && (money + income < 16000 || guards('tank') < 1)) type = 'tank';
     else if (armor && can('mech') && guards('mech') < Math.min(2, armor)) type = 'mech';
     else if (raid.some(e => near(e, 3)) && can('inf') && guards('inf') + guards('mech') < raid.length) type = 'inf';
@@ -119,7 +122,7 @@ function planBuild(g, all) {
   if (n('inf') + n('mech') < Math.min(5, Math.ceil(open / 2) + 1)) type = 'inf';
   else if (can('neotank')) type = 'neotank';
   else if (can('mdtank')) type = 'mdtank';
-  else if (can('arty') && n('arty') < Math.ceil(n('tank') / 2)) type = 'arty';
+  else if (!pinned && can('arty') && n('arty') < Math.ceil(n('tank') / 2)) type = 'arty';
   // 没有空军时防空炮只是贵的杀步兵刺客：对面几乎全是步兵才出一辆
   else if (can('aa') && !n('aa') && foe.filter(e => UNITS[e.type].capture).length >= 5 && foe.filter(e => UNITS[e.type].capture).length >= foe.length * .75) type = 'aa';
   else if (can('tank')) type = 'tank';
