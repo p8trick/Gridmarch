@@ -160,10 +160,56 @@ function planBuild(g, all) {
   return type && can(type) ? {kind: 'produce', type, x: free[0].x, y: free[0].y} : null;
 }
 
+// 集火（2.42）：单个打不死、几个单位合起来本回合能打死的目标里挑最值的，返回第一下。每一步重新算，不用记状态
+function focusPlan(g, ready, all, threats) {
+  const mine = all.filter(p => p.t === 'hq' && p.owner === g.turn);
+  const pool = ready.map(u => ({u, cells: [...reachable(g, u).keys()].map(k => { const [x, y] = k.split(',').map(Number); return {x, y}; })
+    .filter(c => { const o = unitAt(g, c.x, c.y); return (!o || o === u) && (!UNITS[u.type].indirect || (c.x === u.x && c.y === u.y)); })}));
+  let best = null;
+  for (const e of g.units) {
+    if (e.owner === g.turn) continue;
+    const opts = [];
+    for (const {u, cells} of pool) {
+      const t = UNITS[u.type]; let top = null;
+      if (dist(u, e) > (t.indirect ? 0 : 10) + t.range[1]) continue;   // 够不着的直接跳过，省时间
+      for (const c of cells) {
+        const me = {...u, ...c}, r = dist(me, e); if (r < t.range[0] || r > t.range[1]) continue;
+        const s = strike(g, me, e); if (!s) continue;
+        const sc = s.damage + terr(g, c.x, c.y).stars * 3 - danger(g, threats.filter(h => h.e !== e), me) / 500;
+        if (!top || sc > top.sc) top = {u, c, me, r, sc, dmg: s.damage};
+      }
+      if (top) opts.push({...top, cells});
+    }
+    if (opts.length < 2 || opts.reduce((n, o) => n + o.dmg, 0) < e.hp * .8) continue;
+    const rest = threats.filter(h => h.e !== e);
+    // 远程先手（不吃反击），其余按伤害从高到低
+    opts.sort((a, b) => (UNITS[b.u.type].indirect ? 1 : 0) - (UNITS[a.u.type].indirect ? 1 : 0) || b.dmg - a.dmg);
+    let hp = e.hp, loss = 0; const used = new Set(), seq = [];
+    for (const o of opts) {
+      if (hp <= 0) break;
+      let {c, me, r} = o;
+      if (used.has(key(c.x, c.y))) {   // 站位被前面的人占了：换一个还打得到的格子
+        c = o.cells.find(q => !used.has(key(q.x, q.y)) && dist(q, e) >= UNITS[o.u.type].range[0] && dist(q, e) <= UNITS[o.u.type].range[1]);
+        if (!c) continue; me = {...o.u, ...c}; r = dist(me, e);
+      }
+      const s = strike(g, me, {...e, hp}); if (!s) continue;
+      hp -= s.damage; used.add(key(c.x, c.y)); seq.push({o, c});
+      if (hp > 0 && r === 1 && !UNITS[e.type].indirect) { const b = strike(g, {...e, hp}, me); if (b) loss += Math.min(b.damage, o.u.hp) / 100 * UNITS[o.u.type].cost; }
+      loss += danger(g, rest, me) * .25;
+    }
+    if (hp > 0 || seq.length < 2) continue;
+    let v = value(e) * (UNITS[e.type].indirect ? 1.8 : 1.4) + 800 - loss * .7;
+    if (e.cap) v += 3000;
+    if (mine.some(h => dist(h, e) <= 3)) v += 2000;
+    if (v > 0 && (!best || v > best.v)) best = {v, kind: 'act', id: seq[0].o.u.id, x: seq[0].c.x, y: seq[0].c.y, then: 'attack', target: e.id};
+  }
+  return best;
+}
+
 export function nextPlan(g) {
   if (g.winner !== null) return {kind: 'end'};
   const all = props(g), rank = u => UNITS[u.type].indirect ? 0 : UNITS[u.type].capture ? 2 : 1;
-  const u = g.units.filter(o => o.owner === g.turn && !o.acted && !o.moved).sort((a, b) => rank(a) - rank(b) || a.id - b.id)[0];
-  if (u) return planUnit(g, u, all, threatsOf(g));
+  const ready = g.units.filter(o => o.owner === g.turn && !o.acted && !o.moved).sort((a, b) => rank(a) - rank(b) || a.id - b.id);
+  if (ready.length) { const th = threatsOf(g); return focusPlan(g, ready, all, th) || planUnit(g, ready[0], all, th); }
   return planBuild(g, all) || {kind: 'end'};
 }
