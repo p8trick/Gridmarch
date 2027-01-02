@@ -12,7 +12,16 @@ const dmg = (a, b) => (pickWeapon({type: a, ammo: 1}, b)?.base || 0) / 100;
 const duel = (c, e) => Math.min(dmg(c, e), 1) * UNITS[e].cost / UNITS[c].cost
   - (UNITS[c].indirect ? .3 : .6) * Math.min(dmg(e, c), 1);
 
+// 2.51 僵局：双方占领数连续多天没变。记在 g.aiMem（随存档走）
+function stalled(g, all) {
+  const sig = [0, 1].map(i => all.filter(p => p.owner === i).length).join(':');
+  g.aiMem ||= {};
+  if (g.aiMem.sig !== sig) { g.aiMem.sig = sig; g.aiMem.since = g.day; }
+  return g.day >= W.stallFrom && g.day - g.aiMem.since >= W.stallDays;
+}
+
 export function planBuild(g, all) {
+  const stall = stalled(g, all);
   const mine = g.units.filter(u => u.owner === g.turn), foe = g.units.filter(u => u.owner !== g.turn);
   if (mine.length >= g.config.maxUnits) return null;
   const front = all.find(p => p.t === 'hq' && p.owner !== g.turn);
@@ -61,10 +70,11 @@ export function planBuild(g, all) {
     if (ratio < .7) s *= Math.pow(7000 / t.cost, .25);             // 劣势：要数量
     if (c === 'recon') s *= .6;
     if (c === 'inf') s *= raid.length ? .6 : .25;               // 占领配额之外少出步兵
+    if (stall && (c === 'mdtank' || c === 'neotank' || c === 'rocket')) s *= W.stallHeavy;   // 僵局：要能突破的重装
     return s / (1 + .3 * n(c));
   };
   const allowed = c => {
-    if (UNITS[c].indirect) return !pinned && n('arty') + n('rocket') <= Math.floor(tanks / 2);
+    if (UNITS[c].indirect) return !pinned && n('arty') + n('rocket') <= Math.floor(tanks / 2) + (stall && tanks >= 2 ? 2 : 0);
     if (c === 'aa') return n('aa') < 1;                            // 还没有空军
     if (c === 'recon') return n('recon') < 1;
     if (c === 'mech') return n('mech') < Math.min(4, 1 + Math.floor(foe.filter(e => !UNITS[e.type].capture).length / 2));
@@ -77,6 +87,6 @@ export function planBuild(g, all) {
   // 场上步兵已经够多：不拿零钱填步兵，省着买车
   if (!raid.length && now.c === 'inf') return null;
   const income = all.filter(p => p.owner === g.turn).reduce((s, p) => s + (TERRAINS[p.t].income || 0), 0);
-  if (!raid.length && best.cost > money && best.cost <= money + income * W.saveTurns && best.s > now.s * W.saveEdge) return null;
+  if (!raid.length && best.cost > money && best.cost <= money + income * (stall ? W.stallSave : W.saveTurns) && best.s > now.s * (stall ? 1.05 : W.saveEdge)) return null;
   return make(now.c);
 }

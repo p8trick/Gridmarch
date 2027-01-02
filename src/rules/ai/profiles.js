@@ -13,5 +13,6 @@ export const DEFAULT = {
   lead: 3, strung: 250, escort: 400, exposed: .12,   // 阵型
   siegeDay: 20, siegeRatio: 1.5,           // 总攻时机
   outnumbered: 1.3, holdPath: .3, holdCover: 250, counter: .15, tie: 40,   // 局部攻守
+  stallFrom: 12, stallDays: 6, stallSave: 3, stallHeavy: 1.6,   // 僵局
   focusIndirect: 1.8, focus: 1.4,
 };
