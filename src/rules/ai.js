@@ -51,7 +51,12 @@ function planUnit(g, u, all, threats) {
     if (!bold && risk >= value(u) * .6) pos -= value(u) * .6 + 500;   // 这一格下回合多半会被打掉
     if (here.repair && g.owners[k] === u.owner && u.hp < 80) pos += (80 - u.hp) * t.cost / 250;
     if (g.terrain[y][x] === 'factory' && g.owners[k] === u.owner && u.hp >= 80) pos -= 1500;   // 别堵自己的兵工厂
-    if (!t.indirect && g.terrain[y][x] === 'factory' && g.owners[k] !== undefined && g.owners[k] !== u.owner) pos += W.blockFactory;
+    // 2.46 附近有能占领的步兵时，战斗单位让开厂房给它占；没有时才踩住堵出兵
+    if (!t.capture && g.terrain[y][x] === 'factory' && g.owners[k] !== u.owner) {
+      const coming = g.units.some(o => o.owner === u.owner && UNITS[o.type].capture && o.hp >= W.lowHp && dist(o, {x, y}) <= 4);
+      if (coming) pos -= W.blockFactory;
+      else if (!t.indirect && g.owners[k] !== undefined) pos += W.blockFactory;
+    }
     offer(pos, x, y, 'wait');
     if (t.capture && here.property && g.owners[k] !== u.owner) {
       const cap = (stay ? u.cap || 0 : 0) + Math.ceil(u.hp / 10);
@@ -90,6 +95,7 @@ function planBuild(g, all) {
   const n = type => g.units.filter(u => u.owner === g.turn && u.type === type).length;
   const money = g.funds[g.turn], open = all.filter(p => p.owner !== g.turn).length;
   const can = type => money >= UNITS[type].cost;
+  const artyMax = Math.floor((n('tank') + n('mdtank') + n('neotank')) / 2) + 1;
   let type = null;
   // 被压到家门口：买得起肉盾 / 火力就买；买不起只留少量挡线和反坦克，其余攒钱
   const base = all.filter(p => (p.t === 'factory' || p.t === 'hq') && p.owner === g.turn);
@@ -101,7 +107,7 @@ function planBuild(g, all) {
   // 对面出了中坦 / 重坦：火炮优先（便宜、打得动、不吃反击），其次同级坦克，反坦克兵只当少量肉垫；不再出轻坦和防空炮
   const heavy = foe.filter(e => e.type === 'mdtank' || e.type === 'neotank').length;
   if (heavy && n('inf') + n('mech') >= 2) {
-    if (!pinned && can('arty') && n('arty') < heavy * 2 + 1) return make('arty');
+    if (!pinned && can('arty') && n('arty') < Math.min(heavy + 1, artyMax)) return make('arty');
     if (can('neotank')) return make('neotank');
     if (can('mdtank')) return make('mdtank');
     if (can('mech') && n('mech') < heavy + 1) return make('mech');
@@ -113,7 +119,7 @@ function planBuild(g, all) {
     const income = all.filter(p => p.owner === g.turn).reduce((s, p) => s + (TERRAINS[p.t].income || 0), 0);
     if (can('neotank')) type = 'neotank';
     else if (can('mdtank')) type = 'mdtank';
-    else if (!pinned && can('arty') && guards('arty') < 2 && guards('tank') + guards('mech') + guards('inf') >= 2) type = 'arty';
+    else if (!pinned && can('arty') && guards('arty') < 2 && n('arty') < artyMax && guards('tank') + guards('mech') + guards('inf') >= 2) type = 'arty';
     else if (can('tank') && (money + income < 16000 || guards('tank') < 1)) type = 'tank';
     else if (armor && can('mech') && guards('mech') < Math.min(2, armor)) type = 'mech';
     else if (raid.some(e => near(e, 3)) && can('inf') && guards('inf') + guards('mech') < raid.length) type = 'inf';
