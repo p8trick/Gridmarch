@@ -5,6 +5,7 @@ import {strike} from './combat.js';
 import {reachable, unitAt} from './engine.js';
 import {D4, key, dist, terr, value, props, distMap, threatsOf, danger} from './ai/situation.js';
 import {DEFAULT as W} from './ai/profiles.js';
+import {planBuild} from './ai/production.js';
 
 function goalsFor(g, u, all) {
   const t = UNITS[u.type], enemies = g.units.filter(e => e.owner !== u.owner);
@@ -83,59 +84,6 @@ function planUnit(g, u, all, threats) {
     }
   }
   return best || {kind: 'act', id: u.id, x: u.x, y: u.y, then: 'wait'};
-}
-
-function planBuild(g, all) {
-  if (g.units.filter(u => u.owner === g.turn).length >= g.config.maxUnits) return null;
-  const foe = g.units.filter(e => e.owner !== g.turn);
-  const front = all.filter(p => p.t === 'hq' && p.owner !== g.turn)[0];
-  const free = all.filter(p => p.t === 'factory' && p.owner === g.turn && !g.built.has(key(p.x, p.y)) && !unitAt(g, p.x, p.y))
-    .sort((a, b) => front ? dist(a, front) - dist(b, front) : 0);
-  if (!free.length) return null;
-  const n = type => g.units.filter(u => u.owner === g.turn && u.type === type).length;
-  const money = g.funds[g.turn], open = all.filter(p => p.owner !== g.turn).length;
-  const can = type => money >= UNITS[type].cost;
-  const artyMax = Math.floor((n('tank') + n('mdtank') + n('neotank')) / 2) + 1;
-  let type = null;
-  // 被压到家门口：买得起肉盾 / 火力就买；买不起只留少量挡线和反坦克，其余攒钱
-  const base = all.filter(p => (p.t === 'factory' || p.t === 'hq') && p.owner === g.turn);
-  const near = (e, d) => base.some(p => dist(p, e) <= d);
-  const raid = foe.filter(e => near(e, 6));
-  // 2.45 这座兵工厂门口已经有敌人：远程脆皮出来就被贴脸，不造
-  const pinned = foe.some(e => dist(e, free[0]) <= 4);
-  const make = t => t ? {kind: 'produce', type: t, x: free[0].x, y: free[0].y} : null;
-  // 对面出了中坦 / 重坦：火炮优先（便宜、打得动、不吃反击），其次同级坦克，反坦克兵只当少量肉垫；不再出轻坦和防空炮
-  const heavy = foe.filter(e => e.type === 'mdtank' || e.type === 'neotank').length;
-  if (heavy && n('inf') + n('mech') >= 2) {
-    if (!pinned && can('arty') && n('arty') < Math.min(heavy + 1, artyMax)) return make('arty');
-    if (can('neotank')) return make('neotank');
-    if (can('mdtank')) return make('mdtank');
-    if (can('mech') && n('mech') < heavy + 1) return make('mech');
-    return make(raid.some(e => near(e, 3)) && can('inf') && n('inf') < 4 ? 'inf' : null);   // 攒钱
-  }
-  if (raid.length) {
-    const armor = raid.filter(e => !UNITS[e.type].capture).length;
-    const guards = k => g.units.filter(u => u.owner === g.turn && u.type === k && near(u, 6)).length;
-    const income = all.filter(p => p.owner === g.turn).reduce((s, p) => s + (TERRAINS[p.t].income || 0), 0);
-    if (can('neotank')) type = 'neotank';
-    else if (can('mdtank')) type = 'mdtank';
-    else if (!pinned && can('arty') && guards('arty') < 2 && n('arty') < artyMax && guards('tank') + guards('mech') + guards('inf') >= 2) type = 'arty';
-    else if (can('tank') && (money + income < 16000 || guards('tank') < 1)) type = 'tank';
-    else if (armor && can('mech') && guards('mech') < Math.min(2, armor)) type = 'mech';
-    else if (raid.some(e => near(e, 3)) && can('inf') && guards('inf') + guards('mech') < raid.length) type = 'inf';
-    return type ? {kind: 'produce', type, x: free[0].x, y: free[0].y} : null;
-  }
-  if (n('inf') + n('mech') < Math.min(5, Math.ceil(open / 2) + 1)) type = 'inf';
-  else if (can('neotank')) type = 'neotank';
-  else if (can('mdtank')) type = 'mdtank';
-  else if (!pinned && can('arty') && n('arty') < Math.ceil(n('tank') / 2)) type = 'arty';
-  // 没有空军时防空炮只是贵的杀步兵刺客：对面几乎全是步兵才出一辆
-  else if (can('aa') && !n('aa') && foe.filter(e => UNITS[e.type].capture).length >= 5 && foe.filter(e => UNITS[e.type].capture).length >= foe.length * .75) type = 'aa';
-  else if (can('tank')) type = 'tank';
-  else if (can('mech') && n('mech') < 2 && foe.some(e => !UNITS[e.type].capture)) type = 'mech';
-  else if (n('tank') >= 2 && g.units.filter(u => u.owner === g.turn).length >= foe.length) type = null;   // 够用了就攒钱
-  else if (can('inf')) type = 'inf';
-  return type && can(type) ? {kind: 'produce', type, x: free[0].x, y: free[0].y} : null;
 }
 
 // 集火（2.42）：单个打不死、几个单位合起来本回合能打死的目标里挑最值的，返回第一下。每一步重新算，不用记状态

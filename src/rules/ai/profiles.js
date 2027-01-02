@@ -9,5 +9,6 @@ export const DEFAULT = {
   dealt: 1.4, taken: .7, killValue: .4, kill: 800, attack: 150,
   stopCapture: 3000, guardHq: 2000,
   blockFactory: 2500,                        // 2.45 踩住对面兵工厂，让它出不了兵
+  saveTurns: 1, saveEdge: 1.15,          // 产兵：最多攒几回合、强多少才值得攒
   focusIndirect: 1.8, focus: 1.4,
 };
