@@ -10,5 +10,6 @@ export const DEFAULT = {
   stopCapture: 3000, guardHq: 2000,
   blockFactory: 2500,                        // 2.45 踩住对面兵工厂，让它出不了兵
   saveTurns: 1, saveEdge: 1.15,          // 产兵：最多攒几回合、强多少才值得攒
+  lead: 3, strung: 250, escort: 400, exposed: .12,   // 阵型
   focusIndirect: 1.8, focus: 1.4,
 };

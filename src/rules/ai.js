@@ -42,12 +42,29 @@ function planUnit(g, u, all, threats) {
   // 兵力占优（或拖得太久）就放开打，不然两边对峙永远分不出胜负
   const army = o => g.units.filter(e => (e.owner === u.owner) === o).reduce((s, e) => s + value(e), 0);
   const bold = army(true) > army(false) * W.boldRatio || (g.day > W.boldDay && army(true) >= army(false)) || g.day > W.allInDay;
+  // 2.48 阵型：坦克别脱队，火炮躲在直射单位后面，直射单位给火炮挡线
+  const pals = g.units.filter(o => o !== u && o.owner === u.owner && !UNITS[o.type].capture);
+  const armor = pals.filter(o => !UNITS[o.type].indirect), guns = pals.filter(o => UNITS[o.type].indirect);
+  const foes = g.units.filter(e => e.owner !== u.owner);
+  const gap = p => foes.length ? Math.min(...foes.map(e => dist(p, e))) : 99;
+  const ways = armor.map(o => dm.get(key(o.x, o.y)) ?? 99).sort((a, b) => a - b);
+  const mid = ways.length >= 2 ? ways[ways.length >> 1] : null;
+  const form = (x, y) => {
+    if (t.capture || bold) return 0;
+    const me = {x, y}, near = gap(me);
+    if (t.indirect) return near <= 5 && !armor.some(o => gap(o) < near) ? -t.cost * W.exposed : 0;
+    let v = 0;
+    if (mid !== null && near <= 7) v -= Math.max(0, mid - (dm.get(key(x, y)) ?? 99) - W.lead) * W.strung;
+    if (guns.some(a => dist(a, me) === 1 && near < gap(a))) v += W.escort;
+    return v;
+  };
   const offer = (score, x, y, then, target) => { if (!best || score > best.score) best = {score, kind: 'act', id: u.id, x, y, then, target}; };
   for (const k of reachable(g, u).keys()) {
     const [x, y] = k.split(',').map(Number), o = unitAt(g, x, y); if (o && o !== u) continue;   // 不做合流 / 装载
     const me = {...u, x, y}, here = terr(g, x, y), stay = x === u.x && y === u.y;
     let pos = -(dm.get(k) ?? 99) * W.path + here.stars * UNITS[u.type].cost * W.cover;
     const risk = danger(g, threats, me);
+    pos += form(x, y);
     pos -= risk * (bold ? W.riskBold : t.capture ? W.riskCapture : W.risk);
     if (!bold && risk >= value(u) * .6) pos -= value(u) * .6 + 500;   // 这一格下回合多半会被打掉
     if (here.repair && g.owners[k] === u.owner && u.hp < 80) pos += (80 - u.hp) * t.cost / 250;
