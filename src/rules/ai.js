@@ -63,13 +63,26 @@ function planUnit(g, u, all, threats) {
     if (guns.some(a => dist(a, me) === 1 && near < gap(a))) v += W.escort;
     return v;
   };
+  // 2.50 局部攻守：附近 5 格内敌军战力明显占优就转守——占掩体、站克制位、不硬往前。占领兵照常抢建筑
+  const power = list => list.filter(o => dist(o, u) <= 5).reduce((a, o) => a + value(o), 0);
+  const hold = !bold && power(foes) > (power(pals) + value(u)) * W.outnumbered;
+  const dug = (me, k, stars) => {
+    if (!hold) return stars * W.tie;               // 平时：条件相同就挑有掩护的格
+    let v = stars * W.holdCover;
+    for (const {e, cells} of threats) {
+      if (!cells.has(k)) continue;
+      const a = strike(g, me, e), b = strike(g, e, me);
+      if (a && !t.indirect) v += Math.max(0, a.damage / 100 * UNITS[e.type].cost - (b ? b.damage / 100 * t.cost : 0)) * W.counter;
+    }
+    return v;
+  };
   const offer = (score, x, y, then, target) => { if (!best || score > best.score) best = {score, kind: 'act', id: u.id, x, y, then, target}; };
   for (const k of reachable(g, u).keys()) {
     const [x, y] = k.split(',').map(Number), o = unitAt(g, x, y); if (o && o !== u) continue;   // 不做合流 / 装载
     const me = {...u, x, y}, here = terr(g, x, y), stay = x === u.x && y === u.y;
-    let pos = -(dm.get(k) ?? 99) * W.path + here.stars * UNITS[u.type].cost * W.cover;
+    let pos = -(dm.get(k) ?? 99) * W.path * (hold && !t.capture ? W.holdPath : 1) + here.stars * UNITS[u.type].cost * W.cover;
     const risk = danger(g, threats, me);
-    pos += form(x, y);
+    pos += form(x, y) + dug(me, k, here.stars);
     pos -= risk * (bold ? W.riskBold : t.capture ? W.riskCapture : W.risk);
     if (!bold && risk >= value(u) * .6) pos -= value(u) * .6 + 500;   // 这一格下回合多半会被打掉
     if (here.repair && g.owners[k] === u.owner && u.hp < 80) pos += (80 - u.hp) * t.cost / 250;
