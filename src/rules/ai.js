@@ -12,6 +12,11 @@ function goalsFor(g, u, all) {
   const low = u.hp < W.lowHp || u.fuel < t.fuel * W.lowFuel || (t.primary && t.ammo && u.ammo === 0);
   if (low) { const r = all.filter(p => p.owner === u.owner && TERRAINS[p.t].repair); if (r.length) return r; }
   if (t.capture) {
+    // 2.49 总攻：拖久了或兵力大优时，离对面总部最近的两个占领兵直奔总部
+    const hq = all.find(p => p.t === 'hq' && p.owner !== u.owner);
+    const sum = own => g.units.filter(e => (e.owner === u.owner) === own && !UNITS[e.type].capture).reduce((a, e) => a + value(e), 0);
+    if (hq && (sum(true) > sum(false) * W.siegeRatio + 7000 || (g.day > W.siegeDay && sum(true) >= sum(false)))
+      && g.units.filter(o => o !== u && o.owner === u.owner && UNITS[o.type].capture && dist(o, hq) < dist(u, hq)).length < 2) return [hq];
     // 别的占领兵已经站着的建筑不重复去
     const free = all.filter(p => p.owner !== u.owner && !g.units.some(o => o !== u && o.owner === u.owner && UNITS[o.type].capture && o.x === p.x && o.y === p.y));
     if (free.length) return free;

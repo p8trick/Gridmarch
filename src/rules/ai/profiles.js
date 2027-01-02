@@ -11,5 +11,6 @@ export const DEFAULT = {
   blockFactory: 2500,                        // 2.45 踩住对面兵工厂，让它出不了兵
   saveTurns: 1, saveEdge: 1.15,          // 产兵：最多攒几回合、强多少才值得攒
   lead: 3, strung: 250, escort: 400, exposed: .12,   // 阵型
+  siegeDay: 20, siegeRatio: 1.5,           // 总攻时机
   focusIndirect: 1.8, focus: 1.4,
 };
